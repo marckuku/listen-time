@@ -1,0 +1,30 @@
+Listen Time
+
+This application is licensed under the GNU Affero General Public License, version 3 or later.
+See LICENSE.
+
+It is a reimplementation of, and ports behaviour rule for rule from, the free software projects
+below. Their authors' work is what makes this application possible.
+
+XMPlus
+    A client for the Ximalaya (喜马拉雅) platform, written in Flutter.
+    Licensed under AGPL-3.0-or-later.
+    Ported: the Ximalaya Lite protocol (request signing, AES, paid audio link rebuilding), the
+    listening-time ledger, the download pipeline, and the application's listening behaviour.
+
+MusicFree
+    A plugin-based music player, version 0.6.2.
+    Licensed under AGPL-3.0-or-later.
+    Ported: the plugin runtime and its injected environment, the plugin install and update rules,
+    the media source order, the cache rules and the lyric rules.
+
+    The plugin runtime bundles the following packages unchanged, at the versions MusicFree pins:
+        axios, big-integer, buffer, cheerio, compare-versions, crypto-js, dayjs, he, qs, webdav,
+        whatwg-url-without-unicode
+    Each is distributed under its own license; see core/plugin/src/main/assets/musicfree/packages.js.
+
+The Ximalaya protocol constants in core/protocol derive from xmly/client.py, by way of the
+reimplementation above; AGPL-3.0-or-later applies.
+
+Source comments mark ported code with:
+    Ported rule for rule from the reference implementation; see NOTICE.

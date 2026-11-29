@@ -1,0 +1,24 @@
+{
+  "name": "listen-time-plugin-runtime",
+  "private": true,
+  "description": "Builds the JS packages that MusicFree plugins can require into one asset. Versions match MusicFree 0.6.2's lock file.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "axios": "1.7.4",
+    "big-integer": "1.6.52",
+    "buffer": "5.7.1",
+    "cheerio": "1.0.0-rc.12",
+    "compare-versions": "6.1.1",
+    "crypto-js": "4.2.0",
+    "dayjs": "1.11.12",
+    "he": "1.2.0",
+    "qs": "6.13.0",
+    "webdav": "5.7.0",
+    "whatwg-url-without-unicode": "8.0.0-3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
