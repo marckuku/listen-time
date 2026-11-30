@@ -25,9 +25,8 @@ import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /**
- * What 我的 holds: the audiobook account sits with the audiobook settings, since it is that account and nothing else,
- * then one card of entries that apply to the whole app. Each entry leads to the page that owns its settings, so this
- * page stays a short list of where things are.
+ * What 我的 holds: one group per part of the app — 听书 with its own Ximalaya account, 音乐, and 应用 for what applies to
+ * both — each entry leading to the page that owns its settings. The page stays a short list of where things are.
  */
 @Composable
 internal fun SettingsGroups(
@@ -52,7 +51,12 @@ internal fun SettingsGroups(
                 SettingsRow(stringResource(R.string.settings_listen_settings), icon = XmIcons.Outlined.Headphones, onClick = onListen)
             }
         }
-        SettingsGroup(R.string.settings_general) {
+        SettingsGroup(R.string.settings_music) {
+            SettingsCard {
+                SettingsRow(stringResource(R.string.settings_music_settings), icon = XmIcons.Outlined.QueueMusic, onClick = onMusic)
+            }
+        }
+        SettingsGroup(R.string.settings_app) {
             SettingsCard {
                 SettingsRow(stringResource(R.string.settings_appearance), icon = XmIcons.Outlined.AutoAwesome, onClick = onAppearance)
                 SettingsDivider()
@@ -62,8 +66,6 @@ internal fun SettingsGroups(
                 )
                 SettingsDivider()
                 SettingsRow(stringResource(R.string.downloads_title), icon = XmIcons.Outlined.Download, onClick = onDownloads)
-                SettingsDivider()
-                SettingsRow(stringResource(R.string.settings_music_settings), icon = XmIcons.Outlined.QueueMusic, onClick = onMusic)
             }
         }
     }

@@ -93,11 +93,12 @@
     <string name="language_en" translatable="false">English</string>
     <string name="action_back">Back</string>
     <string name="action_retry">Retry</string>
-    <string name="settings_general">General</string>
+    <string name="settings_app">App</string>
     <string name="settings_episode_cache">Episode storage</string>
     <string name="settings_episode_cache_usage">%1$s of %2$s used</string>
     <string name="settings_appearance">Appearance</string>
-    <string name="settings_listen">Audiobooks</string>
+    <string name="settings_listen">Books</string>
+    <string name="settings_music">Music</string>
     <string name="settings_listen_settings">Audiobook settings</string>
     <string name="settings_music_settings">Music settings</string>
     <string name="appearance_theme">Theme</string>
