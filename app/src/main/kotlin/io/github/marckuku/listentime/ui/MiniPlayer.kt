@@ -34,6 +34,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -41,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
@@ -97,18 +105,27 @@ fun MiniPlayer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (coverUrl != null) Cover(coverUrl, Modifier.size(44.dp), RoundedCornerShape(12.dp))
-            else Surface(
-                modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = XmIcons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            // How far through it is, as a hairline around the cover, as 喜马拉雅 shows it: the play button stays just a
+            // play button, and the ring is small enough to read as part of the picture rather than a control.
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                val shape = RoundedCornerShape(CoverCorner)
+                val ring = Modifier
+                    .size(44.dp)
+                    .playbackRing(
+                        progress = if (active) progress else 0f,
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        corner = CoverCorner,
                     )
+                if (coverUrl != null) Cover(coverUrl, ring, shape)
+                else Surface(modifier = ring, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = XmIcons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                 }
             }
             Column(
@@ -131,21 +148,12 @@ fun MiniPlayer(
             }
             // The two buttons sit together at the end: the queue keeps the edge, play moves over to it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // How far through it is, as a ring around the play button, as in QQ音乐 and 喜马拉雅.
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    if (active && progress > 0f) {
-                        CircularProgressIndicator(
-                            progress = { progress }, modifier = Modifier.size(46.dp), strokeWidth = 2.dp,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = toggle, enabled = active) {
-                        val retry = phase == PlaybackPhase.Failed
-                        Icon(
-                            imageVector = if (retry) XmIcons.Filled.Refresh else if (wantsToPlay) XmIcons.Filled.Pause else XmIcons.Filled.PlayArrow,
-                            contentDescription = stringResource(if (retry) R.string.action_retry else if (wantsToPlay) R.string.action_pause else R.string.action_play),
-                        )
-                    }
+                IconButton(onClick = toggle, enabled = active) {
+                    val retry = phase == PlaybackPhase.Failed
+                    Icon(
+                        imageVector = if (retry) XmIcons.Filled.Refresh else if (wantsToPlay) XmIcons.Filled.Pause else XmIcons.Filled.PlayArrow,
+                        contentDescription = stringResource(if (retry) R.string.action_retry else if (wantsToPlay) R.string.action_pause else R.string.action_play),
+                    )
                 }
                 // The queue opens from here for both kinds, as in QQ音乐 and 喜马拉雅. While the album's queue is still
                 // being read there is nothing to open yet, so the same place shows that it is on its way.
@@ -291,17 +299,52 @@ private fun Modifier.swipeToSkip(enabled: Boolean, onSwipe: (Boolean) -> Unit, o
         }
 }
 
+/** The corner of the mini player's cover, shared by the picture and the ring around it. */
+private val CoverCorner = 12.dp
+
 /** How far a finger has to travel to change what is playing. */
 private val SwipeThreshold = 64.dp
 
 /** How far the bar has to be dragged up to open the player. */
 private val OpenThreshold = 24.dp
 
+/** How thick the ring around the mini player's cover is. */
+private val RingStroke = 2.dp
+
 /** How far the row has faded by the time it has been dragged its own width. */
 private const val SwipeFade = 0.7f
 
 /** How much of the row's width the next one comes in from, so it arrives quickly rather than after a whole width. */
 private const val SwipeEnterFraction = 0.4f
+
+/**
+ * How far through the item is, drawn as a hairline just inside the shape it wraps. Nothing is drawn until it has started,
+ * so an idle player shows only the picture. The line starts at the top and runs clockwise, so the last stretch before the
+ * end is the corner nearest the queue button beside it.
+ */
+private fun Modifier.playbackRing(progress: Float, color: Color, trackColor: Color, corner: Dp): Modifier = drawWithContent {
+    drawContent()
+    val done = progress.coerceIn(0f, 1f)
+    if (done <= 0f) return@drawWithContent
+    val stroke = RingStroke.toPx()
+    val inset = stroke / 2f
+    val width = size.width - stroke
+    val height = size.height - stroke
+    if (width <= 0f || height <= 0f) return@drawWithContent
+    val radius = corner.toPx() - inset
+    val arc = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = inset, top = inset, right = inset + width, bottom = inset + height,
+                cornerRadius = CornerRadius(radius.coerceAtLeast(0f)),
+            ),
+        )
+    }
+    drawPath(arc, trackColor, style = Stroke(width = stroke))
+    val measure = PathMeasure().apply { setPath(arc, false) }
+    val drawn = Path().apply { measure.getSegment(0f, measure.length * done, this, true) }
+    drawPath(drawn, color, style = Stroke(width = stroke))
+}
 
 @XmPreviews
 @Composable

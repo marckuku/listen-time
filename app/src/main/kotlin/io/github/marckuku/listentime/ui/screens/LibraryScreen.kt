@@ -165,7 +165,12 @@ fun LibraryScreen(
         selected = setOf(key)
     }
     BackHandler(enabled = managing, onBack = ::endManage)
-    val recent = history.orEmpty().take(ContinueCount)
+    // 继续听 holds the order it was opened with: starting one of them must not pull that card to the front under the
+    // finger. The cards themselves stay live, because each one is read back by key from the newest history.
+    val now = history.orEmpty()
+    val openedKeys = remember(now.isEmpty()) { if (now.isEmpty()) null else now.map(::recordKey) }
+    val latest = now.associateBy(::recordKey)
+    val recent = openedKeys.orEmpty().mapNotNull(latest::get).take(ContinueCount)
     val bookmarksTile = Tile(R.string.listen_tab_bookmarks, XmIcons.Outlined.BookmarkBorder, null) {
         links.onOpenSection(LibrarySection.Bookmarks)
     }
@@ -343,6 +348,9 @@ fun LibraryScreen(
 
 private fun sheetKey(sheet: UserSheet) = "sheet:${sheet.id}"
 
+/** One 继续听 card per album, or per song, whichever kind it is. */
+private fun recordKey(record: ListenRecord) = "${record.kind.key}:${record.albumId}"
+
 private fun starredKey(sheet: MusicSheet) = "starred:${sheet.platform}:${sheet.id}"
 
 @Composable
@@ -377,7 +385,7 @@ private fun ContinueRow(records: List<ListenRecord>, nowPlaying: NowPlaying, onO
             contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
             horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
         ) {
-            items(records, key = { "${it.kind.key}:${it.albumId}" }) { record ->
+            items(records, key = ::recordKey) { record ->
                 ContinueCard(record, nowPlaying.matches(record)) { onResume(record) }
             }
         }
