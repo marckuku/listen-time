@@ -46,6 +46,8 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data object MusicSettings : AppRoute
     /** 关于, opened from 应用 settings: the version, updates and licences. */
     @Serializable data object About : AppRoute
+    /** 开源许可, opened from 关于; [license] is a `License` name, absent for the list itself. */
+    @Serializable data class Licenses(val license: String? = null) : AppRoute
     @Serializable data object Accounts : AppRoute
     @Serializable data object Plugins : AppRoute
     @Serializable data object PhoneLogin : AppRoute

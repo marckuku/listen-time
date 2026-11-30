@@ -130,6 +130,11 @@
     <string name="appearance_wallpaper">壁纸取色</string>
     <string name="appearance_wallpaper_hint">系统支持时使用壁纸配色</string>
     <string name="about_app_name">Listen Time</string>
+    <string name="settings_licenses">开源许可</string>
+    <string name="licenses_own">本应用</string>
+    <string name="licenses_origin">移植来源</string>
+    <string name="licenses_dependencies">依赖库</string>
+    <string name="licenses_runtime">插件运行时</string>
     <string name="settings_updates">更新</string>
     <string name="about_update_auto">自动检查更新</string>
     <string name="about_update_auto_hint">只查有没有新版本，每天最多一次</string>

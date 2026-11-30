@@ -180,12 +180,7 @@ private fun install(context: Context, file: File, onFailure: () -> Unit) {
 
 /** The release page in the browser: the way out when the check or the installer cannot run. */
 internal fun openReleasePage(context: Context, tag: String?) {
-    val url = if (tag != null) "$ReleasesPage/tag/$tag" else ReleasesPage
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-        Unit
-    }
+    openUrl(context, if (tag != null) "$ReleasesPage/tag/$tag" else ReleasesPage)
 }
 
 private const val ApkMime = "application/vnd.android.package-archive"

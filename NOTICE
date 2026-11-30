@@ -13,7 +13,7 @@ or supported by either project, and it is not related to Ximalaya in any way
 beyond speaking their client protocol.
 
 XMPlus 1.2.6
-    A third-party client for Ximalaya (喜马拉雅), written in Flutter.
+    A third-party client for Ximalaya, written in Flutter.
     https://github.com/teikengstudio/XMPlus
     Licensed under AGPL-3.0-or-later; see that project's LICENSE and NOTICE.
 

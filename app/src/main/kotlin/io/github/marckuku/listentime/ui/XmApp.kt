@@ -189,7 +189,8 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.MusicSettings, AppRoute.About -> Unit
+                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.MusicSettings, AppRoute.About,
+                is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
             }
         }
@@ -539,7 +540,19 @@ internal fun XmAppContent(
                     }
                     entry<AppRoute.About> {
                         val app = LocalContext.current.applicationContext as XmApplication
-                        Surface(Modifier.fillMaxSize()) { AboutPage(app.updates) { navigator.pop() } }
+                        Surface(Modifier.fillMaxSize()) {
+                            AboutPage(app.updates, { navigator.push(AppRoute.Licenses()) }) { navigator.pop() }
+                        }
+                    }
+                    entry<AppRoute.Licenses> { route ->
+                        Surface(Modifier.fillMaxSize()) {
+                            val license = route.license?.let { name -> License.entries.firstOrNull { it.name == name } }
+                            if (license == null) {
+                                LicensesPage({ navigator.push(AppRoute.Licenses(it.name)) }) { navigator.pop() }
+                            } else {
+                                LicenseTextPage(license) { navigator.pop() }
+                            }
+                        }
                     }
                     entry<AppRoute.Accounts> {
                         Surface(Modifier.fillMaxSize()) {

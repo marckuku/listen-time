@@ -134,6 +134,26 @@
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
     <string name="about_app_name">Listen Time</string>
+    <string name="settings_licenses">Licenses</string>
+    <string name="licenses_own">This app</string>
+    <string name="licenses_origin">Ported from</string>
+    <string name="licenses_dependencies">Libraries</string>
+    <string name="licenses_runtime">Plugin runtime</string>
+    <string name="licenses_xmplus" translatable="false">XMPlus</string>
+    <string name="licenses_musicfree" translatable="false">MusicFree</string>
+    <string name="licenses_downloader" translatable="false">Ximalaya-Downloader-Next</string>
+    <string name="license_agpl" translatable="false">AGPL-3.0-or-later</string>
+    <string name="license_apache" translatable="false">Apache-2.0</string>
+    <string name="license_mit" translatable="false">MIT</string>
+    <string name="license_bsd3" translatable="false">BSD-3-Clause</string>
+    <string name="license_lgpl" translatable="false">LGPL-2.1</string>
+    <string name="license_unlicense" translatable="false">Unlicense</string>
+    <string name="licenses_libs_apache" translatable="false">AndroidX, Compose, Media3, OkHttp, Coil, QuickJS</string>
+    <string name="licenses_libs_mit" translatable="false">MaterialKolor, Colormath</string>
+    <string name="licenses_libs_lgpl" translatable="false">jaudiotagger</string>
+    <string name="licenses_packages_mit" translatable="false">axios, buffer, cheerio, compare-versions, crypto-js, dayjs, he, webdav, whatwg-url-without-unicode</string>
+    <string name="licenses_packages_bsd3" translatable="false">qs</string>
+    <string name="licenses_packages_unlicense" translatable="false">big-integer</string>
     <string name="settings_updates">Updates</string>
     <string name="about_update_auto">Check for updates automatically</string>
     <string name="about_update_auto_hint">Only looks for a new version, at most once a day</string>

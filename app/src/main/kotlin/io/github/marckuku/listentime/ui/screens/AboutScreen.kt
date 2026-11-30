@@ -27,10 +27,10 @@ import io.github.marckuku.listentime.update.UpdateService
 /**
  * 关于: which version this is, and where a newer one comes from. The update card looks at the release page, downloads
  * what it finds and hands it to the system installer; the dialogs themselves belong to the app, so they show up
- * wherever the listener is. Licences join this page with the rest of 关于.
+ * wherever the listener is. Licences open from the app card, in [LicensesPage].
  */
 @Composable
-internal fun AboutPage(updates: UpdateService, onBack: () -> Unit) {
+internal fun AboutPage(updates: UpdateService, onLicenses: () -> Unit, onBack: () -> Unit) {
     val state by updates.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -41,6 +41,12 @@ internal fun AboutPage(updates: UpdateService, onBack: () -> Unit) {
                     SettingsRow(
                         stringResource(R.string.about_app_name),
                         supporting = stringResource(R.string.about_version, updates.versionLabel),
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_licenses),
+                        icon = XmIcons.Outlined.FileOpen,
+                        onClick = onLicenses,
                     )
                 }
             }
@@ -104,5 +110,5 @@ private fun checkSummary(checking: Boolean, result: UpdateResult?, version: Stri
 @XmPreviews
 @Composable
 private fun AboutPagePreview() = XmPreview {
-    AboutPage(UpdateService(LocalContext.current), onBack = {})
+    AboutPage(UpdateService(LocalContext.current), onLicenses = {}, onBack = {})
 }
