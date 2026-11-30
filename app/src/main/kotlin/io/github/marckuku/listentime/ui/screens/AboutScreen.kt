@@ -43,8 +43,6 @@ internal fun AboutPage(updates: UpdateService, onBack: () -> Unit) {
                 )
             }
             SettingsCard {
-                SettingsRow(stringResource(R.string.about_update), icon = XmIcons.Outlined.Sync)
-                SettingsDivider()
                 SettingsRow(
                     stringResource(R.string.about_update_auto),
                     supporting = stringResource(R.string.about_update_auto_hint),
@@ -55,7 +53,7 @@ internal fun AboutPage(updates: UpdateService, onBack: () -> Unit) {
                 SettingsDivider()
                 SettingsRow(
                     stringResource(R.string.about_update_check),
-                    icon = XmIcons.Outlined.Refresh,
+                    icon = XmIcons.Outlined.Sync,
                     supporting = checkSummary(state.checking, state.result, state.release?.version),
                     enabled = !state.checking,
                     onClick = { updates.check(manual = true) },

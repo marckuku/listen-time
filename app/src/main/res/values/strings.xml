@@ -133,7 +133,6 @@
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
     <string name="about_app_name">Listen Time</string>
-    <string name="about_update">App updates</string>
     <string name="about_update_auto">Check for updates automatically</string>
     <string name="about_update_auto_hint">Only looks for a new version, at most once a day</string>
     <string name="about_update_check">Check for updates</string>
