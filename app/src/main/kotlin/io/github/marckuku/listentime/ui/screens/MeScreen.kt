@@ -46,9 +46,6 @@ fun MeScreen(
                 .fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = XmLayout.ItemGap),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
                 if (state is AccountsState.Loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding))
-                if (state is AccountsState.Unavailable) {
-                    Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountReadError({ viewModel?.retryLoad() }, viewModel?.busy == true) }
-                }
                 Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountOperationFeedback(viewModel?.busy == true, viewModel?.errorCode) }
                 SettingsGroups(
                     accountName = primary?.let { accountName(it) },

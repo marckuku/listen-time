@@ -25,8 +25,9 @@ import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /**
- * What 我的 holds: the account on top, then one card of entries. Each entry leads to the page that owns its settings,
- * so the page itself stays a short list of where things are.
+ * What 我的 holds: the audiobook account sits with the audiobook settings, since it is that account and nothing else,
+ * then one card of entries that apply to the whole app. Each entry leads to the page that owns its settings, so this
+ * page stays a short list of where things are.
  */
 @Composable
 internal fun SettingsGroups(
@@ -40,11 +41,15 @@ internal fun SettingsGroups(
     onAppearance: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
-        SettingsCard {
-            SettingsRow(
-                stringResource(if (accountName == null) R.string.account_add else R.string.account_manage),
-                icon = XmIcons.Outlined.Person, supporting = accountName, onClick = onAccounts,
-            )
+        SettingsGroup(R.string.settings_listen) {
+            SettingsCard {
+                SettingsRow(
+                    stringResource(if (accountName == null) R.string.account_add else R.string.account_manage),
+                    icon = XmIcons.Outlined.Person, supporting = accountName, onClick = onAccounts,
+                )
+                SettingsDivider()
+                SettingsRow(stringResource(R.string.settings_listen_settings), icon = XmIcons.Outlined.Headphones, onClick = onListen)
+            }
         }
         SettingsGroup(R.string.settings_general) {
             SettingsCard {
@@ -56,8 +61,6 @@ internal fun SettingsGroups(
                 )
                 SettingsDivider()
                 SettingsRow(stringResource(R.string.downloads_title), icon = XmIcons.Outlined.Download, onClick = onDownloads)
-                SettingsDivider()
-                SettingsRow(stringResource(R.string.settings_listen_settings), icon = XmIcons.Outlined.Headphones, onClick = onListen)
                 SettingsDivider()
                 SettingsRow(stringResource(R.string.settings_music_settings), icon = XmIcons.Outlined.QueueMusic, onClick = onMusic)
             }

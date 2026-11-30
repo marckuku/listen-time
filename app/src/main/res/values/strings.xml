@@ -97,6 +97,7 @@
     <string name="settings_episode_cache">Episode storage</string>
     <string name="settings_episode_cache_usage">%1$s of %2$s used</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="settings_listen">Audiobooks</string>
     <string name="settings_listen_settings">Audiobook settings</string>
     <string name="settings_music_settings">Music settings</string>
     <string name="appearance_theme">Theme</string>

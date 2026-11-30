@@ -93,6 +93,7 @@
     <string name="settings_episode_cache">剧集缓存</string>
     <string name="settings_episode_cache_usage">已用 %1$s，共 %2$s</string>
     <string name="settings_appearance">外观</string>
+    <string name="settings_listen">听书</string>
     <string name="settings_listen_settings">听书设置</string>
     <string name="settings_music_settings">音乐设置</string>
     <string name="appearance_theme">主题</string>

@@ -490,7 +490,12 @@ internal fun XmAppContent(
                     }
                     entry<AppRoute.ListenSettings> {
                         val app = LocalContext.current.applicationContext as XmApplication
-                        Surface(Modifier.fillMaxSize()) { ListenSettingsPage(playback?.historyUpload, app.episodeCache) { navigator.pop() } }
+                        Surface(Modifier.fillMaxSize()) {
+                            ListenSettingsPage(
+                                accounts, playback?.historyUpload, app.episodeCache,
+                                onAccounts = { navigator.push(AppRoute.Accounts) }, onLogin = ::openPhone,
+                            ) { navigator.pop() }
+                        }
                     }
                     entry<AppRoute.MusicSettings> {
                         val app = LocalContext.current.applicationContext as XmApplication
