@@ -14,6 +14,8 @@ tasks.register("checkUiText") {
     val sources = fileTree(rootDir) {
         include("**/src/**/*.kt")
         exclude("**/build/**")
+        // Upstream sources read for reference; never part of this app.
+        exclude("reference/**")
         exclude("Temp/**", "temp/**")
         exclude("**/Temp/**")
     }

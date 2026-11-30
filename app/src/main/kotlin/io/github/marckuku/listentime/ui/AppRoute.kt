@@ -40,6 +40,10 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data object Player : AppRoute
     /** 下载, opened from 通用 settings. */
     @Serializable data object Downloads : AppRoute
+    /** 外观, opened from 通用 settings. */
+    @Serializable data object Appearance : AppRoute
+    @Serializable data object ListenSettings : AppRoute
+    @Serializable data object MusicSettings : AppRoute
     @Serializable data object Accounts : AppRoute
     @Serializable data object Plugins : AppRoute
     @Serializable data object PhoneLogin : AppRoute

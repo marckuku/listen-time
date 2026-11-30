@@ -65,6 +65,9 @@ class XmApplication : Application(), PlaybackOwner {
     /** The one door to the API hosts, shared by every account. */
     val http = XmlyHttp()
 
+    /** Theme, accent and text size: [MainActivity] reads it to wrap the whole app. */
+    val appearance by lazy { io.github.marckuku.listentime.settings.AppearanceSettings(this) }
+
     private val quotaClient by lazy { XmlyQuotaClient(http) }
 
     val home by lazy { XmlyHome(http) }

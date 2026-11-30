@@ -21,13 +21,9 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.account.AccountViewModel
 import io.github.marckuku.listentime.core.account.*
-import io.github.marckuku.listentime.core.media.EpisodeMediaCache
-import io.github.marckuku.listentime.core.media.MusicMediaCache
-import io.github.marckuku.listentime.core.media.MusicQualitySettings
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.ui.Destination
-import io.github.marckuku.listentime.ui.components.SectionCard
 import coil3.compose.AsyncImage
 
 @Composable
@@ -35,15 +31,12 @@ fun MeScreen(
     viewModel: AccountViewModel?,
     onManage: () -> Unit,
     onLogin: () -> Unit,
-    historyUpload: @Composable () -> Unit,
-    episodeCache: EpisodeMediaCache?,
-    quality: MusicQualitySettings?,
-    cache: MusicMediaCache?,
-    pluginCount: Int?,
     language: AppLanguage,
     onLanguage: () -> Unit,
+    onAppearance: () -> Unit,
     onDownloads: () -> Unit,
-    onPlugins: () -> Unit,
+    onListen: () -> Unit,
+    onMusic: () -> Unit,
 ) {
     val state = viewModel?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val primary = (state as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }
@@ -59,16 +52,13 @@ fun MeScreen(
                 Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountOperationFeedback(viewModel?.busy == true, viewModel?.errorCode) }
                 SettingsGroups(
                     accountName = primary?.let { accountName(it) },
-                    historyUpload = historyUpload,
-                    episodeCache = episodeCache,
-                    quality = quality,
-                    cache = cache,
-                    pluginCount = pluginCount,
                     language = language,
-                    onLanguage = onLanguage,
                     onAccounts = if (primary == null) onLogin else onManage,
-                    onPlugins = onPlugins,
+                    onLanguage = onLanguage,
                     onDownloads = onDownloads,
+                    onListen = onListen,
+                    onMusic = onMusic,
+                    onAppearance = onAppearance,
                 )
             }
         }
@@ -111,8 +101,7 @@ internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Un
 @Composable
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
-        null, onManage = {}, onLogin = {}, historyUpload = {},
-        episodeCache = null, quality = null, cache = null, pluginCount = 6,
-        language = AppLanguage.System, onLanguage = {}, onDownloads = {}, onPlugins = {},
+        null, onManage = {}, onLogin = {}, language = AppLanguage.System, onLanguage = {},
+        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {},
     )
 }
