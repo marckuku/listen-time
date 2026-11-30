@@ -37,6 +37,7 @@ fun MeScreen(
     onDownloads: () -> Unit,
     onListen: () -> Unit,
     onMusic: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     val state = viewModel?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val primary = (state as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }
@@ -59,6 +60,7 @@ fun MeScreen(
                     onListen = onListen,
                     onMusic = onMusic,
                     onAppearance = onAppearance,
+                    onAbout = onAbout,
                 )
             }
         }
@@ -102,6 +104,6 @@ internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Un
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
         null, onManage = {}, onLogin = {}, language = AppLanguage.System, onLanguage = {},
-        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {},
+        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onAbout = {},
     )
 }

@@ -49,6 +49,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val appearance by (application as XmApplication).appearance.state.collectAsStateWithLifecycle()
+            // The automatic check looks once a day at most, so a launch never waits on it.
+            LaunchedEffect(Unit) { (application as XmApplication).updates.checkIfDue() }
             val configuration = LocalConfiguration.current
             val darkTheme = appearance.isDark(
                 configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,

@@ -63,6 +63,7 @@ import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.setAppLanguage
+import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
 
 @Composable
@@ -129,6 +130,7 @@ fun XmApp() {
         musicPlayer = remember(application) {
             MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary)
         },
+        updates = application.updates,
     ) }
 }
 
@@ -159,6 +161,7 @@ internal fun XmAppContent(
     musicLookupPage: @Composable (AppRoute.MusicLookup) -> MusicDetailViewModel? = { null },
     musicSearch: MusicSearchViewModel? = null,
     musicPlayer: MusicPlayerDeps? = null,
+    updates: UpdateService? = null,
 ) {
     val stack = rememberNavBackStack(AppRoute.Home)
     val navigator = remember(stack, accounts) {
@@ -169,7 +172,7 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.MusicSettings -> Unit
+                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.MusicSettings, AppRoute.About -> Unit
                 else -> accounts?.clearError()
             }
         }
@@ -345,7 +348,8 @@ internal fun XmAppContent(
                                     { navigator.push(AppRoute.MusicSearch) }, libraryTab = libraryTab, onDownloads = { navigator.push(AppRoute.Downloads) },
                                     onAppearance = { navigator.push(AppRoute.Appearance) },
                                     onListenSettings = { navigator.push(AppRoute.ListenSettings) },
-                                    onMusicSettings = { navigator.push(AppRoute.MusicSettings) })
+                                    onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
+                                    onAbout = { navigator.push(AppRoute.About) })
                             }
                         }
                     }
@@ -504,6 +508,10 @@ internal fun XmAppContent(
                                 { navigator.push(AppRoute.Plugins) }) { navigator.pop() }
                         }
                     }
+                    entry<AppRoute.About> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) { AboutPage(app.updates) { navigator.pop() } }
+                    }
                     entry<AppRoute.Accounts> {
                         Surface(Modifier.fillMaxSize()) {
                             AccountsContent(accountState, accounts?.busy == true, accounts?.errorCode,
@@ -588,6 +596,8 @@ internal fun XmAppContent(
             downloads = downloadActions,
         ) }
     }
+    // 应用更新 shows wherever the listener is: the automatic check may have found a release while 关于 was closed.
+    if (updates != null) io.github.marckuku.listentime.ui.components.UpdateDialogs(updates)
 }
 
 @Composable
@@ -599,6 +609,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     musicBrowse: MusicBrowseViewModel? = null, onOpenSheet: (MusicSheet, Boolean) -> Unit = { _, _ -> }, onMusicSearch: () -> Unit = {},
     onDownloads: () -> Unit = {},
     onAppearance: () -> Unit = {}, onListenSettings: () -> Unit = {}, onMusicSettings: () -> Unit = {},
+    onAbout: () -> Unit = {},
     libraryTab: (@Composable () -> Unit)? = null) {
     val installed = plugins?.plugins?.collectAsStateWithLifecycle()?.value
     holder.SaveableStateProvider(destination.name) {
@@ -614,7 +625,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                 MeScreen(
                     accounts, onAccounts, onLogin, language = language,
                     onLanguage = { showLanguage = true }, onDownloads = onDownloads,
-                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings,
+                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onAbout = onAbout,
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })
             }

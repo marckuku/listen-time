@@ -39,6 +39,7 @@ internal fun SettingsGroups(
     onListen: () -> Unit,
     onMusic: () -> Unit,
     onAppearance: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
         SettingsGroup(R.string.settings_listen) {
@@ -66,6 +67,8 @@ internal fun SettingsGroups(
                 )
                 SettingsDivider()
                 SettingsRow(stringResource(R.string.downloads_title), icon = XmIcons.Outlined.Download, onClick = onDownloads)
+                SettingsDivider()
+                SettingsRow(stringResource(R.string.settings_about), icon = XmIcons.Outlined.Info, onClick = onAbout)
             }
         }
     }

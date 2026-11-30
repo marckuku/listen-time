@@ -68,6 +68,9 @@ class XmApplication : Application(), PlaybackOwner {
     /** Theme, accent and text size: [MainActivity] reads it to wrap the whole app. */
     val appearance by lazy { io.github.marckuku.listentime.settings.AppearanceSettings(this) }
 
+    /** 应用更新: the published release, its download and the system installer. */
+    val updates by lazy { io.github.marckuku.listentime.update.UpdateService(this) }
+
     private val quotaClient by lazy { XmlyQuotaClient(http) }
 
     val home by lazy { XmlyHome(http) }
