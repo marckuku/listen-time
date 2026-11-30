@@ -57,8 +57,8 @@ class MusicPlayback(
     /** The quality playback asks for first; [qualityOrder] falls back from it. */
     private val qualities: MusicQualitySettings? = null,
 ) {
-    /** Called when a song is about to start, so that 听书 stops. */
-    var onStart: () -> Unit = {}
+    /** Wired by [PlaybackArbiter]: 听书 stops when a song takes the player. */
+    internal var stopEpisodes: () -> Unit = {}
 
     private val context = context.applicationContext
     private val sessions = MusicSessionStore(context)
@@ -97,6 +97,8 @@ class MusicPlayback(
     private var media = 0L
     private var loading: Job? = null
     private var opened: String? = null
+    /** The song [opened] belongs to, so the state can be restored from the player if it was cleared meanwhile. */
+    private var openedSong: MusicItem? = null
     /** The quality the playing song came from disk in, so a failure may just mean its link went stale. */
     private var fromCache: MusicQuality? = null
     private var clock: Job? = null
@@ -163,6 +165,7 @@ class MusicPlayback(
         player.removeListener(listener)
         engine.value = null
         opened = null
+        openedSong = null
         clock?.cancel()
         val current = mutableState.value
         if (current.song != null && current.phase != PlaybackPhase.Failed) {
@@ -355,7 +358,7 @@ class MusicPlayback(
         if (current.wantsToPlay) return
         val player = engine.value
         if (player != null && isCurrent(player) && player.playbackState != Player.STATE_IDLE && current.phase != PlaybackPhase.Failed) {
-            onStart()
+            stopEpisodes()
             player.setAudioAttributes(MusicAttributes, true)
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
@@ -392,13 +395,13 @@ class MusicPlayback(
         val request = revision
         val source = cachedCopy(song, quality)?.second ?: resolve(song, quality) ?: return@withContext false
         if (request != revision || !isCurrent(player)) return@withContext false
-        load(player, song, quality, source, player.currentPosition.coerceAtLeast(0), play = player.playWhenReady)
+        load(request, player, song, quality, source, player.currentPosition.coerceAtLeast(0), play = player.playWhenReady)
         remember()
         true
     }
 
     /** 听书 took the player: the music queue stops and is not brought back at the next launch. */
-    fun stopForEpisode() {
+    internal fun stopForEpisode() {
         sessionVersion++
         if (mutableState.value.song == null && list.items.isEmpty()) {
             scope.launch { sessions.save(sessionVersion, null) }
@@ -419,7 +422,7 @@ class MusicPlayback(
         history?.flush()
         val request = ++revision
         loading?.cancel()
-        onStart()
+        stopEpisodes()
         unload()
         fromCache = null
         list.currentKey = song.key
@@ -448,7 +451,9 @@ class MusicPlayback(
             // MusicFree's last resort: the link the song itself carries.
             if (found == null) found = song.ownUrl()?.let { MusicQuality.Standard to ResolvedSong(it) }
             if (found == null) return@launch fail(request, SongUnavailable)
-            load(player, song, found.first, found.second, positionMs, play = true)
+            // Nothing suspended since the last check, but the link may have arrived after another song was chosen.
+            if (request != revision) return@launch
+            load(request, player, song, found.first, found.second, positionMs, play = true)
             remember()
             supplement(request, song)
         }
@@ -511,7 +516,17 @@ class MusicPlayback(
         }
     }
 
-    private fun load(player: ExoPlayer, song: MusicItem, quality: MusicQuality, source: ResolvedSong, positionMs: Long, play: Boolean) {
+    private fun load(
+        request: Long,
+        player: ExoPlayer,
+        song: MusicItem,
+        quality: MusicQuality,
+        source: ResolvedSong,
+        positionMs: Long,
+        play: Boolean,
+    ) {
+        // Another song was chosen while this link was being found: the player is left to the newer one.
+        if (request != revision) return
         val metadata = metadata(song)
         val uri = source.uri()
         val mediaId = "song:${++media}"
@@ -535,15 +550,17 @@ class MusicPlayback(
         // Written down so the same song opens from disk next time, without asking the plugin.
         if (cacheKey != null && !source.cached) mediaCache.rememberSource(cacheKey, source.url)
         opened = mediaId
+        openedSong = song
         // Music asks other apps' sounds to duck rather than pause it; 听书 sets speech again when it opens.
         player.setAudioAttributes(MusicAttributes, true)
         player.setPlaybackSpeed(mutableSpeed.value)
         player.setMediaSource(factory.createMediaSource(item), positionMs)
         player.prepare()
         player.playWhenReady = play
-        mutableState.value = mutableState.value.copy(
-            phase = if (play) PlaybackPhase.Buffering else PlaybackPhase.Paused, wantsToPlay = play,
-            positionMs = positionMs, quality = quality, errorCode = null,
+        mutableState.value = MusicPlaybackState(
+            song, if (play) PlaybackPhase.Buffering else PlaybackPhase.Paused, wantsToPlay = play,
+            positionMs = positionMs, durationMs = (song.durationSeconds * 1_000).toLong().coerceAtLeast(0),
+            quality = quality,
         )
         publish(player)
     }
@@ -713,6 +730,7 @@ class MusicPlayback(
         val player = engine.value
         val loaded = player != null && isCurrent(player)
         opened = null
+        openedSong = null
         if (loaded) {
             player.stop()
             player.clearMediaItems()
@@ -721,7 +739,8 @@ class MusicPlayback(
 
     private fun publish(player: Player) {
         val current = mutableState.value
-        if (current.song == null) return
+        // The player holds a song the state no longer names: the state follows the player rather than going stale.
+        val song = current.song ?: openedSong?.takeIf { isCurrent(player) } ?: return
         val phase = when (player.playbackState) {
             Player.STATE_BUFFERING -> if (player.playWhenReady) PlaybackPhase.Buffering else PlaybackPhase.Paused
             Player.STATE_READY -> if (player.playWhenReady) PlaybackPhase.Playing else PlaybackPhase.Paused
@@ -731,7 +750,7 @@ class MusicPlayback(
         if (player.isPlaying) failures = 0
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: current.durationMs
         mutableState.value = current.copy(
-            phase = phase, wantsToPlay = player.playWhenReady && phase != PlaybackPhase.Ended,
+            song = song, phase = phase, wantsToPlay = player.playWhenReady && phase != PlaybackPhase.Ended,
             positionMs = player.currentPosition.coerceAtLeast(0), durationMs = duration,
         )
     }

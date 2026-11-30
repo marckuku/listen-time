@@ -39,8 +39,11 @@ import io.github.marckuku.listentime.browse.RouteStores
 import io.github.marckuku.listentime.browse.SearchViewModel
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.*
+import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.model.CategoryChannel
+import io.github.marckuku.listentime.core.model.ContentKind
+import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
@@ -130,6 +133,7 @@ fun XmApp() {
         musicPlayer = remember(application) {
             MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary)
         },
+        arbiter = remember(application) { application.arbiter },
         updates = application.updates,
     ) }
 }
@@ -162,6 +166,7 @@ internal fun XmAppContent(
     musicSearch: MusicSearchViewModel? = null,
     musicPlayer: MusicPlayerDeps? = null,
     updates: UpdateService? = null,
+    arbiter: PlaybackArbiter? = null,
 ) {
     val stack = rememberNavBackStack(AppRoute.Home)
     val navigator = remember(stack, accounts) {
@@ -187,8 +192,13 @@ internal fun XmAppContent(
     val navigationType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
     val accountState = accounts?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val hotWords = search?.state?.collectAsStateWithLifecycle()?.value?.hotWords.orEmpty()
-    val playingSong = musicPlayer?.playback?.state?.collectAsStateWithLifecycle()?.value?.song
-    val playingTrack = playback?.state?.collectAsStateWithLifecycle()?.value?.selection?.track?.id
+    // What the mini player shows, which is also what the player opens on and what the system session is keyed on. Lists
+    // and pages read the same thing, so a song that is only waiting its turn is not marked as the one playing.
+    val holding = arbiter?.nowPlaying?.collectAsStateWithLifecycle()?.value
+    val loadedSong = musicPlayer?.playback?.state?.collectAsStateWithLifecycle()?.value?.song
+    val playingSong = if (arbiter != null) (holding?.item as? Playable.Song)?.music else loadedSong
+    val shownTrack = (holding?.item as? Playable.Episode)?.track?.id
+    val playingTrack = if (arbiter != null) shownTrack else playback?.state?.collectAsStateWithLifecycle()?.value?.selection?.track?.id
     val nowPlaying = if (playingSong != null) NowPlaying(songKey = playingSong.key) else NowPlaying(trackId = playingTrack)
     val installedPlugins = plugins?.plugins?.collectAsStateWithLifecycle()?.value.orEmpty()
 
@@ -547,8 +557,11 @@ internal fun XmAppContent(
                 SnackbarHost(host, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
             }
             }
-            var miniQueue by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-            MiniPlayer(playback, onOpen = ::openPlayer, music = musicPlayer?.playback, onQueue = { miniQueue = true })
+            // The kind the queue was asked for, so a queue asked for as a song never opens for an episode.
+            var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
+                androidx.compose.runtime.mutableStateOf<ContentKind?>(null)
+            }
+            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(
                     plugins = installedPlugins, library = musicPlayer.library,
@@ -559,20 +572,25 @@ internal fun XmAppContent(
                     onPlugins = { importing = false; navigator.push(AppRoute.Plugins) },
                 )
             }
-            val queueMusic = musicPlayer?.playback
-            if (miniQueue && queueMusic != null && playingSong != null) {
+            // The queue opens for what the mini player shows; asked for while nothing plays, it is dropped rather than
+            // left pending and opening on its own later, and so is one asked for what has since stopped being shown.
+            val nowKind = holding?.kind
+            LaunchedEffect(nowKind) { if (nowKind == null || nowKind != miniQueue) miniQueue = null }
+            if (miniQueue == ContentKind.Song && musicPlayer != null) {
                 io.github.marckuku.listentime.ui.screens.MusicQueueSheet(
-                    queueMusic, onClear = { miniQueue = false; queueMusic.clear() }, onDismiss = { miniQueue = false },
+                    musicPlayer.playback, onClear = { miniQueue = null; musicPlayer.playback.clear() },
+                    onDismiss = { miniQueue = null },
                 )
-            } else if (miniQueue && playback != null && playingTrack != null) {
+            } else if (miniQueue == ContentKind.Episode && playback != null) {
                 val episodeQueue by playback.queue.collectAsStateWithLifecycle()
                 PlayerQueueSheet(
                     episodeQueue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
-                    onLoadMore = playback::loadMoreQueue, onDismiss = { miniQueue = false },
+                    onLoadMore = playback::loadMoreQueue, onDismiss = { miniQueue = null },
                 )
             }
         }
     }
+    // What the player opens on is what the mini player shows, so the two can never disagree.
     val songActive = playingSong != null
     // The players cover everything, so their messages show in the player itself.
     val playerSnackbar = remember { SnackbarHostState() }

@@ -21,6 +21,7 @@ import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.ResolvedSong
 import io.github.marckuku.listentime.core.media.SongSourceResolver
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
+import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackBookmarkStore
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackOwner
@@ -197,11 +198,11 @@ class XmApplication : Application(), PlaybackOwner {
             musicSources.mediaSource(song, quality.key)?.let { ResolvedSong(it.url, it.headers, it.localFile) }
         }
         val info = io.github.marckuku.listentime.core.media.SongInfoResolver { song -> musicCatalog.musicInfo(song) }
-        MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality).also { music ->
-            music.onStart = { playback.stopForSong() }
-            playback.onStart = { music.stopForEpisode() }
-        }
+        MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality)
     }
+
+    /** Which of the two plays, what both the UI and the system session show, and what the keys do. */
+    override val arbiter: PlaybackArbiter by lazy { PlaybackArbiter(this, playback, music, episodeCache) }
 
     override fun onCreate() {
         super.onCreate()

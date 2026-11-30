@@ -116,8 +116,8 @@ class PlaybackController(
     private val ordered = Mutex()
     private val cacheWrite = Mutex()
     private val engine = MutableStateFlow<ExoPlayer?>(null)
-    /** Called when an episode is about to start, so that music stops. */
-    var onStart: () -> Unit = {}
+    /** Wired by [PlaybackArbiter]: music stops when an episode takes the player. */
+    internal var stopMusic: () -> Unit = {}
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
     private val mutableQueue = MutableStateFlow(PlaybackQueueState())
@@ -652,7 +652,7 @@ class PlaybackController(
             return
         }
         // The loaded source plays on: the other kind of content still stops, as when it is opened again.
-        onStart()
+        stopMusic()
         val request = supersede()
         mutableState.value = current.copy(phase = PlaybackPhase.Preparing, wantsToPlay = true, errorCode = null, canSeek = false)
         completeCommand(request) {
@@ -1012,11 +1012,13 @@ class PlaybackController(
     }
 
     /** A song took the player: the episode stops, its progress is kept, and it is not brought back at the next launch. */
-    fun stopForSong() {
+    internal fun stopForSong() {
         if (mutableState.value.selection == null && albumQueue == null) {
             // Nothing is loaded, but an album may still be on its way: the song starting now wins over it, or it opens
             // its episode a moment later and takes the player back. The player itself is left as the song finds it.
             clearQueue()
+            // An episode still resolving must not load its link once it arrives: the song has the player now.
+            supersede()
             forgetSession()
             return
         }
@@ -1077,7 +1079,7 @@ class PlaybackController(
     ) {
         // Told before anything is resolved: the other kind of content stops now rather than when the link arrives, so a
         // song starting meanwhile cannot hand the player back once this episode finally loads.
-        onStart()
+        stopMusic()
         val request = supersede()
         // What was read ahead was read for another album: left alone it would keep arriving for nothing.
         if (prefetch?.albumId != null && prefetch?.albumId != selection.album.id) dropPrefetch()
@@ -1272,13 +1274,16 @@ class PlaybackController(
                 }
                 checkpointProgress(source, force = true)
             }
+            // Only the episode's own source is paused: a song holding the player is left to play.
+            player.pause()
         }
-        engine.value?.pause()
     }
 
+    /** Stops the loaded episode; a song holding the player is left untouched. */
     private fun clearSource() {
+        val loaded = opened != null
         opened = null
-        engine.value?.let { player ->
+        engine.value?.takeIf { loaded && isCurrent(it) }?.let { player ->
             player.stop()
             player.clearMediaItems()
         }
