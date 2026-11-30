@@ -65,6 +65,7 @@ import io.github.marckuku.listentime.core.model.PluginMedia
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
 import io.github.marckuku.listentime.settings.AppLanguage
+import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.setAppLanguage
 import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
@@ -86,7 +87,14 @@ fun XmApp() {
     val plugins: PluginsViewModel = viewModel(factory = PluginsViewModel.factory(application))
     val musicBrowse: MusicBrowseViewModel = viewModel(factory = MusicBrowseViewModel.factory(application))
     val musicSearch: MusicSearchViewModel = viewModel(factory = MusicSearchViewModel.factory(application))
-    var selected by rememberSaveable { mutableStateOf(Destination.Discover) }
+    val preference by application.contentPreference.state.collectAsStateWithLifecycle()
+    // A launch returns to the tab it was last on; the first launch opens on the kind that comes first.
+    val start = remember {
+        application.contentPreference.lastTab()?.let { name -> Destination.entries.firstOrNull { it.name == name } }
+            ?: tabs(preference).first()
+    }
+    var selected by rememberSaveable { mutableStateOf(start) }
+    LaunchedEffect(selected) { application.contentPreference.setLastTab(selected.name) }
     // Album and anchor pages live as long as their route is on the stack.
     val routeStores: RouteStores = viewModel()
     val albumPage: @Composable (AppRoute.AlbumPage) -> AlbumViewModel = { route ->
@@ -135,6 +143,8 @@ fun XmApp() {
         },
         arbiter = remember(application) { application.arbiter },
         updates = application.updates,
+        contentPreference = preference,
+        onContentPreference = application.contentPreference::set,
     ) }
 }
 
@@ -166,6 +176,8 @@ internal fun XmAppContent(
     musicSearch: MusicSearchViewModel? = null,
     musicPlayer: MusicPlayerDeps? = null,
     updates: UpdateService? = null,
+    contentPreference: ContentPreference = ContentPreference.Listen,
+    onContentPreference: (ContentPreference) -> Unit = {},
     arbiter: PlaybackArbiter? = null,
 ) {
     val stack = rememberNavBackStack(AppRoute.Home)
@@ -202,7 +214,10 @@ internal fun XmAppContent(
     val nowPlaying = if (playingSong != null) NowPlaying(songKey = playingSong.key) else NowPlaying(trackId = playingTrack)
     val installedPlugins = plugins?.plugins?.collectAsStateWithLifecycle()?.value.orEmpty()
 
-    BackHandler(enabled = !isPlayer && isHome && selected != Destination.Discover) { onSelect(Destination.Discover) }
+    val tabOrder = tabs(contentPreference)
+    // Back on the first tab of the preference goes there, not to 听书.
+    val firstTab = tabOrder.first()
+    BackHandler(enabled = !isPlayer && isHome && selected != firstTab) { onSelect(firstTab) }
     LaunchedEffect(isHome) { if (isHome) suite.show() else suite.hide() }
     LaunchedEffect(accounts?.importCompleted) {
         if (accounts?.importCompleted == true) {
@@ -296,7 +311,10 @@ internal fun XmAppContent(
     )
     val libraryTab: @Composable () -> Unit = {
         if (library != null) {
-            LibraryScreen(library, musicPlayer?.library, accountState.hasAccounts, nowPlaying, libraryLinks)
+            LibraryScreen(
+                library, musicPlayer?.library, accountState.hasAccounts, nowPlaying, libraryLinks,
+                musicFirst = contentPreference == ContentPreference.Music,
+            )
         }
     }
     fun openImport(identity: String? = null) {
@@ -322,7 +340,7 @@ internal fun XmAppContent(
         navigationSuiteColors = NavigationSuiteDefaults.colors(shortNavigationBarContainerColor = MaterialTheme.colorScheme.surface),
         navigationItems = {
             CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                Destination.entries.forEach { destination ->
+                tabOrder.forEach { destination ->
                     val active = destination == selected
                     NavigationSuiteItem(
                         selected = active, onClick = { onSelect(destination) },
@@ -359,7 +377,8 @@ internal fun XmAppContent(
                                     onAppearance = { navigator.push(AppRoute.Appearance) },
                                     onListenSettings = { navigator.push(AppRoute.ListenSettings) },
                                     onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
-                                    onAbout = { navigator.push(AppRoute.About) })
+                                    onAbout = { navigator.push(AppRoute.About) },
+                                    contentPreference = contentPreference, onContentPreference = onContentPreference)
                             }
                         }
                     }
@@ -628,6 +647,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     onDownloads: () -> Unit = {},
     onAppearance: () -> Unit = {}, onListenSettings: () -> Unit = {}, onMusicSettings: () -> Unit = {},
     onAbout: () -> Unit = {},
+    contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
     libraryTab: (@Composable () -> Unit)? = null) {
     val installed = plugins?.plugins?.collectAsStateWithLifecycle()?.value
     holder.SaveableStateProvider(destination.name) {
@@ -644,6 +664,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                     accounts, onAccounts, onLogin, language = language,
                     onLanguage = { showLanguage = true }, onDownloads = onDownloads,
                     onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onAbout = onAbout,
+                    preference = contentPreference, onPreference = onContentPreference,
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })
             }

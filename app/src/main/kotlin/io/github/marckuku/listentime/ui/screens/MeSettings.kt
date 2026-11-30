@@ -2,6 +2,26 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.settings.ContentPreference
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,6 +53,8 @@ internal fun SettingsGroups(
     @StringRes accountTitle: Int,
     accountName: String?,
     language: AppLanguage,
+    preference: ContentPreference,
+    onPreference: (ContentPreference) -> Unit,
     onAccounts: () -> Unit,
     onLanguage: () -> Unit,
     onDownloads: () -> Unit,
@@ -59,6 +81,12 @@ internal fun SettingsGroups(
         }
         SettingsGroup(R.string.settings_app) {
             SettingsCard {
+                SettingsRow(
+                    stringResource(R.string.settings_content_preference),
+                    icon = XmIcons.Outlined.Headphones, role = null,
+                    trailing = { PreferenceChoice(preference, onPreference) },
+                )
+                SettingsDivider()
                 SettingsRow(stringResource(R.string.settings_appearance), icon = XmIcons.Outlined.AutoAwesome, onClick = onAppearance)
                 SettingsDivider()
                 SettingsRow(
@@ -69,6 +97,54 @@ internal fun SettingsGroups(
                 SettingsRow(stringResource(R.string.downloads_title), icon = XmIcons.Outlined.Download, onClick = onDownloads)
                 SettingsDivider()
                 SettingsRow(stringResource(R.string.settings_about), icon = XmIcons.Outlined.Info, onClick = onAbout)
+            }
+        }
+    }
+}
+
+/** The size of one of [PreferenceChoice]'s two cells, and the gap the moving thumb has to travel across. */
+private val PreferenceCell = 32.dp
+private val PreferenceCellGap = 2.dp
+
+/**
+ * 听书 and 音乐 as one switch: headphones and a note. The thumb slides to the kind in use, so the choice reads as a
+ * position rather than as one pill turning off and another on.
+ */
+@Composable
+private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPreference) -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val interaction = remember { MutableInteractionSource() }
+    val cells = ContentPreference.entries
+    val travel = if (rememberAnimationsEnabled()) motion.fastSpatialSpec<Dp>() else snap()
+    val x by animateDpAsState((PreferenceCell + PreferenceCellGap) * cells.indexOf(preference), travel, label = "preferenceThumb")
+    Box(
+        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .selectableGroup().padding(3.dp),
+    ) {
+        Box(
+            Modifier.offset(x = x).shadow(1.dp, CircleShape).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface).size(PreferenceCell),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(PreferenceCellGap)) {
+            cells.forEach { option ->
+                val selected = option == preference
+                val label = stringResource(if (option == ContentPreference.Listen) R.string.tab_discover else R.string.tab_music)
+                val tint by animateColorAsState(
+                    if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    motion.fastEffectsSpec(), label = "preferenceIcon",
+                )
+                Box(
+                    Modifier.selectable(
+                        selected = selected, interactionSource = interaction, indication = null,
+                        role = Role.RadioButton, onClick = { onSelect(option) },
+                    ).size(PreferenceCell),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (option == ContentPreference.Listen) XmIcons.Outlined.Headphones else XmIcons.Filled.MusicNote,
+                        contentDescription = label, tint = tint,
+                    )
+                }
             }
         }
     }

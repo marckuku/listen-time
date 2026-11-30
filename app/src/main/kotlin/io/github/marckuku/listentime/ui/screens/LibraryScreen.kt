@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -132,6 +133,8 @@ fun LibraryScreen(
     signedIn: Boolean,
     nowPlaying: NowPlaying,
     links: LibraryLinks,
+    /** 音乐 comes before 听书, following 内容偏好. */
+    musicFirst: Boolean = false,
 ) {
     val history by viewModel.listenHistory.collectAsStateWithLifecycle()
     val liked = music?.liked?.collectAsStateWithLifecycle()?.value.orEmpty()
@@ -174,6 +177,85 @@ fun LibraryScreen(
         Tile(R.string.library_following, XmIcons.Outlined.Person, null) { links.onOpenSection(LibrarySection.Anchors) },
         Tile(R.string.listen_tab_cloud, XmIcons.Outlined.Sync, null) { links.onOpenSection(LibrarySection.Cloud) },
     )
+    // One card per kind, so 内容偏好 decides which comes first without either card knowing about the other.
+    fun LazyListScope.booksCard() {
+        item(key = "books") {
+            // The heading sits as far from the top as 全站热播榜 does on 听书 home.
+            SectionCard(contentPadding = PaddingValues(top = CardTopPadding, bottom = 10.dp)) {
+                CardHeading(stringResource(R.string.tab_discover))
+                if (signedIn) TileGrid(tiles) else SignedOutBooks(bookmarksTile, links.onLogin)
+            }
+        }
+    }
+    fun LazyListScope.musicCard() {
+        // The 音乐 card is drawn row by row so its sheets can still be dragged into order.
+        if (!managing) {
+            item(key = "musicHeading") {
+                CardHeading(stringResource(R.string.tab_music), Modifier.sectionCardPart(first = true, last = false, padding = CardTopPadding))
+            }
+            item(key = "likes") {
+                LikesRow(
+                    liked,
+                    onClick = links.onOpenSheet?.let { open -> { open(MusicLibrary.LikesId) } },
+                    onPlay = links.onPlayLikes?.takeIf { liked.isNotEmpty() }?.let { play -> { play(liked) } },
+                    modifier = Modifier.sectionCardPart(first = false, last = false),
+                )
+            }
+        }
+        item(key = "sheetsHeader") {
+            SheetsHeader(
+                group, sheets.size, starred.size, { group = it; selected = emptySet() },
+                onCreate = { creating = true }, onImport = links.onImportSheet,
+                modifier = Modifier.sectionCardPart(first = managing, last = false, padding = XmLayout.ItemGap),
+            )
+        }
+        when (group) {
+            SheetGroup.Mine -> if (sheets.isEmpty()) {
+                item(key = "sheetsEmpty") { EmptySheets(Modifier.sectionCardPart(first = false, last = false)) { creating = true } }
+            } else {
+                items(if (managing) sheetOrder.items(sheets) else sheets, key = ::sheetKey) { sheet ->
+                    val key = sheetKey(sheet)
+                    SheetListRow(
+                        sheet.coverUrl, sheet.name,
+                        pluralStringResource(R.plurals.music_song_count, sheet.songs.size, sheet.songs.size),
+                        modifier = Modifier.padding(horizontal = XmLayout.PagePadding)
+                            .then(if (managing) Modifier.reorderItem(this, sheetOrder, sheet, animated) else Modifier)
+                            .sectionCardPart(first = false, last = false, margin = 0.dp),
+                        onClick = if (managing) ({ toggle(key) }) else links.onOpenSheet?.let { open -> { open(sheet.id) } },
+                        onLongClick = if (managing) null else ({ startManage(key) }),
+                        trailing = if (managing) ({ ManageTrailing(key in selected, sheetOrder, sheet) }) else null,
+                    )
+                }
+            }
+            SheetGroup.Starred -> if (starred.isEmpty()) {
+                item(key = "starredEmpty") {
+                    QuietLine(stringResource(R.string.library_starred_empty), Modifier.sectionCardPart(first = false, last = false))
+                }
+            } else {
+                items(if (managing) starredOrder.items(starred) else starred, key = ::starredKey) { sheet ->
+                    val key = starredKey(sheet)
+                    SheetListRow(
+                        sheet.coverUrl, sheet.title,
+                        listOfNotNull(
+                            sheet.artist.takeIf { it.isNotBlank() },
+                            sheet.worksNum?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.music_song_count, it, it) },
+                        ).joinToString(" · ").ifEmpty { null },
+                        modifier = Modifier.padding(horizontal = XmLayout.PagePadding)
+                            .then(if (managing) Modifier.reorderItem(this, starredOrder, sheet, animated) else Modifier)
+                            .sectionCardPart(first = false, last = false, margin = 0.dp),
+                        onClick = if (managing) ({ toggle(key) }) else ({ links.onOpenStarred(sheet) }),
+                        onLongClick = if (managing) null else ({ startManage(key) }),
+                        trailing = if (managing) ({ ManageTrailing(key in selected, starredOrder, sheet) }) else null,
+                    )
+                }
+            }
+        }
+        // The card's foot: as tall as its corner, so the rounding is never squeezed.
+        item(key = "musicEnd") { Spacer(Modifier.sectionCardPart(first = false, last = true, padding = 16.dp)) }
+    }
+    fun LazyListScope.sectionGap() {
+        item(key = "sectionGap") { Spacer(Modifier.height(XmLayout.ItemGap)) }
+    }
     TabScaffold(
         Destination.Library.label,
         headline = if (managing) stringResource(R.string.history_selected, selected.size) else null,
@@ -210,81 +292,20 @@ fun LibraryScreen(
                 }
                 item(key = "continueGap") { Spacer(Modifier.height(XmLayout.ItemGap)) }
             }
-            if (!managing) {
-                item(key = "books") {
-                    // The heading sits as far from the top as 全站热播榜 does on 听书 home.
-                    SectionCard(contentPadding = PaddingValues(top = CardTopPadding, bottom = 10.dp)) {
-                        CardHeading(stringResource(R.string.tab_discover))
-                        if (signedIn) TileGrid(tiles) else SignedOutBooks(bookmarksTile, links.onLogin)
-                    }
+            val showBooks = !managing
+            val showMusic = music != null
+            when {
+                showBooks && showMusic -> if (musicFirst) {
+                    musicCard()
+                    sectionGap()
+                    booksCard()
+                } else {
+                    booksCard()
+                    sectionGap()
+                    musicCard()
                 }
-            }
-            if (music != null) {
-                // The 音乐 card is drawn row by row so its sheets can still be dragged into order.
-                if (!managing) {
-                    item(key = "musicGap") { Spacer(Modifier.height(XmLayout.ItemGap)) }
-                    item(key = "musicHeading") {
-                        CardHeading(stringResource(R.string.tab_music), Modifier.sectionCardPart(first = true, last = false, padding = CardTopPadding))
-                    }
-                    item(key = "likes") {
-                        LikesRow(
-                            liked,
-                            onClick = links.onOpenSheet?.let { open -> { open(MusicLibrary.LikesId) } },
-                            onPlay = links.onPlayLikes?.takeIf { liked.isNotEmpty() }?.let { play -> { play(liked) } },
-                            modifier = Modifier.sectionCardPart(first = false, last = false),
-                        )
-                    }
-                }
-                item(key = "sheetsHeader") {
-                    SheetsHeader(
-                        group, sheets.size, starred.size, { group = it; selected = emptySet() },
-                        onCreate = { creating = true }, onImport = links.onImportSheet,
-                        modifier = Modifier.sectionCardPart(first = managing, last = false, padding = XmLayout.ItemGap),
-                    )
-                }
-                when (group) {
-                    SheetGroup.Mine -> if (sheets.isEmpty()) {
-                        item(key = "sheetsEmpty") { EmptySheets(Modifier.sectionCardPart(first = false, last = false)) { creating = true } }
-                    } else {
-                        items(if (managing) sheetOrder.items(sheets) else sheets, key = ::sheetKey) { sheet ->
-                            val key = sheetKey(sheet)
-                            SheetListRow(
-                                sheet.coverUrl, sheet.name,
-                                pluralStringResource(R.plurals.music_song_count, sheet.songs.size, sheet.songs.size),
-                                modifier = Modifier.padding(horizontal = XmLayout.PagePadding)
-                                    .then(if (managing) Modifier.reorderItem(this, sheetOrder, sheet, animated) else Modifier)
-                                    .sectionCardPart(first = false, last = false, margin = 0.dp),
-                                onClick = if (managing) ({ toggle(key) }) else links.onOpenSheet?.let { open -> { open(sheet.id) } },
-                                onLongClick = if (managing) null else ({ startManage(key) }),
-                                trailing = if (managing) ({ ManageTrailing(key in selected, sheetOrder, sheet) }) else null,
-                            )
-                        }
-                    }
-                    SheetGroup.Starred -> if (starred.isEmpty()) {
-                        item(key = "starredEmpty") {
-                            QuietLine(stringResource(R.string.library_starred_empty), Modifier.sectionCardPart(first = false, last = false))
-                        }
-                    } else {
-                        items(if (managing) starredOrder.items(starred) else starred, key = ::starredKey) { sheet ->
-                            val key = starredKey(sheet)
-                            SheetListRow(
-                                sheet.coverUrl, sheet.title,
-                                listOfNotNull(
-                                    sheet.artist.takeIf { it.isNotBlank() },
-                                    sheet.worksNum?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.music_song_count, it, it) },
-                                ).joinToString(" · ").ifEmpty { null },
-                                modifier = Modifier.padding(horizontal = XmLayout.PagePadding)
-                                    .then(if (managing) Modifier.reorderItem(this, starredOrder, sheet, animated) else Modifier)
-                                    .sectionCardPart(first = false, last = false, margin = 0.dp),
-                                onClick = if (managing) ({ toggle(key) }) else ({ links.onOpenStarred(sheet) }),
-                                onLongClick = if (managing) null else ({ startManage(key) }),
-                                trailing = if (managing) ({ ManageTrailing(key in selected, starredOrder, sheet) }) else null,
-                            )
-                        }
-                    }
-                }
-                // The card's foot: as tall as its corner, so the rounding is never squeezed.
-                item(key = "musicEnd") { Spacer(Modifier.sectionCardPart(first = false, last = true, padding = 16.dp)) }
+                showBooks -> booksCard()
+                showMusic -> musicCard()
             }
         }
         val starredGroup = group == SheetGroup.Starred

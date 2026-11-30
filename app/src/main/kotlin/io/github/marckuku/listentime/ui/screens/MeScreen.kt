@@ -23,6 +23,7 @@ import io.github.marckuku.listentime.account.AccountViewModel
 import io.github.marckuku.listentime.core.account.*
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
+import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.Destination
 import coil3.compose.AsyncImage
 
@@ -32,6 +33,8 @@ fun MeScreen(
     onManage: () -> Unit,
     onLogin: () -> Unit,
     language: AppLanguage,
+    preference: ContentPreference,
+    onPreference: (ContentPreference) -> Unit,
     onLanguage: () -> Unit,
     onAppearance: () -> Unit,
     onDownloads: () -> Unit,
@@ -54,6 +57,8 @@ fun MeScreen(
                     accountTitle = if (addable) R.string.account_add else R.string.account_manage,
                     accountName = primary?.let { accountName(it) },
                     language = language,
+                    preference = preference,
+                    onPreference = onPreference,
                     onAccounts = if (addable) onLogin else onManage,
                     onLanguage = onLanguage,
                     onDownloads = onDownloads,
@@ -103,7 +108,8 @@ internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Un
 @Composable
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
-        null, onManage = {}, onLogin = {}, language = AppLanguage.System, onLanguage = {},
+        null, onManage = {}, onLogin = {}, language = AppLanguage.System,
+        preference = ContentPreference.Listen, onPreference = {}, onLanguage = {},
         onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onAbout = {},
     )
 }
