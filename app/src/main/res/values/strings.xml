@@ -109,12 +109,13 @@
     <string name="appearance_color_wallpaper">The wallpaper decides the color while it is on</string>
     <string name="appearance_color_default">Default</string>
     <string name="appearance_color_pine">Pine</string>
-    <string name="appearance_color_red">Light red</string>
+    <string name="appearance_color_red">Red</string>
     <string name="appearance_color_teal">Teal</string>
     <string name="appearance_color_blue">Blue</string>
     <string name="appearance_color_purple">Purple</string>
     <string name="appearance_color_orange">Orange</string>
     <string name="appearance_color_pink">Pink</string>
+    <string name="appearance_color_yellow">Yellow</string>
     <string name="appearance_color_custom">Custom</string>
     <string name="appearance_color_apply">Apply</string>
     <string name="appearance_color_preview">Text preview</string>
@@ -125,7 +126,6 @@
     <string name="appearance_hue">Hue</string>
     <string name="appearance_oled">Pure black</string>
     <string name="appearance_oled_hint">In the dark theme, backgrounds turn black</string>
-    <string name="appearance_oled_system">Follows the system, so it shows when the system is dark</string>
     <string name="appearance_text_size">Text size</string>
     <string name="appearance_text_size_value">%1$d%%</string>
     <string name="appearance_text_size_hint">Built on the system text size, so accessibility scaling still applies</string>

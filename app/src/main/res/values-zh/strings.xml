@@ -111,6 +111,7 @@
     <string name="appearance_color_purple">紫色</string>
     <string name="appearance_color_orange">橙色</string>
     <string name="appearance_color_pink">粉色</string>
+    <string name="appearance_color_yellow">黄色</string>
     <string name="appearance_color_custom">自定义</string>
     <string name="appearance_color_apply">应用</string>
     <string name="appearance_color_preview">文字预览</string>
@@ -121,7 +122,6 @@
     <string name="appearance_hue">色相</string>
     <string name="appearance_oled">纯黑</string>
     <string name="appearance_oled_hint">深色主题下主背景使用纯黑</string>
-    <string name="appearance_oled_system">跟随系统，系统为深色时生效</string>
     <string name="appearance_text_size">字号</string>
     <string name="appearance_text_size_value">%1$d%%</string>
     <string name="appearance_text_size_hint">在系统字号基础上调整，系统无障碍缩放仍然生效</string>

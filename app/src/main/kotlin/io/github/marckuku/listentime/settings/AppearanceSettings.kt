@@ -46,6 +46,7 @@ object ThemeColors {
         ThemeColor(R.string.appearance_color_purple, 0xFF7054A2),
         ThemeColor(R.string.appearance_color_orange, 0xFF9C4324),
         ThemeColor(R.string.appearance_color_pink, 0xFF994568),
+        ThemeColor(R.string.appearance_color_yellow, 0xFFB58900),
     )
     val Custom = ThemeColor(R.string.appearance_color_custom, null)
 }

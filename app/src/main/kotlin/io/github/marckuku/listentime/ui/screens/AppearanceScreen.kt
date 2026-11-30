@@ -12,9 +12,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -135,12 +134,6 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
                     role = Role.Switch, onClick = { settings.setOledBlack(!state.oledBlack) },
                     trailing = { Switch(checked = state.oledBlack, onCheckedChange = null) },
                 )
-                // Following the system, pure black shows only once the system turns dark, which is easy to mistake for a
-                // switch that does nothing.
-                if (state.themeMode == ThemeMode.System) {
-                    SettingsDivider()
-                    SettingsRow(stringResource(R.string.appearance_oled_system))
-                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     SettingsDivider()
                     SettingsRow(
@@ -240,7 +233,20 @@ private fun ThemeChoice(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** One choice in [AccentChoices]: a color, a name, and what tapping it does. */
+private class AccentChoice(
+    val color: Color?,
+    val label: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+    /** No color of its own: it opens the editor, drawn as a pencil. */
+    val picker: Boolean = false,
+)
+
+/** How many accents share a row, and the space between them. */
+private const val AccentColumns = 5
+private val AccentRowGap = 8.dp
+
 @Composable
 private fun AccentChoices(
     seedColor: Long?,
@@ -253,72 +259,66 @@ private fun AccentChoices(
     enabled: Boolean = true,
 ) {
     val customColor = seedColor?.takeIf { custom }?.let { Color(it) }
-    FlowRow(
-        Modifier.selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val choices = listOf(
+        AccentChoice(XmColors.Brand, stringResource(ThemeColors.Default.label), seedColor == null, onDefault),
+    ) + ThemeColors.Presets.mapIndexed { index, preset ->
+        AccentChoice(Color(preset.color!!), stringResource(preset.label), index == presetIndex, onClick = { onPreset(preset.color!!) })
+    } + AccentChoice(
+        customColor, stringResource(ThemeColors.Custom.label), (custom || editing) && enabled, onCustom,
+        picker = customColor == null,
+    )
+    Column(
+        Modifier.fillMaxWidth().selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(AccentRowGap),
     ) {
-        ColorSwatch(
-            color = XmColors.Brand, label = stringResource(ThemeColors.Default.label),
-            selected = seedColor == null, enabled = enabled, onClick = onDefault,
-        )
-        ThemeColors.Presets.forEachIndexed { index, preset ->
-            ColorSwatch(
-                color = Color(preset.color!!), label = stringResource(preset.label),
-                selected = index == presetIndex, enabled = enabled, onClick = { onPreset(preset.color) },
-            )
+        // Equal cells row by row, so the grid lines up whatever the labels say; a short last row keeps its spacing.
+        choices.chunked(AccentColumns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AccentRowGap)) {
+                row.forEach { choice ->
+                    ColorSwatch(choice, Modifier.weight(1f), enabled)
+                }
+                repeat(AccentColumns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
-        ColorSwatch(
-            color = customColor, label = stringResource(ThemeColors.Custom.label),
-            selected = (custom || editing) && enabled, enabled = enabled, onClick = onCustom,
-            picker = customColor == null,
-        )
     }
 }
 
 /** One accent: a circle of its color, checked when it is the one in use, and its name under it. */
 @Composable
-private fun ColorSwatch(
-    color: Color?,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    picker: Boolean = false,
-    enabled: Boolean = true,
-) {
+private fun ColorSwatch(choice: AccentChoice, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     // No ripple here either: the ring and the check mark already say what was chosen.
     val interaction = remember { MutableInteractionSource() }
-    val fill = color ?: scheme.surfaceContainerHighest
+    val fill = choice.color ?: scheme.surfaceContainerHighest
     // A choice the app cannot use right now still shows its color, dimmed, so the page does not jump as it changes.
     val alpha = if (enabled) 1f else 0.38f
     Column(
-        Modifier.width(64.dp).selectable(
-            selected = selected, enabled = enabled, interactionSource = interaction, indication = null,
-            role = Role.RadioButton, onClick = onClick,
+        modifier.selectable(
+            selected = choice.selected, enabled = enabled, interactionSource = interaction, indication = null,
+            role = Role.RadioButton, onClick = choice.onClick,
         ).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(fill.copy(alpha = alpha))
-                .then(if (selected) Modifier.border(3.dp, scheme.primary, CircleShape) else Modifier)
-                .semantics { contentDescription = label },
+                .then(if (choice.selected) Modifier.border(3.dp, scheme.primary, CircleShape) else Modifier)
+                .semantics { contentDescription = choice.label },
             contentAlignment = Alignment.Center,
         ) {
             when {
-                picker -> Icon(XmIcons.Outlined.Edit, contentDescription = null, tint = scheme.onSurfaceVariant)
-                selected -> Icon(
+                choice.picker -> Icon(XmIcons.Outlined.Edit, contentDescription = null, tint = scheme.onSurfaceVariant)
+                choice.selected -> Icon(
                     XmIcons.Outlined.Check, contentDescription = null,
                     tint = if (fill.luminance() > 0.5f) Color.Black else Color.White,
                 )
             }
         }
         Text(
-            label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            choice.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             color = when {
-                selected -> scheme.primary
+                choice.selected -> scheme.primary
                 enabled -> scheme.onSurfaceVariant
                 else -> scheme.onSurfaceVariant.copy(alpha = 0.38f)
             },
