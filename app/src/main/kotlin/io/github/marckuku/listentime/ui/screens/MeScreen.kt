@@ -47,10 +47,13 @@ fun MeScreen(
                 verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
                 if (state is AccountsState.Loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding))
                 Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountOperationFeedback(viewModel?.busy == true, viewModel?.errorCode) }
+                // 添加账号 only when the list is readable and empty; an unreadable list opens 账号, where Retry lives.
+                val addable = state is AccountsState.Ready && primary == null
                 SettingsGroups(
+                    accountTitle = if (addable) R.string.account_add else R.string.account_manage,
                     accountName = primary?.let { accountName(it) },
                     language = language,
-                    onAccounts = if (primary == null) onLogin else onManage,
+                    onAccounts = if (addable) onLogin else onManage,
                     onLanguage = onLanguage,
                     onDownloads = onDownloads,
                     onListen = onListen,

@@ -35,10 +35,12 @@ internal fun ListenSettingsPage(
         SettingsPage {
             if (state is AccountsState.Unavailable) AccountReadError({ accounts?.retryLoad() }, accounts?.busy == true)
             SettingsCard {
+                // 添加账号 only when the list is readable and empty; an unreadable list stays on 账号管理 with Retry.
+                val addable = state is AccountsState.Ready && primary == null
                 SettingsRow(
-                    stringResource(if (primary == null) R.string.account_add else R.string.account_manage),
+                    stringResource(if (addable) R.string.account_add else R.string.account_manage),
                     icon = XmIcons.Outlined.Person, supporting = primary?.let { accountName(it) },
-                    onClick = if (primary == null) onLogin else onAccounts,
+                    onClick = if (addable) onLogin else onAccounts,
                 )
                 if (uploader != null) {
                     SettingsDivider()

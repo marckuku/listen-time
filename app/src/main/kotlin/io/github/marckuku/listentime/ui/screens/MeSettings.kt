@@ -31,6 +31,7 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
  */
 @Composable
 internal fun SettingsGroups(
+    @StringRes accountTitle: Int,
     accountName: String?,
     language: AppLanguage,
     onAccounts: () -> Unit,
@@ -44,8 +45,8 @@ internal fun SettingsGroups(
         SettingsGroup(R.string.settings_listen) {
             SettingsCard {
                 SettingsRow(
-                    stringResource(if (accountName == null) R.string.account_add else R.string.account_manage),
-                    icon = XmIcons.Outlined.Person, supporting = accountName, onClick = onAccounts,
+                    stringResource(accountTitle), icon = XmIcons.Outlined.Person, supporting = accountName,
+                    onClick = onAccounts,
                 )
                 SettingsDivider()
                 SettingsRow(stringResource(R.string.settings_listen_settings), icon = XmIcons.Outlined.Headphones, onClick = onListen)
