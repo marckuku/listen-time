@@ -36,62 +36,69 @@ internal fun AboutPage(updates: UpdateService, onBack: () -> Unit) {
 
     BrowsePage(stringResource(R.string.settings_about), onBack) {
         SettingsPage {
-            SettingsCard {
-                SettingsRow(
-                    stringResource(R.string.about_app_name),
-                    supporting = stringResource(R.string.about_version, updates.versionLabel),
-                )
-            }
-            SettingsCard {
-                SettingsRow(
-                    stringResource(R.string.about_update_auto),
-                    supporting = stringResource(R.string.about_update_auto_hint),
-                    role = Role.Switch,
-                    onClick = { updates.setAutoCheck(!state.autoCheck) },
-                    trailing = { Switch(checked = state.autoCheck, onCheckedChange = null) },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    stringResource(R.string.about_update_check),
-                    icon = XmIcons.Outlined.Sync,
-                    supporting = checkSummary(state.checking, state.result, state.release?.version),
-                    enabled = !state.checking,
-                    onClick = { updates.check(manual = true) },
-                    trailing = if (state.checking) {
-                        { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
-                    } else {
-                        null
-                    },
-                )
-                val ignored = state.ignored
-                if (ignored != null) {
-                    SettingsDivider()
+            SettingsGroup(R.string.settings_app) {
+                SettingsCard {
                     SettingsRow(
-                        stringResource(R.string.about_update_ignored, ignored),
-                        supporting = stringResource(R.string.about_update_restore),
-                        onClick = updates::restoreIgnored,
+                        stringResource(R.string.about_app_name),
+                        supporting = stringResource(R.string.about_version, updates.versionLabel),
                     )
                 }
-                if (state.result == UpdateResult.Failed || state.release != null) {
+            }
+            SettingsGroup(R.string.settings_updates) {
+                SettingsCard {
+                    SettingsRow(
+                        stringResource(R.string.about_update_check),
+                        icon = XmIcons.Outlined.Refresh,
+                        supporting = checkSummary(state.checking, state.result, state.release?.version),
+                        enabled = !state.checking,
+                        onClick = { updates.check(manual = true) },
+                        trailing = if (state.checking) {
+                            { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        } else {
+                            null
+                        },
+                    )
                     SettingsDivider()
                     SettingsRow(
-                        stringResource(R.string.update_open_page),
-                        icon = XmIcons.Outlined.Link,
-                        onClick = { openReleasePage(context, state.release?.tag) },
+                        stringResource(R.string.about_update_auto),
+                        icon = XmIcons.Outlined.Sync,
+                        supporting = stringResource(R.string.about_update_auto_hint),
+                        role = Role.Switch,
+                        onClick = { updates.setAutoCheck(!state.autoCheck) },
+                        trailing = { Switch(checked = state.autoCheck, onCheckedChange = null) },
                     )
+                    val ignored = state.ignored
+                    if (ignored != null) {
+                        SettingsDivider()
+                        SettingsRow(
+                            stringResource(R.string.about_update_ignored, ignored),
+                            icon = XmIcons.Outlined.Cancel,
+                            supporting = stringResource(R.string.about_update_restore),
+                            onClick = updates::restoreIgnored,
+                        )
+                    }
+                    if (state.result == UpdateResult.Failed || state.release != null) {
+                        SettingsDivider()
+                        SettingsRow(
+                            stringResource(R.string.update_open_page),
+                            icon = XmIcons.Outlined.Link,
+                            onClick = { openReleasePage(context, state.release?.tag) },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/** What the last look found, if it has looked at all: an untouched row says nothing the title does not. */
 @Composable
-private fun checkSummary(checking: Boolean, result: UpdateResult?, version: String?): String = when {
+private fun checkSummary(checking: Boolean, result: UpdateResult?, version: String?): String? = when {
     checking -> stringResource(R.string.about_update_checking)
     result == UpdateResult.Latest -> stringResource(R.string.about_update_latest)
     result == UpdateResult.Failed -> stringResource(R.string.about_update_failed)
     result == UpdateResult.Available && version != null -> stringResource(R.string.about_update_available, version)
-    else -> stringResource(R.string.about_update_idle)
+    else -> null
 }
 
 @XmPreviews

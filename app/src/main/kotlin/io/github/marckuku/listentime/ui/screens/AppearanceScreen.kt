@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -194,6 +195,8 @@ private val ThemeCellGap = 4.dp
 @Composable
 private fun ThemeChoice(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     val motion = MaterialTheme.motionScheme
+    // No ripple: the thumb already answers the tap, and a glow inside a 40dp cell breaks the switch's shape.
+    val interaction = remember { MutableInteractionSource() }
     val cells = ThemeMode.entries
     val index = cells.indexOf(mode)
     // Two pixels of travel per cell, so nothing moves once the system has animations removed.
@@ -217,8 +220,10 @@ private fun ThemeChoice(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
                     motion.fastEffectsSpec(), label = "themeIcon",
                 )
                 Box(
-                    Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(option) })
-                        .size(ThemeCell),
+                    Modifier.selectable(
+                        selected = selected, interactionSource = interaction, indication = null,
+                        role = Role.RadioButton, onClick = { onSelect(option) },
+                    ).size(ThemeCell),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -282,12 +287,16 @@ private fun ColorSwatch(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // No ripple here either: the ring and the check mark already say what was chosen.
+    val interaction = remember { MutableInteractionSource() }
     val fill = color ?: scheme.surfaceContainerHighest
     // A choice the app cannot use right now still shows its color, dimmed, so the page does not jump as it changes.
     val alpha = if (enabled) 1f else 0.38f
     Column(
-        Modifier.width(64.dp).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 2.dp),
+        Modifier.width(64.dp).selectable(
+            selected = selected, enabled = enabled, interactionSource = interaction, indication = null,
+            role = Role.RadioButton, onClick = onClick,
+        ).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

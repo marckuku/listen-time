@@ -133,11 +133,11 @@
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
     <string name="about_app_name">Listen Time</string>
+    <string name="settings_updates">Updates</string>
     <string name="about_update_auto">Check for updates automatically</string>
     <string name="about_update_auto_hint">Only looks for a new version, at most once a day</string>
     <string name="about_update_check">Check for updates</string>
     <string name="about_update_checking">Checking…</string>
-    <string name="about_update_idle">Checked at most once a day</string>
     <string name="about_update_ignored">Ignored %1$s</string>
     <string name="about_update_restore">Bring the reminder back</string>
     <string name="about_update_latest">This is the latest version</string>
