@@ -21,6 +21,7 @@ import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.ResolvedSong
 import io.github.marckuku.listentime.core.media.SongSourceResolver
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
+import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackBookmarkStore
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackOwner
@@ -64,6 +65,15 @@ class XmApplication : Application(), PlaybackOwner {
 
     /** The one door to the API hosts, shared by every account. */
     val http = XmlyHttp()
+
+    /** Theme, accent and text size: [MainActivity] reads it to wrap the whole app. */
+    val appearance by lazy { io.github.marckuku.listentime.settings.AppearanceSettings(this) }
+
+    /** Whether 听书 or 音乐 comes first: the leftmost tab and the order of the cards on 听过. */
+    val contentPreference by lazy { io.github.marckuku.listentime.settings.ContentPreferenceSettings(this) }
+
+    /** 应用更新: the published release, its download and the system installer. */
+    val updates by lazy { io.github.marckuku.listentime.update.UpdateService(this) }
 
     private val quotaClient by lazy { XmlyQuotaClient(http) }
 
@@ -191,11 +201,11 @@ class XmApplication : Application(), PlaybackOwner {
             musicSources.mediaSource(song, quality.key)?.let { ResolvedSong(it.url, it.headers, it.localFile) }
         }
         val info = io.github.marckuku.listentime.core.media.SongInfoResolver { song -> musicCatalog.musicInfo(song) }
-        MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality).also { music ->
-            music.onStart = { playback.stopForSong() }
-            playback.onStart = { music.stopForEpisode() }
-        }
+        MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality)
     }
+
+    /** Which of the two plays, what both the UI and the system session show, and what the keys do. */
+    override val arbiter: PlaybackArbiter by lazy { PlaybackArbiter(this, playback, music, episodeCache) }
 
     override fun onCreate() {
         super.onCreate()

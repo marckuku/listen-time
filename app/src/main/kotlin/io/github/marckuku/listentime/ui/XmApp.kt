@@ -39,9 +39,11 @@ import io.github.marckuku.listentime.browse.RouteStores
 import io.github.marckuku.listentime.browse.SearchViewModel
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.*
+import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
-import io.github.marckuku.listentime.core.media.HistoryUploader
 import io.github.marckuku.listentime.core.model.CategoryChannel
+import io.github.marckuku.listentime.core.model.ContentKind
+import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
@@ -63,7 +65,9 @@ import io.github.marckuku.listentime.core.model.PluginMedia
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
 import io.github.marckuku.listentime.settings.AppLanguage
+import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.setAppLanguage
+import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
 
 @Composable
@@ -83,7 +87,14 @@ fun XmApp() {
     val plugins: PluginsViewModel = viewModel(factory = PluginsViewModel.factory(application))
     val musicBrowse: MusicBrowseViewModel = viewModel(factory = MusicBrowseViewModel.factory(application))
     val musicSearch: MusicSearchViewModel = viewModel(factory = MusicSearchViewModel.factory(application))
-    var selected by rememberSaveable { mutableStateOf(Destination.Discover) }
+    val preference by application.contentPreference.state.collectAsStateWithLifecycle()
+    // A launch returns to the tab it was last on; the first launch opens on the kind that comes first.
+    val start = remember {
+        application.contentPreference.lastTab()?.let { name -> Destination.entries.firstOrNull { it.name == name } }
+            ?: tabs(preference).first()
+    }
+    var selected by rememberSaveable { mutableStateOf(start) }
+    LaunchedEffect(selected) { application.contentPreference.setLastTab(selected.name) }
     // Album and anchor pages live as long as their route is on the stack.
     val routeStores: RouteStores = viewModel()
     val albumPage: @Composable (AppRoute.AlbumPage) -> AlbumViewModel = { route ->
@@ -130,6 +141,10 @@ fun XmApp() {
         musicPlayer = remember(application) {
             MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary)
         },
+        arbiter = remember(application) { application.arbiter },
+        updates = application.updates,
+        contentPreference = preference,
+        onContentPreference = application.contentPreference::set,
     ) }
 }
 
@@ -160,6 +175,10 @@ internal fun XmAppContent(
     musicLookupPage: @Composable (AppRoute.MusicLookup) -> MusicDetailViewModel? = { null },
     musicSearch: MusicSearchViewModel? = null,
     musicPlayer: MusicPlayerDeps? = null,
+    updates: UpdateService? = null,
+    contentPreference: ContentPreference = ContentPreference.Listen,
+    onContentPreference: (ContentPreference) -> Unit = {},
+    arbiter: PlaybackArbiter? = null,
 ) {
     val stack = rememberNavBackStack(AppRoute.Home)
     val navigator = remember(stack, accounts) {
@@ -170,7 +189,8 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads -> Unit
+                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.MusicSettings, AppRoute.About,
+                is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
             }
         }
@@ -185,12 +205,20 @@ internal fun XmAppContent(
     val navigationType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
     val accountState = accounts?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val hotWords = search?.state?.collectAsStateWithLifecycle()?.value?.hotWords.orEmpty()
-    val playingSong = musicPlayer?.playback?.state?.collectAsStateWithLifecycle()?.value?.song
-    val playingTrack = playback?.state?.collectAsStateWithLifecycle()?.value?.selection?.track?.id
+    // What the mini player shows, which is also what the player opens on and what the system session is keyed on. Lists
+    // and pages read the same thing, so a song that is only waiting its turn is not marked as the one playing.
+    val holding = arbiter?.nowPlaying?.collectAsStateWithLifecycle()?.value
+    val loadedSong = musicPlayer?.playback?.state?.collectAsStateWithLifecycle()?.value?.song
+    val playingSong = if (arbiter != null) (holding?.item as? Playable.Song)?.music else loadedSong
+    val shownTrack = (holding?.item as? Playable.Episode)?.track?.id
+    val playingTrack = if (arbiter != null) shownTrack else playback?.state?.collectAsStateWithLifecycle()?.value?.selection?.track?.id
     val nowPlaying = if (playingSong != null) NowPlaying(songKey = playingSong.key) else NowPlaying(trackId = playingTrack)
     val installedPlugins = plugins?.plugins?.collectAsStateWithLifecycle()?.value.orEmpty()
 
-    BackHandler(enabled = !isPlayer && isHome && selected != Destination.Discover) { onSelect(Destination.Discover) }
+    val tabOrder = tabs(contentPreference)
+    // Back on the first tab of the preference goes there, not to 听书.
+    val firstTab = tabOrder.first()
+    BackHandler(enabled = !isPlayer && isHome && selected != firstTab) { onSelect(firstTab) }
     LaunchedEffect(isHome) { if (isHome) suite.show() else suite.hide() }
     LaunchedEffect(accounts?.importCompleted) {
         if (accounts?.importCompleted == true) {
@@ -284,7 +312,10 @@ internal fun XmAppContent(
     )
     val libraryTab: @Composable () -> Unit = {
         if (library != null) {
-            LibraryScreen(library, musicPlayer?.library, accountState.hasAccounts, nowPlaying, libraryLinks)
+            LibraryScreen(
+                library, musicPlayer?.library, accountState.hasAccounts, nowPlaying, libraryLinks,
+                musicFirst = contentPreference == ContentPreference.Music,
+            )
         }
     }
     fun openImport(identity: String? = null) {
@@ -310,7 +341,7 @@ internal fun XmAppContent(
         navigationSuiteColors = NavigationSuiteDefaults.colors(shortNavigationBarContainerColor = MaterialTheme.colorScheme.surface),
         navigationItems = {
             CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                Destination.entries.forEach { destination ->
+                tabOrder.forEach { destination ->
                     val active = destination == selected
                     NavigationSuiteItem(
                         selected = active, onClick = { onSelect(destination) },
@@ -339,11 +370,16 @@ internal fun XmAppContent(
                         Surface(Modifier.fillMaxSize()) {
                             Crossfade(selected, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tab") { tab ->
                                 TabContent(tab, stateHolder, accounts, discover, categories, rankings, hotWords, links,
-                                    { navigator.push(AppRoute.Accounts) }, ::openPhone, playback?.historyUpload, library, downloads, ::openAlbum, ::openAnchor, { albumId, trackId, positionMs -> playback?.playSaved(albumId, trackId, positionMs) },
+                                    { navigator.push(AppRoute.Accounts) }, ::openPhone, library, downloads, ::openAlbum, ::openAnchor, { albumId, trackId, positionMs -> playback?.playSaved(albumId, trackId, positionMs) },
                                     { albumId, trackId -> playback?.playEpisode(albumId, trackId) },
                                     { songs -> musicPlayer?.playback?.playList(songs, 0, source = MusicPlaySource(MusicPlaySource.Type.Download)) }, plugins, { navigator.push(AppRoute.Plugins) }, musicBrowse,
                                     { sheet, ranking -> openMusic(if (ranking) MusicDetailKind.TopList else MusicDetailKind.Sheet, sheet) },
-                                    { navigator.push(AppRoute.MusicSearch) }, libraryTab = libraryTab, onDownloads = { navigator.push(AppRoute.Downloads) })
+                                    { navigator.push(AppRoute.MusicSearch) }, libraryTab = libraryTab, onDownloads = { navigator.push(AppRoute.Downloads) },
+                                    onAppearance = { navigator.push(AppRoute.Appearance) },
+                                    onListenSettings = { navigator.push(AppRoute.ListenSettings) },
+                                    onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
+                                    onAbout = { navigator.push(AppRoute.About) },
+                                    contentPreference = contentPreference, onContentPreference = onContentPreference)
                             }
                         }
                     }
@@ -482,6 +518,42 @@ internal fun XmAppContent(
                             )
                         }
                     }
+                    entry<AppRoute.Appearance> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) { AppearanceScreen(app.appearance) { navigator.pop() } }
+                    }
+                    entry<AppRoute.ListenSettings> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            ListenSettingsPage(
+                                accounts, playback?.historyUpload, app.episodeCache,
+                                onAccounts = { navigator.push(AppRoute.Accounts) }, onLogin = ::openPhone,
+                            ) { navigator.pop() }
+                        }
+                    }
+                    entry<AppRoute.MusicSettings> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            MusicSettingsPage(installedPlugins.count { it.enabled }, app.musicQuality, app.musicMediaCache,
+                                { navigator.push(AppRoute.Plugins) }) { navigator.pop() }
+                        }
+                    }
+                    entry<AppRoute.About> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            AboutPage(app.updates, { navigator.push(AppRoute.Licenses()) }) { navigator.pop() }
+                        }
+                    }
+                    entry<AppRoute.Licenses> { route ->
+                        Surface(Modifier.fillMaxSize()) {
+                            val license = route.license?.let { name -> License.entries.firstOrNull { it.name == name } }
+                            if (license == null) {
+                                LicensesPage({ navigator.push(AppRoute.Licenses(it.name)) }) { navigator.pop() }
+                            } else {
+                                LicenseTextPage(license) { navigator.pop() }
+                            }
+                        }
+                    }
                     entry<AppRoute.Accounts> {
                         Surface(Modifier.fillMaxSize()) {
                             AccountsContent(accountState, accounts?.busy == true, accounts?.errorCode,
@@ -517,8 +589,11 @@ internal fun XmAppContent(
                 SnackbarHost(host, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
             }
             }
-            var miniQueue by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-            MiniPlayer(playback, onOpen = ::openPlayer, music = musicPlayer?.playback, onQueue = { miniQueue = true })
+            // The kind the queue was asked for, so a queue asked for as a song never opens for an episode.
+            var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
+                androidx.compose.runtime.mutableStateOf<ContentKind?>(null)
+            }
+            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(
                     plugins = installedPlugins, library = musicPlayer.library,
@@ -529,20 +604,25 @@ internal fun XmAppContent(
                     onPlugins = { importing = false; navigator.push(AppRoute.Plugins) },
                 )
             }
-            val queueMusic = musicPlayer?.playback
-            if (miniQueue && queueMusic != null && playingSong != null) {
+            // The queue opens for what the mini player shows; asked for while nothing plays, it is dropped rather than
+            // left pending and opening on its own later, and so is one asked for what has since stopped being shown.
+            val nowKind = holding?.kind
+            LaunchedEffect(nowKind) { if (nowKind == null || nowKind != miniQueue) miniQueue = null }
+            if (miniQueue == ContentKind.Song && musicPlayer != null) {
                 io.github.marckuku.listentime.ui.screens.MusicQueueSheet(
-                    queueMusic, onClear = { miniQueue = false; queueMusic.clear() }, onDismiss = { miniQueue = false },
+                    musicPlayer.playback, onClear = { miniQueue = null; musicPlayer.playback.clear() },
+                    onDismiss = { miniQueue = null },
                 )
-            } else if (miniQueue && playback != null && playingTrack != null) {
+            } else if (miniQueue == ContentKind.Episode && playback != null) {
                 val episodeQueue by playback.queue.collectAsStateWithLifecycle()
                 PlayerQueueSheet(
                     episodeQueue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
-                    onLoadMore = playback::loadMoreQueue, onDismiss = { miniQueue = false },
+                    onLoadMore = playback::loadMoreQueue, onDismiss = { miniQueue = null },
                 )
             }
         }
     }
+    // What the player opens on is what the mini player shows, so the two can never disagree.
     val songActive = playingSong != null
     // The players cover everything, so their messages show in the player itself.
     val playerSnackbar = remember { SnackbarHostState() }
@@ -566,16 +646,21 @@ internal fun XmAppContent(
             downloads = downloadActions,
         ) }
     }
+    // 应用更新 shows wherever the listener is: the automatic check may have found a release while 关于 was closed.
+    if (updates != null) io.github.marckuku.listentime.ui.components.UpdateDialogs(updates)
 }
 
 @Composable
 private fun TabContent(destination: Destination, holder: SaveableStateHolder, accounts: AccountViewModel?, discover: DiscoverViewModel?,
     categories: CategoriesViewModel?, rankings: RankingsViewModel?, hotWords: List<HotWord>, links: DiscoverLinks,
-    onAccounts: () -> Unit, onLogin: () -> Unit, historyUpload: HistoryUploader?,
+    onAccounts: () -> Unit, onLogin: () -> Unit,
     library: LibraryViewModel?, downloads: DownloadsViewModel?, onAlbum: (String) -> Unit, onAnchor: (String) -> Unit, onPlay: (String, String, Long) -> Unit,
     onPlayEpisode: (String, String) -> Unit, onPlaySongs: (List<MusicItem>) -> Unit = {}, plugins: PluginsViewModel? = null, onPlugins: () -> Unit = {},
     musicBrowse: MusicBrowseViewModel? = null, onOpenSheet: (MusicSheet, Boolean) -> Unit = { _, _ -> }, onMusicSearch: () -> Unit = {},
     onDownloads: () -> Unit = {},
+    onAppearance: () -> Unit = {}, onListenSettings: () -> Unit = {}, onMusicSettings: () -> Unit = {},
+    onAbout: () -> Unit = {},
+    contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
     libraryTab: (@Composable () -> Unit)? = null) {
     val installed = plugins?.plugins?.collectAsStateWithLifecycle()?.value
     holder.SaveableStateProvider(destination.name) {
@@ -585,16 +670,14 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                 source = plugins?.source?.collectAsStateWithLifecycle()?.value, onSource = { plugins?.selectSource(it) }, browse = musicBrowse, onOpenSheet = onOpenSheet, onSearch = onMusicSearch)
             Destination.Library -> if (library != null && libraryTab != null) libraryTab() else EmptyTab(destination.label, destination.icon)
             Destination.Me -> {
-                val app = LocalContext.current.applicationContext as? XmApplication
                 val configuration = LocalConfiguration.current
                 val language = remember(configuration) { AppLanguage.current() }
                 var showLanguage by rememberSaveable { mutableStateOf(false) }
                 MeScreen(
-                    accounts, onAccounts, onLogin,
-                    historyUpload = { historyUpload?.let { HistoryUploadSettings(it) } },
-                    episodeCache = app?.episodeCache, quality = app?.musicQuality, cache = app?.musicMediaCache,
-                    pluginCount = installed?.count { it.enabled }, language = language,
-                    onLanguage = { showLanguage = true }, onDownloads = onDownloads, onPlugins = onPlugins,
+                    accounts, onAccounts, onLogin, language = language,
+                    onLanguage = { showLanguage = true }, onDownloads = onDownloads,
+                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onAbout = onAbout,
+                    preference = contentPreference, onPreference = onContentPreference,
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })
             }

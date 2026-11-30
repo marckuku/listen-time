@@ -77,5 +77,11 @@ jobs:
           test -f app/build/outputs/apk/release/app-release.apk \
             || { echo "The release APK is missing or unsigned:"; ls app/build/outputs/apk/release/; exit 1; }
           cp app/build/outputs/apk/release/app-release.apk "listen-time-${GITHUB_REF_NAME}.apk"
+          # The notes are what the app shows when it offers the update, so they are plain text: a tag message if
+          # there is one, otherwise the commit the tag points at. --generate-notes writes markdown that reads badly.
+          notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+          if [[ -z "${notes//[[:space:]]/}" ]]; then
+            notes=$(git log -1 --format=%s "$GITHUB_REF_NAME")
+          fi
           gh release create "$GITHUB_REF_NAME" "listen-time-${GITHUB_REF_NAME}.apk" \
-            --repo "$GITHUB_REPOSITORY" --title "Listen Time ${GITHUB_REF_NAME#v}" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --title "Listen Time ${GITHUB_REF_NAME#v}" --notes "$notes"

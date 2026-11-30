@@ -93,11 +93,93 @@
     <string name="language_en" translatable="false">English</string>
     <string name="action_back">Back</string>
     <string name="action_retry">Retry</string>
-    <string name="settings_general">General</string>
-    <string name="settings_music">Music</string>
-    <string name="settings_listen">Audiobooks</string>
+    <string name="settings_app">App</string>
+    <string name="settings_content_preference">Content preference</string>
     <string name="settings_episode_cache">Episode storage</string>
     <string name="settings_episode_cache_usage">%1$s of %2$s used</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_listen">Books</string>
+    <string name="settings_music">Music</string>
+    <string name="settings_listen_settings">Audiobook settings</string>
+    <string name="settings_music_settings">Music settings</string>
+    <string name="appearance_theme">Theme</string>
+    <string name="appearance_theme_system">System</string>
+    <string name="appearance_theme_light">Light</string>
+    <string name="appearance_theme_dark">Dark</string>
+    <string name="appearance_color">Accent color</string>
+    <string name="appearance_color_wallpaper">The wallpaper decides the color while it is on</string>
+    <string name="appearance_color_default">Default</string>
+    <string name="appearance_color_pine">Pine</string>
+    <string name="appearance_color_red">Red</string>
+    <string name="appearance_color_teal">Teal</string>
+    <string name="appearance_color_blue">Blue</string>
+    <string name="appearance_color_purple">Purple</string>
+    <string name="appearance_color_orange">Orange</string>
+    <string name="appearance_color_pink">Pink</string>
+    <string name="appearance_color_yellow">Yellow</string>
+    <string name="appearance_color_custom">Custom</string>
+    <string name="appearance_color_apply">Apply</string>
+    <string name="appearance_color_preview">Text preview</string>
+    <string name="appearance_hex">Color value</string>
+    <string name="appearance_hex_hint">3 or 6 hex digits</string>
+    <string name="appearance_hex_error">Enter 3 or 6 hex digits</string>
+    <string name="appearance_saturation">Saturation and brightness</string>
+    <string name="appearance_hue">Hue</string>
+    <string name="appearance_oled">Pure black</string>
+    <string name="appearance_oled_hint">In the dark theme, backgrounds turn black</string>
+    <string name="appearance_text_size">Text size</string>
+    <string name="appearance_text_size_value">%1$d%%</string>
+    <string name="appearance_text_size_hint">Built on the system text size, so accessibility scaling still applies</string>
+    <string name="appearance_text_preview">Text preview 0123456789</string>
+    <string name="appearance_wallpaper">Wallpaper color</string>
+    <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
+    <string name="about_app_name">Listen Time</string>
+    <string name="settings_licenses">Licenses</string>
+    <string name="licenses_own">This app</string>
+    <string name="licenses_origin">Ported from</string>
+    <string name="licenses_dependencies">Libraries</string>
+    <string name="licenses_runtime">Plugin runtime</string>
+    <string name="licenses_xmplus" translatable="false">XMPlus</string>
+    <string name="licenses_musicfree" translatable="false">MusicFree</string>
+    <string name="licenses_downloader" translatable="false">Ximalaya-Downloader-Next</string>
+    <string name="license_agpl" translatable="false">AGPL-3.0-or-later</string>
+    <string name="license_apache" translatable="false">Apache-2.0</string>
+    <string name="license_mit" translatable="false">MIT</string>
+    <string name="license_bsd3" translatable="false">BSD-3-Clause</string>
+    <string name="license_lgpl" translatable="false">LGPL-2.1</string>
+    <string name="license_unlicense" translatable="false">Unlicense</string>
+    <string name="licenses_libs_apache" translatable="false">AndroidX, Compose, Media3, OkHttp, Coil, QuickJS</string>
+    <string name="licenses_libs_mit" translatable="false">MaterialKolor, Colormath</string>
+    <string name="licenses_libs_lgpl" translatable="false">jaudiotagger</string>
+    <string name="licenses_packages_mit" translatable="false">axios, buffer, cheerio, compare-versions, crypto-js, dayjs, he, webdav, whatwg-url-without-unicode</string>
+    <string name="licenses_packages_bsd3" translatable="false">qs</string>
+    <string name="licenses_packages_unlicense" translatable="false">big-integer</string>
+    <string name="settings_updates">Updates</string>
+    <string name="about_update_auto">Check for updates automatically</string>
+    <string name="about_update_auto_hint">Only looks for a new version, at most once a day</string>
+    <string name="about_update_check">Check for updates</string>
+    <string name="about_update_checking">Checking…</string>
+    <string name="about_update_ignored">Ignored %1$s</string>
+    <string name="about_update_restore">Bring the reminder back</string>
+    <string name="about_update_latest">This is the latest version</string>
+    <string name="about_update_available">Version %1$s is available</string>
+    <string name="about_update_failed">Couldn’t check. Open the release page and look yourself.</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="update_available_title">Version %1$s</string>
+    <string name="update_available_body">You have version %1$s.</string>
+    <string name="update_later">Later</string>
+    <string name="update_ignore">Ignore this version</string>
+    <string name="update_download">Download</string>
+    <string name="update_cancel">Cancel download</string>
+    <string name="update_downloading">Downloading %1$d%%</string>
+    <string name="update_verifying">Checking the package…</string>
+    <string name="update_ready_title">Ready to install</string>
+    <string name="update_ready_body">The system installer opens next. Allow installing apps from Listen Time when it asks.</string>
+    <string name="update_install">Install</string>
+    <string name="update_failed">Download failed. Try again.</string>
+    <string name="update_failed_verify">The package didn’t match the published one, so it was discarded. Download it again.</string>
+    <string name="update_install_failed">The installer could not run. Open the release page and install by hand.</string>
+    <string name="update_open_page">Release page</string>
     <string name="player_transcript_empty">No transcript for this episode</string>
     <string name="library_action_failed">Couldn’t update. Try again.</string>
     <string name="album_subscribe">Subscribe</string>
@@ -581,6 +663,7 @@
     <string name="music_sheets_unstar_title">Unsave the selected playlists?</string>
     <string name="music_star_done">Saved</string>
     <string name="music_unstar_done">Unsaved</string>
+    <string name="settings_about">About</string>
     <plurals name="music_download_added">
         <item quantity="one">%1$d song added to downloads</item>
         <item quantity="other">%1$d songs added to downloads</item>

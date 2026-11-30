@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.core.designsystem
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -9,9 +10,15 @@ import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
@@ -86,21 +93,68 @@ object XmColors {
     )
 
     /** Pure black surfaces for OLED screens. */
-    val Oled: ColorScheme = Dark.copy(
-        background = Color.Black,
-        surface = Color.Black,
-        surfaceDim = Color.Black,
-        surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = Color(0xFF0A0B0A),
-        surfaceContainer = Color(0xFF111211),
-        surfaceContainerHigh = Color(0xFF1A1C1B),
-        surfaceContainerHighest = Color(0xFF242625),
-    )
+    val Oled: ColorScheme = Dark.withOledSurfaces()
 }
 
 /**
- * The app theme. Without a [seedColor] it uses the neutral white scheme above; a user-chosen seed
- * generates a tonal palette from it instead.
+ * The same scheme with pure black surfaces: every background tone that fills the screen becomes black, and the raised
+ * tones above it keep their steps so cards and sheets still read as above the page.
+ */
+fun ColorScheme.withOledSurfaces(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0A0B0A),
+    surfaceContainer = Color(0xFF111211),
+    surfaceContainerHigh = Color(0xFF1A1C1B),
+    surfaceContainerHighest = Color(0xFF242625),
+)
+
+/**
+ * The accents of this scheme on the backgrounds of [base]: pages stay white (or the dark theme's own tone) and only the
+ * colors that carry emphasis — buttons, chips, selection, dividers — come from the accent.
+ */
+fun ColorScheme.withAccentsOf(base: ColorScheme): ColorScheme = copy(
+    background = base.background,
+    onBackground = base.onBackground,
+    surface = base.surface,
+    onSurface = base.onSurface,
+    surfaceVariant = base.surfaceVariant,
+    onSurfaceVariant = base.onSurfaceVariant,
+    surfaceBright = base.surfaceBright,
+    surfaceDim = base.surfaceDim,
+    surfaceContainerLowest = base.surfaceContainerLowest,
+    surfaceContainerLow = base.surfaceContainerLow,
+    surfaceContainer = base.surfaceContainer,
+    surfaceContainerHigh = base.surfaceContainerHigh,
+    surfaceContainerHighest = base.surfaceContainerHighest,
+    outline = base.outline,
+    outlineVariant = base.outlineVariant,
+    inverseSurface = base.inverseSurface,
+    inverseOnSurface = base.inverseOnSurface,
+    error = base.error,
+    onError = base.onError,
+    errorContainer = base.errorContainer,
+    onErrorContainer = base.onErrorContainer,
+    scrim = base.scrim,
+)
+
+/** The wallpaper's colors, on the versions that offer them. */
+@Composable
+private fun wallpaperScheme(darkTheme: Boolean): ColorScheme? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        null
+    }
+
+/**
+ * The app theme. The wallpaper decides the accent when [dynamicColor] is on and the system offers them; otherwise a
+ * [seedColor] does, and without one the neutral scheme above is used. Either way the pages keep the neutral
+ * backgrounds: an accent never tints the white of the light theme. [oledBlack] makes the dark theme's surfaces pure
+ * black, and [textScale] multiplies the system font scale so accessibility sizing still applies.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -108,28 +162,30 @@ fun XmTheme(
     seedColor: Color? = null,
     darkTheme: Boolean = isSystemInDarkTheme(),
     oledBlack: Boolean = false,
+    dynamicColor: Boolean = false,
+    textScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (seedColor != null) {
-        rememberDynamicColorScheme(
-            seedColor = seedColor,
-            isDark = darkTheme,
-            isAmoled = darkTheme && oledBlack,
-            style = PaletteStyle.TonalSpot,
-        )
-    } else if (darkTheme) {
-        if (oledBlack) XmColors.Oled else XmColors.Dark
-    } else {
-        XmColors.Light
+    val base = when {
+        darkTheme -> if (oledBlack) XmColors.Oled else XmColors.Dark
+        else -> XmColors.Light
     }
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        shapes = Shapes(
-            extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
-            medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp),
-            extraLarge = RoundedCornerShape(24.dp),
-        ),
-        content = content,
-    )
+    val wallpaper = if (dynamicColor) wallpaperScheme(darkTheme) else null
+    val accented = wallpaper ?: seedColor?.let {
+        rememberDynamicColorScheme(seedColor = it, isDark = darkTheme, style = PaletteStyle.TonalSpot)
+    }
+    val colorScheme = if (accented == null) base else accented.withAccentsOf(base)
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            shapes = Shapes(
+                extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
+                medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp),
+                extraLarge = RoundedCornerShape(24.dp),
+            ),
+            content = content,
+        )
+    }
 }

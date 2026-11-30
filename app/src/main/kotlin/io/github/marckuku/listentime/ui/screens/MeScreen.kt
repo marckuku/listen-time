@@ -21,13 +21,10 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.account.AccountViewModel
 import io.github.marckuku.listentime.core.account.*
-import io.github.marckuku.listentime.core.media.EpisodeMediaCache
-import io.github.marckuku.listentime.core.media.MusicMediaCache
-import io.github.marckuku.listentime.core.media.MusicQualitySettings
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
+import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.Destination
-import io.github.marckuku.listentime.ui.components.SectionCard
 import coil3.compose.AsyncImage
 
 @Composable
@@ -35,15 +32,15 @@ fun MeScreen(
     viewModel: AccountViewModel?,
     onManage: () -> Unit,
     onLogin: () -> Unit,
-    historyUpload: @Composable () -> Unit,
-    episodeCache: EpisodeMediaCache?,
-    quality: MusicQualitySettings?,
-    cache: MusicMediaCache?,
-    pluginCount: Int?,
     language: AppLanguage,
+    preference: ContentPreference,
+    onPreference: (ContentPreference) -> Unit,
     onLanguage: () -> Unit,
+    onAppearance: () -> Unit,
     onDownloads: () -> Unit,
-    onPlugins: () -> Unit,
+    onListen: () -> Unit,
+    onMusic: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     val state = viewModel?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val primary = (state as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }
@@ -53,22 +50,22 @@ fun MeScreen(
                 .fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = XmLayout.ItemGap),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
                 if (state is AccountsState.Loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding))
-                if (state is AccountsState.Unavailable) {
-                    Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountReadError({ viewModel?.retryLoad() }, viewModel?.busy == true) }
-                }
                 Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountOperationFeedback(viewModel?.busy == true, viewModel?.errorCode) }
+                // 添加账号 only when the list is readable and empty; an unreadable list opens 账号, where Retry lives.
+                val addable = state is AccountsState.Ready && primary == null
                 SettingsGroups(
+                    accountTitle = if (addable) R.string.account_add else R.string.account_manage,
                     accountName = primary?.let { accountName(it) },
-                    historyUpload = historyUpload,
-                    episodeCache = episodeCache,
-                    quality = quality,
-                    cache = cache,
-                    pluginCount = pluginCount,
                     language = language,
+                    preference = preference,
+                    onPreference = onPreference,
+                    onAccounts = if (addable) onLogin else onManage,
                     onLanguage = onLanguage,
-                    onAccounts = if (primary == null) onLogin else onManage,
-                    onPlugins = onPlugins,
                     onDownloads = onDownloads,
+                    onListen = onListen,
+                    onMusic = onMusic,
+                    onAppearance = onAppearance,
+                    onAbout = onAbout,
                 )
             }
         }
@@ -111,8 +108,8 @@ internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Un
 @Composable
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
-        null, onManage = {}, onLogin = {}, historyUpload = {},
-        episodeCache = null, quality = null, cache = null, pluginCount = 6,
-        language = AppLanguage.System, onLanguage = {}, onDownloads = {}, onPlugins = {},
+        null, onManage = {}, onLogin = {}, language = AppLanguage.System,
+        preference = ContentPreference.Listen, onPreference = {}, onLanguage = {},
+        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onAbout = {},
     )
 }

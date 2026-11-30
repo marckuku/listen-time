@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 13 and later hide the playback notification, and with it the lock-screen and headset controls, until this is allowed. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Installing a downloaded update. The system still asks for the permission the first time, and the listener can revoke it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- MainActivity handles locale changes itself: the in-app language switch re-reads resources in place instead of recreating the window, which flashes. -->
     <!-- allowBackup is off: logins and library data never leave the device through system backup. -->
@@ -53,5 +55,16 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+
+        <!-- Gives the system installer read access to a downloaded update, and to nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

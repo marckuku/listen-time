@@ -1,30 +1,66 @@
 Listen Time
 
-This application is licensed under the GNU Affero General Public License, version 3 or later.
-See LICENSE.
+Copyright (c) 2026 Listen Time contributors
 
-It is a reimplementation of, and ports behaviour rule for rule from, the free software projects
-below. Their authors' work is what makes this application possible.
+This application is licensed under the GNU Affero General Public License,
+version 3 or later (SPDX: AGPL-3.0-or-later). See LICENSE. There is no
+warranty.
 
-XMPlus
-    A client for the Ximalaya (喜马拉雅) platform, written in Flutter.
-    Licensed under AGPL-3.0-or-later.
-    Ported: the Ximalaya Lite protocol (request signing, AES, paid audio link rebuilding), the
-    listening-time ledger, the download pipeline, and the application's listening behaviour.
+It is an independent reimplementation of two free software projects. Their
+behaviour is ported rule for rule from their sources; their authors' work is
+what makes this application possible. It is not affiliated with, endorsed by
+or supported by either project, and it is not related to Ximalaya in any way
+beyond speaking their client protocol.
 
-MusicFree
-    A plugin-based music player, version 0.6.2.
-    Licensed under AGPL-3.0-or-later.
-    Ported: the plugin runtime and its injected environment, the plugin install and update rules,
-    the media source order, the cache rules and the lyric rules.
+XMPlus 1.2.6
+    A third-party client for Ximalaya, written in Flutter.
+    https://github.com/teikengstudio/XMPlus
+    Licensed under AGPL-3.0-or-later; see that project's LICENSE and NOTICE.
 
-    The plugin runtime bundles the following packages unchanged, at the versions MusicFree pins:
-        axios, big-integer, buffer, cheerio, compare-versions, crypto-js, dayjs, he, qs, webdav,
-        whatwg-url-without-unicode
-    Each is distributed under its own license; see core/plugin/src/main/assets/musicfree/packages.js.
+    Ported from lib/:
+        api/xmly_crypto.dart, api/xmly_client.dart and the other api modules:
+            the Ximalaya Lite protocol — request signing, AES, the paid audio
+            link rebuild — and the request and retry rules
+        services/usage_ledger.dart: the listening-time ledger, its journal
+            states and its settlement rules
+        services/download_service.dart, services/download_paths.dart,
+            api/xmly_catalogue.dart: the download pipeline, cost prepayment
+            and file naming
+        services/playback_policy.dart and the player pages: playback order,
+            resume rules, intro and outro skip, sleep timer, episode end
 
-The Ximalaya protocol constants in core/protocol derive from xmly/client.py, by way of the
-reimplementation above; AGPL-3.0-or-later applies.
+    Constants in core/protocol come from the protocol layer above. XMPlus in
+    turn credits Ximalaya-Downloader-Next (https://github.com/sld272/
+    Ximalaya-Downloader-Next) for its SMS login algorithms and protocol
+    constants; that credit is carried here.
+
+    Not carried over: the Windows build, the 莘应用 update source, the
+    Telegram link, Sentry error reporting, and the PiliPlus-derived UI.
+    Listen Time has its own name, icon, theme, navigation and interface.
+
+MusicFree 0.6.2
+    A plugin-based music player.
+    https://github.com/maotoumao/MusicFree
+    Licensed under AGPL-3.0-or-later; see that project's LICENSE.
+
+    Ported from src/:
+        core/pluginManager/plugin.ts, index.ts, meta.ts and types/plugin.d.ts:
+            the plugin runtime, the injected environment and methods wrapper,
+            and the install, update and meta rules
+        core/trackPlayer/, utils/qualities.ts: the media source order, quality
+            choice, cache control and lyric order
+        core/musicSheet/, core/downloader.ts: the music library and its
+            download rules
+
+    The plugin runtime reports MusicFree's own version to plugins, so plugins
+    written for MusicFree run unchanged. No plugin, subscription link or
+    plugin source is included with this application.
+
+    The runtime bundles these packages unchanged, at the versions MusicFree
+    pins. Each keeps its own license; the bundle is
+    core/plugin/src/main/assets/musicfree/packages.js:
+        axios, big-integer, buffer, cheerio, compare-versions, crypto-js,
+        dayjs, he, qs, webdav, whatwg-url-without-unicode
 
 Source comments mark ported code with:
     Ported rule for rule from the reference implementation; see NOTICE.
