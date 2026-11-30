@@ -374,28 +374,45 @@ private fun HueSlider(hue: Float, onPick: (Float) -> Unit) {
     }
 }
 
-/** How the accent looks on a light and a dark surface, so the choice is judged before it is applied. */
+/** The accent as it will appear: a chip and a button on the page's own background, light and dark. */
 @Composable
 private fun PreviewRow(color: Color) {
-    val hsv = androidHsv(color)
-    val light = Color.hsv(hsv[0], hsv[1] * 0.25f, 1f)
-    val onLight = Color.hsv(hsv[0], hsv[1], 0.3f)
-    val dark = Color.hsv(hsv[0], hsv[1] * 0.6f, 0.25f)
-    val onDark = Color.hsv(hsv[0], hsv[1] * 0.35f, 0.95f)
-    val text = stringResource(R.string.appearance_color_preview)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
-        PreviewSurface(light, onLight, text, Modifier.weight(1f))
-        PreviewSurface(dark, onDark, text, Modifier.weight(1f))
+        PreviewSurface(XmColors.Light.background, color, Modifier.weight(1f))
+        PreviewSurface(XmColors.Dark.background, color, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun PreviewSurface(background: Color, foreground: Color, text: String, modifier: Modifier = Modifier) {
-    Box(
+private fun PreviewSurface(background: Color, accent: Color, modifier: Modifier = Modifier) {
+    val hsv = androidHsv(accent)
+    val container = if (background.luminance() > 0.5f) {
+        Color.hsv(hsv[0], hsv[1] * 0.25f, 1f)
+    } else {
+        Color.hsv(hsv[0], hsv[1] * 0.6f, 0.25f)
+    }
+    val onContainer = if (background.luminance() > 0.5f) {
+        Color.hsv(hsv[0], hsv[1], 0.3f)
+    } else {
+        Color.hsv(hsv[0], hsv[1] * 0.35f, 0.95f)
+    }
+    val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
+    Row(
         modifier.height(56.dp).clip(MaterialTheme.shapes.medium).background(background).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.clip(MaterialTheme.shapes.small).background(container).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(
+                stringResource(R.string.appearance_color_preview), style = MaterialTheme.typography.labelMedium,
+                color = onContainer, maxLines = 1,
+            )
+        }
+        Box(Modifier.clip(CircleShape).background(accent).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(
+                stringResource(R.string.appearance_color_apply), style = MaterialTheme.typography.labelMedium,
+                color = onAccent, maxLines = 1,
+            )
+        }
     }
 }
 

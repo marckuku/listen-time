@@ -111,6 +111,35 @@ fun ColorScheme.withOledSurfaces(): ColorScheme = copy(
     surfaceContainerHighest = Color(0xFF242625),
 )
 
+/**
+ * The accents of this scheme on the backgrounds of [base]: pages stay white (or the dark theme's own tone) and only the
+ * colors that carry emphasis — buttons, chips, selection, dividers — come from the accent.
+ */
+fun ColorScheme.withAccentsOf(base: ColorScheme): ColorScheme = copy(
+    background = base.background,
+    onBackground = base.onBackground,
+    surface = base.surface,
+    onSurface = base.onSurface,
+    surfaceVariant = base.surfaceVariant,
+    onSurfaceVariant = base.onSurfaceVariant,
+    surfaceBright = base.surfaceBright,
+    surfaceDim = base.surfaceDim,
+    surfaceContainerLowest = base.surfaceContainerLowest,
+    surfaceContainerLow = base.surfaceContainerLow,
+    surfaceContainer = base.surfaceContainer,
+    surfaceContainerHigh = base.surfaceContainerHigh,
+    surfaceContainerHighest = base.surfaceContainerHighest,
+    outline = base.outline,
+    outlineVariant = base.outlineVariant,
+    inverseSurface = base.inverseSurface,
+    inverseOnSurface = base.inverseOnSurface,
+    error = base.error,
+    onError = base.onError,
+    errorContainer = base.errorContainer,
+    onErrorContainer = base.onErrorContainer,
+    scrim = base.scrim,
+)
+
 /** The wallpaper's colors, on the versions that offer them. */
 @Composable
 private fun wallpaperScheme(darkTheme: Boolean): ColorScheme? =
@@ -122,9 +151,10 @@ private fun wallpaperScheme(darkTheme: Boolean): ColorScheme? =
     }
 
 /**
- * The app theme. The wallpaper decides the colors when [dynamicColor] is on and the system offers them; otherwise a
- * [seedColor] generates the palette, and without one the neutral scheme above is used. [oledBlack] makes the dark
- * theme's surfaces pure black, and [textScale] multiplies the system font scale so accessibility sizing still applies.
+ * The app theme. The wallpaper decides the accent when [dynamicColor] is on and the system offers them; otherwise a
+ * [seedColor] does, and without one the neutral scheme above is used. Either way the pages keep the neutral
+ * backgrounds: an accent never tints the white of the light theme. [oledBlack] makes the dark theme's surfaces pure
+ * black, and [textScale] multiplies the system font scale so accessibility sizing still applies.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -136,18 +166,15 @@ fun XmTheme(
     textScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
-    val wallpaper = if (dynamicColor) wallpaperScheme(darkTheme) else null
-    val colorScheme = when {
-        wallpaper != null -> if (darkTheme && oledBlack) wallpaper.withOledSurfaces() else wallpaper
-        seedColor != null -> rememberDynamicColorScheme(
-            seedColor = seedColor,
-            isDark = darkTheme,
-            isAmoled = darkTheme && oledBlack,
-            style = PaletteStyle.TonalSpot,
-        )
+    val base = when {
         darkTheme -> if (oledBlack) XmColors.Oled else XmColors.Dark
         else -> XmColors.Light
     }
+    val wallpaper = if (dynamicColor) wallpaperScheme(darkTheme) else null
+    val accented = wallpaper ?: seedColor?.let {
+        rememberDynamicColorScheme(seedColor = it, isDark = darkTheme, style = PaletteStyle.TonalSpot)
+    }
+    val colorScheme = if (accented == null) base else accented.withAccentsOf(base)
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
         MaterialExpressiveTheme(
