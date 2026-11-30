@@ -7,6 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +27,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -39,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -57,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,9 +97,10 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
     BrowsePage(stringResource(R.string.settings_appearance), onBack) {
         SettingsPage {
             SettingsCard {
-                SettingsSection(stringResource(R.string.appearance_theme)) {
-                    ThemeChoice(state.themeMode, settings::setThemeMode)
-                }
+                SettingsRow(
+                    stringResource(R.string.appearance_theme), supporting = stringResource(themeModeHint(state.themeMode)),
+                    role = null, trailing = { ThemeChoice(state.themeMode, settings::setThemeMode) },
+                )
             }
             // The wallpaper decides every color while it is on, so the accents below it would do nothing.
             val accentEnabled = !state.dynamicColor
@@ -128,8 +134,9 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
                     role = Role.Switch, onClick = { settings.setOledBlack(!state.oledBlack) },
                     trailing = { Switch(checked = state.oledBlack, onCheckedChange = null) },
                 )
-                // Only the light and dark themes differ in pure black surfaces; following the system needs no note.
-                if (state.oledBlack && state.themeMode == ThemeMode.System) {
+                // Following the system, pure black shows only once the system turns dark, which is easy to mistake for a
+                // switch that does nothing.
+                if (state.themeMode == ThemeMode.System) {
                     SettingsDivider()
                     SettingsRow(stringResource(R.string.appearance_oled_system))
                 }
@@ -167,19 +174,63 @@ private fun SettingsSection(title: String, supporting: String? = null, content: 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** What the theme choice means, and how pure black fits into it. */
+private fun themeModeHint(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.System -> R.string.appearance_theme_system
+    ThemeMode.Light -> R.string.appearance_theme_light
+    ThemeMode.Dark -> R.string.appearance_theme_dark
+}
+
+/** The size of one of [ThemeChoice]'s three cells, and the gap the moving thumb has to travel across. */
+private val ThemeCell = 40.dp
+private val ThemeCellGap = 4.dp
+
+/**
+ * The three themes as one switch at the end of a row: auto, half circle and moon, the order and icons the system's own
+ * dark theme setting uses. The thumb slides to the choice that is in use, so a change reads as movement rather than as
+ * one pill turning off and another on.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThemeChoice(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeMode.entries.forEach { option ->
-            val label = stringResource(
-                when (option) {
-                    ThemeMode.System -> R.string.appearance_theme_system
-                    ThemeMode.Light -> R.string.appearance_theme_light
-                    ThemeMode.Dark -> R.string.appearance_theme_dark
-                },
-            )
-            FilterChip(selected = option == mode, onClick = { onSelect(option) }, label = { Text(label) })
+    val motion = MaterialTheme.motionScheme
+    val cells = ThemeMode.entries
+    val index = cells.indexOf(mode)
+    // Two pixels of travel per cell, so nothing moves once the system has animations removed.
+    // Fast rather than default: the thumb crosses one cell, so a long curve would read as lag.
+    val travel = if (rememberAnimationsEnabled()) motion.fastSpatialSpec<Dp>() else snap()
+    val x by animateDpAsState((ThemeCell + ThemeCellGap) * index, travel, label = "themeThumb")
+    Box(
+        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .selectableGroup().padding(4.dp),
+    ) {
+        Box(
+            Modifier.offset(x = x).shadow(1.dp, CircleShape).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface).size(ThemeCell),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(ThemeCellGap)) {
+            cells.forEach { option ->
+                val selected = option == mode
+                val label = stringResource(themeModeHint(option))
+                val tint by animateColorAsState(
+                    if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    motion.fastEffectsSpec(), label = "themeIcon",
+                )
+                Box(
+                    Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .size(ThemeCell),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        when (option) {
+                            ThemeMode.System -> XmIcons.Outlined.BrightnessAuto
+                            ThemeMode.Light -> XmIcons.Outlined.LightMode
+                            ThemeMode.Dark -> XmIcons.Outlined.DarkMode
+                        },
+                        contentDescription = label, tint = tint,
+                    )
+                }
+            }
         }
     }
 }
