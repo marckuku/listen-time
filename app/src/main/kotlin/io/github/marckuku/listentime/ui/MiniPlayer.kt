@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.media.NowPlaying
@@ -87,10 +89,11 @@ fun MiniPlayer(
     val loadingQueue = now.isLoadingQueue
     val progress = if (now.durationMs > 0) (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) else 0f
     val toggle: () -> Unit = { arbiter?.toggle() }
-    // Swiping left plays the next episode or song, swiping right the previous one, as QQ音乐 and 喜马拉雅 do. A previous
-    // one that is already under way starts again first, the way a player's previous key works.
+    // Swiping left plays the next episode or song, swiping right the previous one, as QQ音乐 and 喜马拉雅 do. Going
+    // back moves to the previous one even when the current one has only just begun, since the bar has already shown
+    // what it holds.
     val swipe: (Boolean) -> Unit = { forward ->
-        if (forward) arbiter?.next() else arbiter?.previous()
+        if (forward) arbiter?.next() else arbiter?.previousItem()
     }
 
     // What the bar shows: everything drawn for one item, frozen so an item that is sliding out keeps showing itself
@@ -119,8 +122,19 @@ fun MiniPlayer(
     val itemKey = item.key
     val latestKey by rememberUpdatedState(itemKey)
     val bar = remember { Carousel() }
+    // The neighbour the finger is pulling in, drawn beside what is showing so the bar turns like a carousel rather
+    // than sliding a card off into empty space. Which side it is on is read through a derived state: a drag moves the
+    // finger many times a second, and only a change of side has anything new to draw.
+    val side by remember { derivedStateOf { if (bar.drag < 0f) 1 else if (bar.drag > 0f) -1 else 0 } }
+    val peek: MiniItem? = when (side) {
+        1 -> now.next?.asMini()
+        -1 -> now.previous?.asMini()
+        else -> null
+    }
 
     LaunchedEffect(itemKey) {
+        // A change the listener made has already been slid in by the gesture that asked for it.
+        if (bar.shownKey == itemKey) return@LaunchedEffect
         val previous = bar.shown
         bar.shownKey = itemKey
         bar.shown = item
@@ -208,7 +222,8 @@ fun MiniPlayer(
                                 bar.direction = if (forward) -1 else 1
                                 bar.outgoing = latestItem
                                 bar.exit.snapTo(travelled)
-                                bar.enter.snapTo(-bar.direction * width)
+                                // Where the neighbour was under the finger, so nothing jumps when it lets go.
+                                bar.enter.snapTo(-bar.direction * width + travelled)
                                 bar.own = true
                                 val before = latestKey
                                 try {
@@ -223,6 +238,9 @@ fun MiniPlayer(
                                         // Nothing came of it, so the same item comes back where it was.
                                         bar.exit.animateTo(0f, latestSpec())
                                     } else {
+                                        // Noted here too, so the effect above does not slide the same change again.
+                                        bar.shownKey = latestKey
+                                        bar.shown = latestItem
                                         coroutineScope {
                                             launch { bar.exit.animateTo(bar.direction * width, latestSpec()) }
                                             launch { bar.enter.animateTo(0f, latestSpec()) }
@@ -253,6 +271,15 @@ fun MiniPlayer(
             Box(Modifier.weight(1f).clipToBounds().onSizeChanged { bar.width = it.width }) {
                 bar.outgoing?.let { leaving ->
                     MiniContent(leaving, Modifier.graphicsLayer { translationX = bar.exit.value })
+                }
+                // Behind the finger, on the side the change is coming from; the bar is already showing it once the
+                // change runs, so it is only drawn while the finger is the one moving things.
+                if (bar.outgoing == null) peek?.let { neighbour ->
+                    MiniContent(
+                        neighbour,
+                        Modifier.graphicsLayer { translationX = bar.drag + side * bar.width.toFloat() },
+                        progress = 0f,
+                    )
                 }
                 MiniContent(
                     item,
@@ -295,6 +322,20 @@ private fun settle(bar: Carousel, scope: CoroutineScope, spec: () -> FiniteAnima
         if (mine == bar.generation) runCatching { bar.enter.snapTo(0f) }
     }
 }
+
+/**
+ * Everything the bar draws for one item, frozen when it is time for it to leave the bar. A neighbour is drawn before
+ * it plays: nothing is under way yet, so its ring is empty and it carries no error.
+ */
+private fun Playable.asMini(): MiniItem = MiniItem(
+    key = key,
+    title = title,
+    subtitle = subtitle.orEmpty(),
+    coverUrl = coverUrl,
+    active = true,
+    error = null,
+    progress = 0f,
+)
 
 /** Everything the bar draws for one item, frozen when it is time for it to leave the bar. */
 private data class MiniItem(
