@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.LocalXmTextScale
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.media.MusicPlayMode
@@ -120,6 +121,7 @@ import io.github.marckuku.listentime.core.plugin.parseLrc
 import io.github.marckuku.listentime.library.ListPage
 import io.github.marckuku.listentime.library.ListSection
 import io.github.marckuku.listentime.music.MusicDetailKind
+import io.github.marckuku.listentime.settings.LyricSizeSettings
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
@@ -164,6 +166,7 @@ class MusicPlayerDeps(
     val lyrics: MusicLyrics,
     val catalog: MusicCatalog,
     val library: MusicLibrary,
+    val lyricSize: LyricSizeSettings,
 )
 
 /** The music player's pages, in the order they swipe. 评论 is left out when the song's plugin has no comments. */
@@ -186,6 +189,7 @@ internal fun MusicPlayerSheet(
     val queue by music.queue.collectAsStateWithLifecycle()
     val speed by music.speed.collectAsStateWithLifecycle()
     val sleep by music.sleepTimer.collectAsStateWithLifecycle()
+    val lyricPercent by deps.lyricSize.scale.collectAsStateWithLifecycle()
     val liked by deps.library.liked.collectAsStateWithLifecycle()
     val showMessage = rememberShowMessage()
     val qualityFailed = stringResource(R.string.music_quality_failed)
@@ -223,6 +227,7 @@ internal fun MusicPlayerSheet(
         var showQuality by remember { mutableStateOf(false) }
         var showSleep by remember { mutableStateOf(false) }
         var showSpeed by remember { mutableStateOf(false) }
+        var showLyricSize by remember { mutableStateOf(false) }
         var showSearch by remember(song.key) { mutableStateOf(false) }
         // A song carries only names: the page that opens finds the plugin's own artist or album first.
         val artists = remember(song.key) { io.github.marckuku.listentime.core.plugin.splitArtists(song.artist) }
@@ -290,6 +295,7 @@ internal fun MusicPlayerSheet(
                                         { openPage(MusicPage.Comments) }
                                     } else null,
                                     onOpenSpeed = { showSpeed = true },
+                                    onOpenLyricSize = { showLyricSize = true },
                                 )
                             },
                             modifier = Modifier.fillMaxSize(),
@@ -300,6 +306,7 @@ internal fun MusicPlayerSheet(
                                 state = state,
                                 queue = queue,
                                 music = music,
+                                sizeScale = lyricSizeOf(lyricPercent),
                                 onSearch = { showSearch = true },
                                 onOpenQuality = { showQuality = true },
                                 onOpenQueue = { showQueue = true },
@@ -331,6 +338,13 @@ internal fun MusicPlayerSheet(
         }
         if (showSpeed) {
             PlayerSpeedSheet(speed, onSpeed = music::setSpeed, onDismiss = { showSpeed = false }, scope = null)
+        }
+        if (showLyricSize) {
+            PlayerLyricSizeSheet(
+                percent = lyricPercent,
+                onPercent = deps.lyricSize::setScale,
+                onDismiss = { showLyricSize = false },
+            )
         }
         if (showSleep) {
             PlayerSleepSheet(
@@ -479,6 +493,7 @@ private fun MusicControls(
     sleepActive: Boolean,
     onOpenComments: (() -> Unit)?,
     onOpenSpeed: () -> Unit,
+    onOpenLyricSize: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
@@ -494,6 +509,7 @@ private fun MusicControls(
             sleepActive = sleepActive,
             onOpenComments = onOpenComments,
             onOpenSpeed = onOpenSpeed,
+            onOpenLyricSize = onOpenLyricSize,
         )
         MusicTransport(
             state = state,
@@ -578,6 +594,7 @@ private fun SongActions(
     sleepActive: Boolean,
     onOpenComments: (() -> Unit)?,
     onOpenSpeed: () -> Unit,
+    onOpenLyricSize: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -636,7 +653,7 @@ private fun SongActions(
                         more = false
                         action()
                     }
-                    val count = 6
+                    val count = 7
                     XmMenuItem(
                         stringResource(R.string.music_view_artist), pick { onOpenArtist?.invoke() }, 0, count,
                         icon = XmIcons.Outlined.Person, enabled = onOpenArtist != null,
@@ -651,7 +668,11 @@ private fun SongActions(
                         icon = if (sleepActive) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
                     )
                     XmMenuItem(stringResource(R.string.player_speed), pick(onOpenSpeed), 4, count, icon = XmIcons.Outlined.Speed)
-                    XmMenuItem(stringResource(R.string.music_source_value, platform), pick {}, 5, count, icon = XmIcons.Outlined.Link)
+                    XmMenuItem(
+                        stringResource(R.string.player_lyric_size), pick(onOpenLyricSize), 5, count,
+                        icon = XmIcons.Outlined.Lyrics,
+                    )
+                    XmMenuItem(stringResource(R.string.music_source_value, platform), pick {}, 6, count, icon = XmIcons.Outlined.Link)
                 }
             }
         }
@@ -791,13 +812,25 @@ private fun List<LyricLine>.withInlineTranslation(): SongLyric {
 /** Fewer pairs than this are lines that happen to share a time, such as 词 and 曲 at the start. */
 private const val InlineTranslationMinPairs = 3
 
-/** 歌词: the lyric over the same progress and transport as 播放, or 暂无歌词 with 搜索歌词. */
+/**
+ * The lyric's size: the text size picked in 设置, then the size picked in 歌词大小. The player sheet's own window hands
+ * the density the system value, so the app's scale is read here and only here, never twice.
+ */
+@Composable
+private fun lyricSizeOf(percent: Int): Float = LocalXmTextScale.current * percent / 100f
+
+/**
+ * The lyric over the same progress and transport as 播放, or 暂无歌词 with 搜索歌词. The player is a sheet, which takes
+ * its density from its own window, so the text size picked in 设置 does not reach the lyric on its own; [sizeScale]
+ * carries it in.
+ */
 @Composable
 private fun LyricsPage(
     holder: LyricHolder,
     state: MusicPlaybackState,
     queue: MusicQueueState,
     music: MusicPlayback,
+    sizeScale: Float,
     onSearch: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -823,6 +856,7 @@ private fun LyricsPage(
                         lyric = lyric,
                         translated = translated,
                         positionMs = state.positionMs,
+                        sizeScale = sizeScale,
                         onSeek = music::seekTo,
                         onPlayFrom = { position ->
                             music.seekTo(position)
@@ -863,6 +897,7 @@ private fun LyricLines(
     lyric: SongLyric,
     translated: Boolean,
     positionMs: Long,
+    sizeScale: Float,
     onSeek: (Long) -> Unit,
     onPlayFrom: (Long) -> Unit,
 ) {
@@ -910,6 +945,7 @@ private fun LyricLines(
                     distance = abs(index - current),
                     focused = browsing && index == centred,
                     animated = animated,
+                    sizeScale = sizeScale,
                     onClick = { onSeek(line.timeMs) },
                 )
             }
@@ -957,6 +993,7 @@ private fun LyricRow(
     distance: Int,
     focused: Boolean,
     animated: Boolean,
+    sizeScale: Float,
     onClick: () -> Unit,
 ) {
     val active = distance == 0
@@ -1003,7 +1040,7 @@ private fun LyricRow(
         Text(
             line.text,
             style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = LyricFontSize, lineHeight = LyricLineHeight,
+                fontSize = LyricFontSize * sizeScale, lineHeight = LyricLineHeight * sizeScale,
                 letterSpacing = LyricLetterSpacing, fontWeight = FontWeight.Bold,
             ),
             color = color,
@@ -1012,7 +1049,7 @@ private fun LyricRow(
             Text(
                 translation, Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = LyricTranslationFontSize, letterSpacing = LyricTranslationLetterSpacing,
+                    fontSize = LyricTranslationFontSize * sizeScale, letterSpacing = LyricTranslationLetterSpacing,
                 ),
                 color = color.copy(alpha = 0.8f),
             )
@@ -1065,9 +1102,9 @@ private const val LyricFadeEdge = 0.1f
  * The lyric reads as text to sing along to, not as a headline: a little smaller than a title, and spaced out so the
  * characters of a line stay apart at a glance.
  */
-private val LyricFontSize = 20.sp
-private val LyricLineHeight = 28.sp
-private val LyricTranslationFontSize = 14.sp
+private val LyricFontSize = 22.sp
+private val LyricLineHeight = 31.sp
+private val LyricTranslationFontSize = 15.sp
 private val LyricLetterSpacing = 2.sp
 private val LyricTranslationLetterSpacing = 1.2.sp
 

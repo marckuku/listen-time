@@ -15,12 +15,20 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
+
+/**
+ * The text size the listener picked in 设置. A sheet or a dialog lives in its own window and takes its [LocalDensity] from
+ * there, so this scale never reaches the text drawn in one through the density; text that must follow it reads the
+ * scale here and multiplies its own size, and only there, so nothing is scaled twice.
+ */
+val LocalXmTextScale = staticCompositionLocalOf { 1f }
 
 object XmColors {
     /** The default accent: a clean green in the spirit of QQ Music, on neutral white surfaces. */
@@ -176,7 +184,10 @@ fun XmTheme(
     }
     val colorScheme = if (accented == null) base else accented.withAccentsOf(base)
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * textScale),
+        LocalXmTextScale provides textScale,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),

@@ -42,6 +42,10 @@
     <string name="player_download">下载</string>
     <string name="player_speed_reset">恢复 1×</string>
     <string name="player_speed_scope">倍速只记在本专辑上；其他专辑各用各的，没调过的按 1×播放。</string>
+    <string name="player_lyric_size">歌词大小</string>
+    <string name="player_lyric_size_value">%1$d%%</string>
+    <string name="player_lyric_size_reset">恢复 100%%</string>
+    <string name="player_lyric_size_scope">在设置里的字号基础上再放大或缩小，只影响歌词。</string>
     <string name="player_volume">音量</string>
     <string name="player_volume_value">%1$d%%</string>
     <string name="player_volume_reset">恢复 100%%</string>
