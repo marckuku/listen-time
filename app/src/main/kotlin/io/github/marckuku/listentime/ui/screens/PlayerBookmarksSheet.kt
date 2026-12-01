@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.core.media.BookmarkDraft
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
 import io.github.marckuku.listentime.core.media.BookmarkNoteLimit
@@ -139,22 +140,26 @@ internal fun PlayerBookmarksSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        BookmarkSheetContent(
-            rows = bookmarks,
-            canSeek = canSeek,
-            busy = busy,
-            loadFailed = loadFailed,
-            actionFailed = actionFailed && editor == null && deleting == null,
-            onAdd = {
-                val draft = playback.captureBookmark(episode)
-                actionFailed = draft == null
-                if (draft != null) editor = BookmarkEditor.Add(draft)
-            },
-            onRetry = { reload++ },
-            onPlay = { if (playback.playBookmark(it)) onDismiss() else actionFailed = true },
-            onEdit = { actionFailed = false; editor = BookmarkEditor.Edit(it) },
-            onDelete = { actionFailed = false; deleting = it },
-        )
+        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
+        // multiplied back in here, once, for everything the sheet draws.
+        XmSheetTextScale {
+            BookmarkSheetContent(
+                rows = bookmarks,
+                canSeek = canSeek,
+                busy = busy,
+                loadFailed = loadFailed,
+                actionFailed = actionFailed && editor == null && deleting == null,
+                onAdd = {
+                    val draft = playback.captureBookmark(episode)
+                    actionFailed = draft == null
+                    if (draft != null) editor = BookmarkEditor.Add(draft)
+                },
+                onRetry = { reload++ },
+                onPlay = { if (playback.playBookmark(it)) onDismiss() else actionFailed = true },
+                onEdit = { actionFailed = false; editor = BookmarkEditor.Edit(it) },
+                onDelete = { actionFailed = false; deleting = it },
+            )
+        }
     }
 
     editor?.let { target ->

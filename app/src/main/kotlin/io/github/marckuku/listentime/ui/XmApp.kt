@@ -139,7 +139,7 @@ fun XmApp() {
         transcript = application.transcript, libraryActions = application.libraryActions, comments = application.commentActions,
         plugins = plugins, musicBrowse = musicBrowse, musicPage = musicPage, musicLookupPage = musicLookupPage, musicSearch = musicSearch,
         musicPlayer = remember(application) {
-            MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary, application.lyricSize)
+            MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary)
         },
         arbiter = remember(application) { application.arbiter },
         updates = application.updates,

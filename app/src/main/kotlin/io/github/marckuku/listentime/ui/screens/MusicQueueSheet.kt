@@ -51,6 +51,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.core.media.MusicPlayback
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.ui.components.AddToSheetSheet
@@ -126,65 +127,69 @@ internal fun MusicQueueSheet(music: MusicPlayback, onClear: () -> Unit, onDismis
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
+        // multiplied back in here, once, for everything the sheet draws.
+        XmSheetTextScale {
+            Column(Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.clip(MaterialTheme.shapes.large).clickable(role = Role.Button, onClick = music::toggleMode)
-                        .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    XmSwap(queue.mode) { mode -> Icon(mode.icon, contentDescription = null) }
-                    Text(stringResource(queue.mode.label), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        pluralStringResource(R.plurals.music_song_count, queue.items.size, queue.items.size),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Box(Modifier.weight(1f))
-                IconButton(onClick = ::locate, enabled = currentIndex >= 0) {
-                    Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
-                }
-                TextButton(onClick = { confirmClear = true }, enabled = queue.items.isNotEmpty()) {
-                    Text(stringResource(R.string.music_queue_clear))
-                }
-            }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), state = list) {
-                itemsIndexed(items, key = { _, song -> song.key }) { index, song ->
-                    val dragging = song.key == draggedKey
-                    val rowModifier = if (dragging) {
-                        Modifier.zIndex(1f).graphicsLayer { translationY = offset }
-                    } else if (animated) {
-                        Modifier.animateItem()
-                    } else {
-                        Modifier
+                    Row(
+                        Modifier.clip(MaterialTheme.shapes.large).clickable(role = Role.Button, onClick = music::toggleMode)
+                            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        XmSwap(queue.mode) { mode -> Icon(mode.icon, contentDescription = null) }
+                        Text(stringResource(queue.mode.label), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            pluralStringResource(R.plurals.music_song_count, queue.items.size, queue.items.size),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    QueueRow(
-                        song = song,
-                        current = index == currentIndex,
-                        dragging = dragging,
-                        onClick = { music.playAt(song.key) },
-                        onRemove = { music.remove(song.key) },
-                        handle = Modifier.pointerInput(song.key) {
-                            detectVerticalDragGestures(
-                                onDragStart = {
-                                    order = queue.items
-                                    draggedKey = song.key
-                                    dragFrom = queue.items.indexOfFirst { it.key == song.key }
-                                    offset = 0f
-                                },
-                                onDragEnd = ::dragEnd,
-                                onDragCancel = ::dragEnd,
-                            ) { change, delta ->
-                                change.consume()
-                                dragBy(delta)
-                            }
-                        },
-                        modifier = rowModifier,
-                    )
+                    Box(Modifier.weight(1f))
+                    IconButton(onClick = ::locate, enabled = currentIndex >= 0) {
+                        Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+                    }
+                    TextButton(onClick = { confirmClear = true }, enabled = queue.items.isNotEmpty()) {
+                        Text(stringResource(R.string.music_queue_clear))
+                    }
+                }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), state = list) {
+                    itemsIndexed(items, key = { _, song -> song.key }) { index, song ->
+                        val dragging = song.key == draggedKey
+                        val rowModifier = if (dragging) {
+                            Modifier.zIndex(1f).graphicsLayer { translationY = offset }
+                        } else if (animated) {
+                            Modifier.animateItem()
+                        } else {
+                            Modifier
+                        }
+                        QueueRow(
+                            song = song,
+                            current = index == currentIndex,
+                            dragging = dragging,
+                            onClick = { music.playAt(song.key) },
+                            onRemove = { music.remove(song.key) },
+                            handle = Modifier.pointerInput(song.key) {
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        order = queue.items
+                                        draggedKey = song.key
+                                        dragFrom = queue.items.indexOfFirst { it.key == song.key }
+                                        offset = 0f
+                                    },
+                                    onDragEnd = ::dragEnd,
+                                    onDragCancel = ::dragEnd,
+                                ) { change, delta ->
+                                    change.consume()
+                                    dragBy(delta)
+                                }
+                            },
+                            modifier = rowModifier,
+                        )
+                    }
                 }
             }
         }
