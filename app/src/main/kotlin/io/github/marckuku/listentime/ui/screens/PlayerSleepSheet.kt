@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -24,7 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.ui.components.SheetActions
 import io.github.marckuku.listentime.ui.components.SheetHeader
@@ -85,55 +84,52 @@ internal fun PlayerSleepSheet(
         timer.atEpisodeEnd -> stringResource(endStatus)
         else -> null
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                SheetHeader(stringResource(R.string.player_sleep), status)
-                SheetPresets(
-                    options = SleepChoices,
-                    selected = if (timer.atEpisodeEnd) SleepChoice.EpisodeEnd else null,
-                    label = { choice ->
-                        when (choice) {
-                            is SleepChoice.Minutes -> stringResource(R.string.player_sleep_minutes, choice.minutes)
-                            SleepChoice.EpisodeEnd -> stringResource(endPreset)
-                        }
-                    },
-                    onSelect = { choice ->
-                        when (choice) {
-                            is SleepChoice.Minutes -> choose { onMinutes(choice.minutes) }
-                            SleepChoice.EpisodeEnd -> choose(onEpisodeEnd)
-                        }
-                    },
-                    columns = 3,
-                )
-                SheetSetting(stringResource(R.string.player_sleep_custom)) {
-                    Stepper(
-                        value = minutes,
-                        range = MinSleepMinutes..MaxSleepMinutes,
-                        onValue = { minutes = it },
-                        text = stringResource(R.string.player_sleep_minutes, minutes),
-                        name = stringResource(R.string.player_sleep_length),
-                    )
-                }
-                SheetActions(
-                    secondary = stringResource(R.string.player_sleep_off),
-                    secondaryEnabled = timer.active,
-                    onSecondary = { choose(onOff) },
-                    primary = stringResource(R.string.player_sleep_start),
-                    onPrimary = { choose { onMinutes(minutes) } },
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            SheetHeader(stringResource(R.string.player_sleep), status)
+            SheetPresets(
+                options = SleepChoices,
+                selected = if (timer.atEpisodeEnd) SleepChoice.EpisodeEnd else null,
+                label = { choice ->
+                    when (choice) {
+                        is SleepChoice.Minutes -> stringResource(R.string.player_sleep_minutes, choice.minutes)
+                        SleepChoice.EpisodeEnd -> stringResource(endPreset)
+                    }
+                },
+                onSelect = { choice ->
+                    when (choice) {
+                        is SleepChoice.Minutes -> choose { onMinutes(choice.minutes) }
+                        SleepChoice.EpisodeEnd -> choose(onEpisodeEnd)
+                    }
+                },
+                columns = 3,
+            )
+            SheetSetting(stringResource(R.string.player_sleep_custom)) {
+                Stepper(
+                    value = minutes,
+                    range = MinSleepMinutes..MaxSleepMinutes,
+                    onValue = { minutes = it },
+                    text = stringResource(R.string.player_sleep_minutes, minutes),
+                    name = stringResource(R.string.player_sleep_length),
                 )
             }
+            SheetActions(
+                secondary = stringResource(R.string.player_sleep_off),
+                secondaryEnabled = timer.active,
+                onSecondary = { choose(onOff) },
+                primary = stringResource(R.string.player_sleep_start),
+                onPrimary = { choose { onMinutes(minutes) } },
+            )
         }
+
     }
 }

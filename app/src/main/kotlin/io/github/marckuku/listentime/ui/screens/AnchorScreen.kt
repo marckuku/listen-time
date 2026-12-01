@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.AnchorListing
@@ -157,7 +158,7 @@ private fun AnchorHero(profile: AnchorProfile, follow: LibraryToggle, onFollow: 
                     )
                 }
                 if (showIntro) {
-                    AlertDialog(
+                    XmAlertDialog(
                         onDismissRequest = { showIntro = false }, title = { Text(profile.nickname) },
                         text = {
                             LazyColumn { item { Text(profile.intro) } }

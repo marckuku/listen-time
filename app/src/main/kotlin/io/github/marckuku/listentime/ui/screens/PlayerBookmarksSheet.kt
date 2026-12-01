@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,7 +27,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,10 +50,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.core.media.BookmarkDraft
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
 import io.github.marckuku.listentime.core.media.BookmarkNoteLimit
@@ -134,32 +133,29 @@ internal fun PlayerBookmarksSheet(
         }
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            BookmarkSheetContent(
-                rows = bookmarks,
-                canSeek = canSeek,
-                busy = busy,
-                loadFailed = loadFailed,
-                actionFailed = actionFailed && editor == null && deleting == null,
-                onAdd = {
-                    val draft = playback.captureBookmark(episode)
-                    actionFailed = draft == null
-                    if (draft != null) editor = BookmarkEditor.Add(draft)
-                },
-                onRetry = { reload++ },
-                onPlay = { if (playback.playBookmark(it)) onDismiss() else actionFailed = true },
-                onEdit = { actionFailed = false; editor = BookmarkEditor.Edit(it) },
-                onDelete = { actionFailed = false; deleting = it },
-            )
-        }
+        BookmarkSheetContent(
+            rows = bookmarks,
+            canSeek = canSeek,
+            busy = busy,
+            loadFailed = loadFailed,
+            actionFailed = actionFailed && editor == null && deleting == null,
+            onAdd = {
+                val draft = playback.captureBookmark(episode)
+                actionFailed = draft == null
+                if (draft != null) editor = BookmarkEditor.Add(draft)
+            },
+            onRetry = { reload++ },
+            onPlay = { if (playback.playBookmark(it)) onDismiss() else actionFailed = true },
+            onEdit = { actionFailed = false; editor = BookmarkEditor.Edit(it) },
+            onDelete = { actionFailed = false; deleting = it },
+        )
+
     }
 
     editor?.let { target ->
@@ -180,7 +176,7 @@ internal fun PlayerBookmarksSheet(
     }
     deleting?.let { bookmark ->
         fun dismiss() { if (!busy) { deleting = null; actionFailed = false } }
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = ::dismiss,
             title = { Text(stringResource(R.string.bookmark_delete_title)) },
             text = if (actionFailed) ({ BookmarkError() }) else null,
@@ -333,7 +329,7 @@ private fun BookmarkEditorDialog(
 ) {
     var note by remember(target) { mutableStateOf((target as? BookmarkEditor.Edit)?.bookmark?.note.orEmpty()) }
     val valid = remember(note) { isBookmarkNoteValid(note) }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(stringResource(if (target is BookmarkEditor.Add) R.string.bookmark_add else R.string.bookmark_edit_note))

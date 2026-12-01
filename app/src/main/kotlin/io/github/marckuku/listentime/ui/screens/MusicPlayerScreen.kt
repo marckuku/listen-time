@@ -61,7 +61,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,7 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicPlayback
@@ -204,7 +203,7 @@ internal fun MusicPlayerSheet(
             }
         }
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         sheetMaxWidth = Dp.Unspecified,
@@ -215,152 +214,149 @@ internal fun MusicPlayerSheet(
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
         val song = state.song
-        if (song == null) return@ModalBottomSheet
-        XmSheetTextScale {
-            val lyric = rememberSongLyric(song, deps.lyrics)
-            val pages = if (deps.lyrics.supportsComments(song.platform)) MusicPage.entries
-            else listOf(MusicPage.Playing, MusicPage.Lyrics)
-            val pager = rememberPagerState { pages.size }
-            var showQueue by remember { mutableStateOf(false) }
-            var showQuality by remember { mutableStateOf(false) }
-            var showSleep by remember { mutableStateOf(false) }
-            var showSpeed by remember { mutableStateOf(false) }
-            var showSearch by remember(song.key) { mutableStateOf(false) }
-            // A song carries only names: the page that opens finds the plugin's own artist or album first.
-            val artists = remember(song.key) { io.github.marckuku.listentime.core.plugin.splitArtists(song.artist) }
-            val canArtist = artists.isNotEmpty() && deps.catalog.canFindArtist(song.platform)
-            val canAlbum = song.album.isNotBlank() && deps.catalog.canFindAlbum(song.platform)
-            var pickArtist by remember(song.key) { mutableStateOf(false) }
-            if (pickArtist) {
-                ArtistPicker(artists, onDismiss = { pickArtist = false }) { name ->
-                    pickArtist = false
-                    closeThen { onLookup(MusicDetailKind.Artist, song, name) }
-                }
-            }
-            val openArtist: (() -> Unit)? = if (canArtist) {
-                {
-                    if (artists.size > 1) pickArtist = true
-                    else closeThen { onLookup(MusicDetailKind.Artist, song, artists.first()) }
-                }
-            } else null
-            val openAlbum: (() -> Unit)? = if (canAlbum) {
-                { closeThen { onLookup(MusicDetailKind.Album, song, song.album) } }
-            } else null
-            fun openPage(page: MusicPage) {
-                val index = pages.indexOf(page)
-                if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
-            }
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                if (song.artwork != null) {
-                    DetailArtworkBackdrop(song.artwork, Modifier.fillMaxWidth().height((maxHeight * 0.68f).coerceAtMost(540.dp)))
-                }
-                Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
-                    PlayerTopBar(
-                        pages = pages,
-                        page = pages[pager.currentPage.coerceIn(pages.indices)],
-                        label = { stringResource(it.label) },
-                        onMinimize = { closeThen() },
-                        onPage = ::openPage,
-                    )
-                    SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
-                        when (pages.getOrNull(index)) {
-                            MusicPage.Playing -> MusicPlayerLayout(
-                                cover = { PlayerCover(song.artwork, playing = state.wantsToPlay) },
-                                info = {
-                                    SongHeadline(
-                                        song = song,
-                                        currentLine = lyric.lyric?.lineAt(state.positionMs),
-                                        onOpenArtist = openArtist,
-                                        onOpenLyrics = { openPage(MusicPage.Lyrics) },
-                                    )
-                                },
-                                controls = {
-                                    MusicControls(
-                                        song = song,
-                                        state = state,
-                                        queue = queue,
-                                        liked = liked.any { it.isSame(song) },
-                                        music = music,
-                                        onLike = { deps.library.toggleLike(song) },
-                                        onOpenArtist = openArtist,
-                                        onOpenAlbum = openAlbum,
-                                        onOpenQueue = { showQueue = true },
-                                        onOpenQuality = { showQuality = true },
-                                        onOpenSleep = { showSleep = true },
-                                        sleepActive = sleep.active,
-                                        onOpenComments = if (MusicPage.Comments in pages) {
-                                            { openPage(MusicPage.Comments) }
-                                        } else null,
-                                        onOpenSpeed = { showSpeed = true },
-                                    )
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            MusicPage.Lyrics -> PlayerPageFrame {
-                                LyricsPage(
-                                    holder = lyric,
-                                    state = state,
-                                    queue = queue,
-                                    music = music,
-                                    onSearch = { showSearch = true },
-                                    onOpenQuality = { showQuality = true },
-                                    onOpenQueue = { showQueue = true },
-                                )
-                            }
-                            MusicPage.Comments -> PlayerPageFrame { MusicComments(song, deps.lyrics, Modifier.fillMaxSize()) }
-                            null -> Unit
-                        }
-                    }
-                }
-
-                LocalAppSnackbar.current?.let { host ->
-                    SnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.safeDrawing.asPaddingValues()))
-                }
-            }
-            if (showQueue) {
-                MusicQueueSheet(music, onClear = { closeThen { music.clear() } }, onDismiss = { showQueue = false })
-            }
-            if (showQuality) {
-                MusicQualitySheet(
-                    current = state.quality,
-                    onSelect = { quality ->
-                        scope.launch {
-                            if (!music.changeQuality(quality)) showMessage(qualityFailed)
-                        }
-                    },
-                    onDismiss = { showQuality = false },
-                )
-            }
-            if (showSpeed) {
-                PlayerSpeedSheet(speed, onSpeed = music::setSpeed, onDismiss = { showSpeed = false }, scope = null)
-            }
-            if (showSleep) {
-                PlayerSleepSheet(
-                    timer = sleep,
-                    initialMinutes = music.lastSleepMinutes(),
-                    onMinutes = music::startSleepTimer,
-                    onEpisodeEnd = music::sleepAtSongEnd,
-                    onOff = music::cancelSleepTimer,
-                    onDismiss = { showSleep = false },
-                    endPreset = R.string.music_sleep_song_end,
-                    endStatus = R.string.music_sleep_status_song_end,
-                )
-            }
-            if (showSearch) {
-                LyricSearchSheet(
-                    song = song,
-                    deps = deps,
-                    onChosen = {
-                        showSearch = false
-                        lyric.reload()
-                    },
-                    onDismiss = { showSearch = false },
-                )
+        if (song == null) return@XmSheet
+        val lyric = rememberSongLyric(song, deps.lyrics)
+        val pages = if (deps.lyrics.supportsComments(song.platform)) MusicPage.entries
+        else listOf(MusicPage.Playing, MusicPage.Lyrics)
+        val pager = rememberPagerState { pages.size }
+        var showQueue by remember { mutableStateOf(false) }
+        var showQuality by remember { mutableStateOf(false) }
+        var showSleep by remember { mutableStateOf(false) }
+        var showSpeed by remember { mutableStateOf(false) }
+        var showSearch by remember(song.key) { mutableStateOf(false) }
+        // A song carries only names: the page that opens finds the plugin's own artist or album first.
+        val artists = remember(song.key) { io.github.marckuku.listentime.core.plugin.splitArtists(song.artist) }
+        val canArtist = artists.isNotEmpty() && deps.catalog.canFindArtist(song.platform)
+        val canAlbum = song.album.isNotBlank() && deps.catalog.canFindAlbum(song.platform)
+        var pickArtist by remember(song.key) { mutableStateOf(false) }
+        if (pickArtist) {
+            ArtistPicker(artists, onDismiss = { pickArtist = false }) { name ->
+                pickArtist = false
+                closeThen { onLookup(MusicDetailKind.Artist, song, name) }
             }
         }
+        val openArtist: (() -> Unit)? = if (canArtist) {
+            {
+                if (artists.size > 1) pickArtist = true
+                else closeThen { onLookup(MusicDetailKind.Artist, song, artists.first()) }
+            }
+        } else null
+        val openAlbum: (() -> Unit)? = if (canAlbum) {
+            { closeThen { onLookup(MusicDetailKind.Album, song, song.album) } }
+        } else null
+        fun openPage(page: MusicPage) {
+            val index = pages.indexOf(page)
+            if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (song.artwork != null) {
+                DetailArtworkBackdrop(song.artwork, Modifier.fillMaxWidth().height((maxHeight * 0.68f).coerceAtMost(540.dp)))
+            }
+            Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
+                PlayerTopBar(
+                    pages = pages,
+                    page = pages[pager.currentPage.coerceIn(pages.indices)],
+                    label = { stringResource(it.label) },
+                    onMinimize = { closeThen() },
+                    onPage = ::openPage,
+                )
+                SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
+                    when (pages.getOrNull(index)) {
+                        MusicPage.Playing -> MusicPlayerLayout(
+                            cover = { PlayerCover(song.artwork, playing = state.wantsToPlay) },
+                            info = {
+                                SongHeadline(
+                                    song = song,
+                                    currentLine = lyric.lyric?.lineAt(state.positionMs),
+                                    onOpenArtist = openArtist,
+                                    onOpenLyrics = { openPage(MusicPage.Lyrics) },
+                                )
+                            },
+                            controls = {
+                                MusicControls(
+                                    song = song,
+                                    state = state,
+                                    queue = queue,
+                                    liked = liked.any { it.isSame(song) },
+                                    music = music,
+                                    onLike = { deps.library.toggleLike(song) },
+                                    onOpenArtist = openArtist,
+                                    onOpenAlbum = openAlbum,
+                                    onOpenQueue = { showQueue = true },
+                                    onOpenQuality = { showQuality = true },
+                                    onOpenSleep = { showSleep = true },
+                                    sleepActive = sleep.active,
+                                    onOpenComments = if (MusicPage.Comments in pages) {
+                                        { openPage(MusicPage.Comments) }
+                                    } else null,
+                                    onOpenSpeed = { showSpeed = true },
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        MusicPage.Lyrics -> PlayerPageFrame {
+                            LyricsPage(
+                                holder = lyric,
+                                state = state,
+                                queue = queue,
+                                music = music,
+                                onSearch = { showSearch = true },
+                                onOpenQuality = { showQuality = true },
+                                onOpenQueue = { showQueue = true },
+                            )
+                        }
+                        MusicPage.Comments -> PlayerPageFrame { MusicComments(song, deps.lyrics, Modifier.fillMaxSize()) }
+                        null -> Unit
+                    }
+                }
+            }
+
+            LocalAppSnackbar.current?.let { host ->
+                SnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.safeDrawing.asPaddingValues()))
+            }
+        }
+        if (showQueue) {
+            MusicQueueSheet(music, onClear = { closeThen { music.clear() } }, onDismiss = { showQueue = false })
+        }
+        if (showQuality) {
+            MusicQualitySheet(
+                current = state.quality,
+                onSelect = { quality ->
+                    scope.launch {
+                        if (!music.changeQuality(quality)) showMessage(qualityFailed)
+                    }
+                },
+                onDismiss = { showQuality = false },
+            )
+        }
+        if (showSpeed) {
+            PlayerSpeedSheet(speed, onSpeed = music::setSpeed, onDismiss = { showSpeed = false }, scope = null)
+        }
+        if (showSleep) {
+            PlayerSleepSheet(
+                timer = sleep,
+                initialMinutes = music.lastSleepMinutes(),
+                onMinutes = music::startSleepTimer,
+                onEpisodeEnd = music::sleepAtSongEnd,
+                onOff = music::cancelSleepTimer,
+                onDismiss = { showSleep = false },
+                endPreset = R.string.music_sleep_song_end,
+                endStatus = R.string.music_sleep_status_song_end,
+            )
+        }
+        if (showSearch) {
+            LyricSearchSheet(
+                song = song,
+                deps = deps,
+                onChosen = {
+                    showSearch = false
+                    lyric.reload()
+                },
+                onDismiss = { showSearch = false },
+            )
+        }
+
     }
 }
 
@@ -692,38 +688,35 @@ private fun MusicQualitySheet(current: MusicQuality?, onSelect: (MusicQuality) -
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(Modifier.fillMaxWidth().padding(bottom = XmLayout.ItemGap)) {
-                Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_quality)) }
-                MusicQuality.entries.forEach { quality ->
-                    val selected = quality == current
-                    ListItem(
-                        headlineContent = { Text(stringResource(quality.label)) },
-                        trailingContent = if (selected) {
-                            { Icon(XmIcons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }
-                        } else null,
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable(role = Role.RadioButton) {
-                            scope.launch {
-                                sheet.hide()
-                                if (!sheet.isVisible) {
-                                    onDismiss()
-                                    if (!selected) onSelect(quality)
-                                }
+        Column(Modifier.fillMaxWidth().padding(bottom = XmLayout.ItemGap)) {
+            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_quality)) }
+            MusicQuality.entries.forEach { quality ->
+                val selected = quality == current
+                ListItem(
+                    headlineContent = { Text(stringResource(quality.label)) },
+                    trailingContent = if (selected) {
+                        { Icon(XmIcons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }
+                    } else null,
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable(role = Role.RadioButton) {
+                        scope.launch {
+                            sheet.hide()
+                            if (!sheet.isVisible) {
+                                onDismiss()
+                                if (!selected) onSelect(quality)
                             }
-                        }.padding(horizontal = 8.dp),
-                    )
-                }
+                        }
+                    }.padding(horizontal = 8.dp),
+                )
             }
         }
+
     }
 }
 
@@ -1134,46 +1127,43 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
             }.awaitAll().flatten()
         }
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(Modifier.fillMaxWidth()) {
-                Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_lyric_search), song.title) }
-                val found = results
-                when {
-                    found == null -> ListSkeleton(Modifier.heightIn(max = 520.dp))
-                    found.isEmpty() -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-                        items(found) { match ->
-                            SongRow(match, onClick = {
-                                if (busy) return@SongRow
-                                busy = true
-                                scope.launch {
-                                    val chosen = try {
-                                        deps.lyrics.choose(song, match)
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        false
-                                    }
-                                    busy = false
-                                    if (chosen) onChosen() else scope.launch { lyricSnackbar.showSnackbar(failed) }
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_lyric_search), song.title) }
+            val found = results
+            when {
+                found == null -> ListSkeleton(Modifier.heightIn(max = 520.dp))
+                found.isEmpty() -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+                    items(found) { match ->
+                        SongRow(match, onClick = {
+                            if (busy) return@SongRow
+                            busy = true
+                            scope.launch {
+                                val chosen = try {
+                                    deps.lyrics.choose(song, match)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    false
                                 }
-                            })
-                        }
+                                busy = false
+                                if (chosen) onChosen() else scope.launch { lyricSnackbar.showSnackbar(failed) }
+                            }
+                        })
                     }
                 }
-
-                SnackbarHost(lyricSnackbar)
             }
+
+            SnackbarHost(lyricSnackbar)
         }
+
     }
 }
 
@@ -1313,30 +1303,27 @@ internal val MusicQuality.label: Int
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistPicker(artists: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                Text(
-                    stringResource(R.string.music_pick_artist),
-                    Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-                    style = MaterialTheme.typography.titleMedium,
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Text(
+                stringResource(R.string.music_pick_artist),
+                Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            artists.forEach { name ->
+                ListItem(
+                    headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { io.github.marckuku.listentime.ui.components.MusicCover(null, Modifier.size(40.dp), CircleShape) },
+                    trailingContent = { Icon(XmIcons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable(role = Role.Button) { onPick(name) },
                 )
-                artists.forEach { name ->
-                    ListItem(
-                        headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { io.github.marckuku.listentime.ui.components.MusicCover(null, Modifier.size(40.dp), CircleShape) },
-                        trailingContent = { Icon(XmIcons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable(role = Role.Button) { onPick(name) },
-                    )
-                }
             }
         }
+
     }
 }
 

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +38,7 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.protocol.GeetestProof
 import io.github.marckuku.listentime.core.protocol.XmlyLogin
 import kotlinx.coroutines.delay
@@ -88,7 +88,7 @@ internal fun GeetestDialog(onProof: (GeetestProof) -> Unit, onDismiss: () -> Uni
     DisposableEffect(session) { onDispose { session.stop() } }
 
     val height = minOf(440.dp, LocalConfiguration.current.screenHeightDp.dp * 0.6f)
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = { session.stop(); onDismiss() },
         title = { Text(stringResource(R.string.captcha_title)) },
         text = {

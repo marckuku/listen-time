@@ -22,6 +22,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.account.*
@@ -105,7 +107,7 @@ internal fun AccountsContent(
             }, onDismiss = { rewardPrompt = null })
     }
     val target = accounts.firstOrNull { it.identity == removing }
-    if (target != null) AlertDialog(onDismissRequest = { removing = null },
+    if (target != null) XmAlertDialog(onDismissRequest = { removing = null },
         title = { Text(stringResource(R.string.account_remove_title)) },
         text = { Text(stringResource(R.string.account_remove_detail, accountName(target))) },
         confirmButton = { TextButton(onClick = { removing = null; onRemove(target.identity) }, enabled = !busy) {
@@ -155,7 +157,7 @@ private fun AccountActions(account: AccountSummary, onDismiss: () -> Unit, onPri
     fun choose(action: () -> Unit) {
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss(); action() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    XmSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Text(accountName(account), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
         if (!account.primary) AccountAction(XmIcons.Outlined.Star, R.string.account_make_primary) { choose(onPrimary) }
         AccountAction(XmIcons.Outlined.Refresh, R.string.account_refresh) { choose(onRefresh) }
@@ -222,7 +224,7 @@ private fun RewardConfirmation(prompt: RewardPrompt, uid: String, onConfirm: () 
         RewardPrompt.Resume -> Triple(R.string.reward_resume_title, stringResource(R.string.reward_resume_detail, uid), R.string.reward_resume_confirm)
         RewardPrompt.AutoClaim -> Triple(R.string.reward_auto_title, stringResource(R.string.reward_auto_detail), R.string.reward_auto_enable)
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(title)) }, text = { Text(detail) },
+    XmAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(title)) }, text = { Text(detail) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(action)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
 }

@@ -24,7 +24,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.core.plugin.SheetTag
 import io.github.marckuku.listentime.core.plugin.SheetTags
@@ -135,7 +135,7 @@ private fun TagRow(square: SheetSquare, onSelect: (SheetTag?) -> Unit, onAll: ()
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TagSheet(tags: SheetTags, chosen: SheetTag?, onSelect: (SheetTag) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState()) {
+    XmSheet(onDismiss, sheetState = rememberModalBottomSheetState()) {
         LazyColumn(
             contentPadding = PaddingValues(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.SectionGap),
             verticalArrangement = Arrangement.spacedBy(20.dp),

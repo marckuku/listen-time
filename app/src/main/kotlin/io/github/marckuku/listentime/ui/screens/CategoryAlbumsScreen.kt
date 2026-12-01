@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.CategoryAlbumsState
@@ -103,7 +104,7 @@ internal fun CategoryAlbumsContent(
 @Composable
 private fun FilterSheet(info: CategoryChannelInfo, applied: Map<Int, Int>, onApply: (Map<Int, Int>) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(applied) }
-    ModalBottomSheet(onDismiss) {
+    XmSheet(onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = XmLayout.FormPadding).padding(bottom = XmLayout.PagePadding),
             verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),

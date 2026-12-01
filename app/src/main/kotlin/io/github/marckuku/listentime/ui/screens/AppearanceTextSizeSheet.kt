@@ -12,7 +12,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -29,8 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
-import io.github.marckuku.listentime.core.designsystem.XmSheetWindow
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.settings.MaxTextScale
 import io.github.marckuku.listentime.settings.MinTextScale
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
@@ -68,69 +66,65 @@ internal fun AppearanceTextSizeSheet(scale: Float, onScale: (Float) -> Unit, onD
     }
     ApplyWhenSettled(shown, ::commit)
 
-    XmSheetWindow {
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentWindowInsets = { WindowInsets.safeDrawing },
+    XmSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.safeDrawing },
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // The sheet is a window of its own and takes its density from there, so the text size picked here is
-            // multiplied back in once, for everything the sheet draws.
-            XmSheetTextScale {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    val name = stringResource(R.string.appearance_text_size)
-                    SheetHeader(name) {
-                        if (shown != TextSizeDefault) IconButton(onClick = {
-                            shown = TextSizeDefault
-                            commit(TextSizeDefault)
-                        }) {
-                            Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.appearance_text_size_reset))
-                        }
-                    }
-                    Stepper(
-                        value = shown,
-                        range = TextSizeMin..TextSizeMax,
-                        onValue = { shown = it },
-                        text = stringResource(R.string.appearance_text_size_value, shown),
-                        name = name,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                        step = TextSizeStep,
-                        large = true,
+            val name = stringResource(R.string.appearance_text_size)
+            SheetHeader(name) {
+                if (shown != TextSizeDefault) IconButton(onClick = {
+                    shown = TextSizeDefault
+                    commit(TextSizeDefault)
+                }) {
+                    Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.appearance_text_size_reset))
+                }
+            }
+            Stepper(
+                value = shown,
+                range = TextSizeMin..TextSizeMax,
+                onValue = { shown = it },
+                text = stringResource(R.string.appearance_text_size_value, shown),
+                name = name,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                step = TextSizeStep,
+                large = true,
+            )
+            SheetPresets(
+                options = TextSizePresets,
+                selected = shown,
+                label = { stringResource(R.string.appearance_text_size_value, it) },
+                onSelect = {
+                    shown = it
+                    commit(it)
+                },
+            )
+            Box(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(12.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(R.string.appearance_text_preview),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    SheetPresets(
-                        options = TextSizePresets,
-                        selected = shown,
-                        label = { stringResource(R.string.appearance_text_size_value, it) },
-                        onSelect = {
-                            shown = it
-                            commit(it)
-                        },
+                    Text(
+                        stringResource(R.string.appearance_text_size_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Box(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(12.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                stringResource(R.string.appearance_text_preview),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                stringResource(R.string.appearance_text_size_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
             }
         }
+
     }
+
 }

@@ -22,7 +22,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,12 +42,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.formatDuration
@@ -88,88 +87,85 @@ internal fun PlayerQueueSheet(
     LaunchedEffect(nearTop, queue.hasEarlier, queue.items.size, pagingError) {
         if (nearTop && queue.hasEarlier && pagingError == null) onLoadMore(false)
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.player_queue),
-                        Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
-                        Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.player_queue),
+                    Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
+                    Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+                }
+            }
+            if (queue.isLoading || queue.pagingForward == false) LinearProgressIndicator(Modifier.fillMaxWidth())
+            queue.errorCode?.let { code -> QueueError(code, onRetry = null) }
+            if (pagingError != null && !queue.pagingErrorForward) QueueError(pagingError) { onLoadMore(false) }
+            LazyColumn(
+                Modifier.fillMaxWidth().fillMaxHeight(0.6f), state = list,
+                contentPadding = PaddingValues(bottom = XmLayout.ItemGap),
+            ) {
+                items(queue.items, key = { it.id }) { track ->
+                    val isCurrent = track.id == queue.currentTrackId
+                    val label = stringResource(R.string.player_queue_current)
+                    ListItem(
+                        onClick = { onSelect(track.id) },
+                        modifier = Modifier.fillMaxWidth().semantics { if (isCurrent) stateDescription = label },
+                        leadingContent = {
+                            if (isCurrent) PlayingBars(Modifier.size(PlayingMarkSize))
+                            else Text(track.officialPosition?.toString().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        trailingContent = if (track.durationSeconds > 0) ({
+                            Text(formatDuration(track.durationSeconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }) else null,
+                        colors = ListItemDefaults.colors(
+                            containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                        ),
+                    ) {
+                        Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (queue.isLoading || queue.pagingForward == false) LinearProgressIndicator(Modifier.fillMaxWidth())
-                queue.errorCode?.let { code -> QueueError(code, onRetry = null) }
-                if (pagingError != null && !queue.pagingErrorForward) QueueError(pagingError) { onLoadMore(false) }
-                LazyColumn(
-                    Modifier.fillMaxWidth().fillMaxHeight(0.6f), state = list,
-                    contentPadding = PaddingValues(bottom = XmLayout.ItemGap),
-                ) {
-                    items(queue.items, key = { it.id }) { track ->
-                        val isCurrent = track.id == queue.currentTrackId
-                        val label = stringResource(R.string.player_queue_current)
-                        ListItem(
-                            onClick = { onSelect(track.id) },
-                            modifier = Modifier.fillMaxWidth().semantics { if (isCurrent) stateDescription = label },
-                            leadingContent = {
-                                if (isCurrent) PlayingBars(Modifier.size(PlayingMarkSize))
-                                else Text(track.officialPosition?.toString().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            },
-                            trailingContent = if (track.durationSeconds > 0) ({
-                                Text(formatDuration(track.durationSeconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }) else null,
-                            colors = ListItemDefaults.colors(
-                                containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                            ),
-                        ) {
-                            Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                when {
+                    queue.pagingForward == true -> item(key = "paging") {
+                        Box(Modifier.fillMaxWidth().padding(XmLayout.PagePadding), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         }
                     }
-                    when {
-                        queue.pagingForward == true -> item(key = "paging") {
-                            Box(Modifier.fillMaxWidth().padding(XmLayout.PagePadding), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    pagingError != null && queue.pagingErrorForward -> item(key = "paging-error") {
+                        QueueError(pagingError) { onLoadMore(true) }
+                    }
+                    queue.reachedEnd -> item(key = "check-new") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(onClick = onCheckNew, enabled = !queue.isLoading) {
+                                Icon(XmIcons.Outlined.Refresh, contentDescription = null, Modifier.size(18.dp))
+                                Text(stringResource(R.string.player_queue_check), Modifier.padding(start = 8.dp))
                             }
-                        }
-                        pagingError != null && queue.pagingErrorForward -> item(key = "paging-error") {
-                            QueueError(pagingError) { onLoadMore(true) }
-                        }
-                        queue.reachedEnd -> item(key = "check-new") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TextButton(onClick = onCheckNew, enabled = !queue.isLoading) {
-                                    Icon(XmIcons.Outlined.Refresh, contentDescription = null, Modifier.size(18.dp))
-                                    Text(stringResource(R.string.player_queue_check), Modifier.padding(start = 8.dp))
-                                }
-                                queue.addedCount?.let { added ->
-                                    Text(
-                                        if (added > 0) stringResource(R.string.player_queue_check_added, added) else stringResource(R.string.player_queue_check_none),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                            queue.addedCount?.let { added ->
+                                Text(
+                                    if (added > 0) stringResource(R.string.player_queue_check_added, added) else stringResource(R.string.player_queue_check_none),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
                 }
             }
         }
+
     }
 }
 

@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +46,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,6 +73,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.AlbumState
@@ -500,7 +500,7 @@ private fun RangeDialog(total: Int, onDismiss: () -> Unit, onConfirm: (List<Int>
         }
         if (numbers == null) invalid = true else onConfirm(numbers)
     }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(XmIcons.Outlined.FormatListNumbered, contentDescription = null) },
         title = { Text(stringResource(R.string.album_range_title)) },
@@ -626,7 +626,7 @@ private fun ReviewSort(newest: Boolean, onSelect: (Boolean) -> Unit) {
 @Composable
 private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel) {
     val list = rememberLazyListState()
-    ModalBottomSheet(onDismissRequest = viewModel::closeReplies) {
+    XmSheet(onDismissRequest = viewModel::closeReplies) {
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
             state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,

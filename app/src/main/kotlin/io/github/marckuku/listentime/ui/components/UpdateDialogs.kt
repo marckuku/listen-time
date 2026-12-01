@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.update.ReleasesPage
 import io.github.marckuku.listentime.update.UpdateDownload
@@ -57,7 +57,7 @@ fun UpdateDialogs(updates: UpdateService) {
 
     val release = state.release
     if (release != null && state.download == null) {
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = updates::dismiss,
             title = { Text(stringResource(R.string.update_available_title, release.version)) },
             text = {
@@ -86,7 +86,7 @@ fun UpdateDialogs(updates: UpdateService) {
     }
 
     when (val download = state.download) {
-        is UpdateDownload.Running -> AlertDialog(
+        is UpdateDownload.Running -> XmAlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = {
@@ -104,13 +104,13 @@ fun UpdateDialogs(updates: UpdateService) {
                 TextButton(onClick = updates::closeDownload) { Text(stringResource(R.string.update_cancel)) }
             },
         )
-        is UpdateDownload.Verifying -> AlertDialog(
+        is UpdateDownload.Verifying -> XmAlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = { Text(stringResource(R.string.update_verifying)) },
             confirmButton = {},
         )
-        is UpdateDownload.Ready -> AlertDialog(
+        is UpdateDownload.Ready -> XmAlertDialog(
             onDismissRequest = updates::dismiss,
             title = { Text(stringResource(R.string.update_ready_title)) },
             text = {
@@ -136,7 +136,7 @@ fun UpdateDialogs(updates: UpdateService) {
                 }
             },
         )
-        is UpdateDownload.Failed -> AlertDialog(
+        is UpdateDownload.Failed -> XmAlertDialog(
             onDismissRequest = updates::dismiss,
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = {

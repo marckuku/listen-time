@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.SearchResult
@@ -216,7 +217,7 @@ internal fun Suggestions(
         }
     }
     if (confirmClear) {
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.search_history_clear_title)) },
             confirmButton = {

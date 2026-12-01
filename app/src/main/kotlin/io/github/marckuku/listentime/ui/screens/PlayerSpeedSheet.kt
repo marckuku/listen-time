@@ -10,7 +10,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -23,10 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.core.media.PlaybackMaxSpeed
 import io.github.marckuku.listentime.core.media.PlaybackMinSpeed
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
@@ -70,53 +69,50 @@ internal fun PlayerSpeedSheet(
     }
     ApplyWhenSettled(shown, ::commit)
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                val name = stringResource(R.string.player_speed)
-                SheetHeader(name) {
-                    if (shown != NormalTenths) IconButton(onClick = {
-                        shown = NormalTenths
-                        commit(NormalTenths)
-                    }) {
-                        Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.player_speed_reset))
-                    }
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            val name = stringResource(R.string.player_speed)
+            SheetHeader(name) {
+                if (shown != NormalTenths) IconButton(onClick = {
+                    shown = NormalTenths
+                    commit(NormalTenths)
+                }) {
+                    Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.player_speed_reset))
                 }
-                Stepper(
-                    value = shown,
-                    range = tenths(PlaybackMinSpeed)..tenths(PlaybackMaxSpeed),
-                    onValue = { shown = it },
-                    text = stringResource(R.string.player_speed_value, tenthsLabel(shown)),
-                    name = name,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                    large = true,
-                )
-                SheetPresets(
-                    options = SpeedPresets,
-                    selected = shown,
-                    label = { stringResource(R.string.player_speed_value, tenthsLabel(it)) },
-                    onSelect = {
-                        shown = it
-                        commit(it)
-                    },
-                )
-                if (scope != null) Text(
-                    stringResource(scope),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+            Stepper(
+                value = shown,
+                range = tenths(PlaybackMinSpeed)..tenths(PlaybackMaxSpeed),
+                onValue = { shown = it },
+                text = stringResource(R.string.player_speed_value, tenthsLabel(shown)),
+                name = name,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                large = true,
+            )
+            SheetPresets(
+                options = SpeedPresets,
+                selected = shown,
+                label = { stringResource(R.string.player_speed_value, tenthsLabel(it)) },
+                onSelect = {
+                    shown = it
+                    commit(it)
+                },
+            )
+            if (scope != null) Text(
+                stringResource(scope),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+
     }
 }

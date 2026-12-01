@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarHostState
@@ -92,10 +91,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackPhase
@@ -165,7 +164,7 @@ internal fun PlayerSheet(
         val total = maxOf(episode.album.trackCount, episode.track.officialPosition ?: 0)
         prompt?.request(episode.album, total) { listOf(episode.track) }
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         sheetMaxWidth = Dp.Unspecified,
@@ -177,137 +176,134 @@ internal fun PlayerSheet(
         // The artwork fills the sheet while the controls apply the insets themselves.
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            val episode = state.selection
-            val episodeLibrary = rememberEpisodeLibrary(episode, libraryActions)
-            val bookmarkEpisode = playback.bookmarkEpisode()
-            var showActions by remember(episode?.album?.id, episode?.track?.id) { mutableStateOf(false) }
-            var showQueue by remember(episode?.album?.id) { mutableStateOf(false) }
-            var showBookmarks by remember(bookmarkEpisode) { mutableStateOf<BookmarkEpisode?>(null) }
-            var showSpeed by remember { mutableStateOf(false) }
-            var showSleep by remember { mutableStateOf(false) }
-            var showSkip by remember { mutableStateOf(false) }
-            var showVolume by remember { mutableStateOf(false) }
-            val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
-            // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
-            val pager = rememberPagerState { PlayerPage.entries.size }
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                if (episode?.coverUrl != null) {
-                    DetailArtworkBackdrop(
-                        episode.coverUrl, Modifier.fillMaxWidth().height((maxHeight * 0.68f).coerceAtMost(540.dp)),
-                    )
-                }
-                // ModalBottomSheet consumes more of the top inset as it moves. Keep the full-screen
-                // player's padding relative to the window so the controls travel with the artwork.
-                Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
-                    PlayerTopBar(
-                        hasEpisode = episode != null,
-                        onMinimize = { closeThen() },
-                        page = PlayerPage.entries[pager.currentPage],
-                        onPage = { target -> scope.launch { pager.animateScrollToPage(target.ordinal) } },
-                    )
-                    if (episode == null) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.mini_player_idle), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    } else {
-                        SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
-                            when (PlayerPage.entries[index]) {
-                                PlayerPage.Transcript -> PlayerPageFrame {
-                                    if (transcript != null) TranscriptPanel(episode.track.id, transcript, Modifier.fillMaxSize())
-                                }
-                                PlayerPage.Comments -> PlayerPageFrame { PlayerComments(episode.track, comments, Modifier.fillMaxSize()) }
-                                PlayerPage.Playing -> PlayerLayout(
-                                    cover = { PlayerCover(episode.coverUrl, playing = state.wantsToPlay) },
-                                    controls = {
-                                        PlayerControls(
-                                            episode = episode,
-                                            state = state,
-                                            queue = queue,
-                                            speed = speed,
-                                            sleep = sleep,
-                                            playback = playback,
-                                            onOpenAlbum = { closeThen { onOpenAlbum(episode.album.id) } },
-                                            onOpenQueue = { showQueue = true },
-                                            onOpenSpeed = { showSpeed = true },
-                                            onOpenSleep = { showSleep = true },
-                                            onOpenBookmarks = { showBookmarks = playback.bookmarkEpisode() },
-                                            onMore = { showActions = true },
-                                            download = EpisodeDownload(
-                                                task = episodeDownload,
-                                                onDownload = { downloadEpisode(episode) },
-                                                onPause = { scope.launch { downloads?.pause(episode.track.id) } },
-                                                onResume = { scope.launch { downloads?.resume(episode.track.id) } },
-                                            ),
-                                            library = episodeLibrary,
-                                            onAccounts = { closeThen(onAccounts) },
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+        val episode = state.selection
+        val episodeLibrary = rememberEpisodeLibrary(episode, libraryActions)
+        val bookmarkEpisode = playback.bookmarkEpisode()
+        var showActions by remember(episode?.album?.id, episode?.track?.id) { mutableStateOf(false) }
+        var showQueue by remember(episode?.album?.id) { mutableStateOf(false) }
+        var showBookmarks by remember(bookmarkEpisode) { mutableStateOf<BookmarkEpisode?>(null) }
+        var showSpeed by remember { mutableStateOf(false) }
+        var showSleep by remember { mutableStateOf(false) }
+        var showSkip by remember { mutableStateOf(false) }
+        var showVolume by remember { mutableStateOf(false) }
+        val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
+        // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
+        val pager = rememberPagerState { PlayerPage.entries.size }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (episode?.coverUrl != null) {
+                DetailArtworkBackdrop(
+                    episode.coverUrl, Modifier.fillMaxWidth().height((maxHeight * 0.68f).coerceAtMost(540.dp)),
+                )
+            }
+            // ModalBottomSheet consumes more of the top inset as it moves. Keep the full-screen
+            // player's padding relative to the window so the controls travel with the artwork.
+            Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
+                PlayerTopBar(
+                    hasEpisode = episode != null,
+                    onMinimize = { closeThen() },
+                    page = PlayerPage.entries[pager.currentPage],
+                    onPage = { target -> scope.launch { pager.animateScrollToPage(target.ordinal) } },
+                )
+                if (episode == null) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.mini_player_idle), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
+                        when (PlayerPage.entries[index]) {
+                            PlayerPage.Transcript -> PlayerPageFrame {
+                                if (transcript != null) TranscriptPanel(episode.track.id, transcript, Modifier.fillMaxSize())
                             }
+                            PlayerPage.Comments -> PlayerPageFrame { PlayerComments(episode.track, comments, Modifier.fillMaxSize()) }
+                            PlayerPage.Playing -> PlayerLayout(
+                                cover = { PlayerCover(episode.coverUrl, playing = state.wantsToPlay) },
+                                controls = {
+                                    PlayerControls(
+                                        episode = episode,
+                                        state = state,
+                                        queue = queue,
+                                        speed = speed,
+                                        sleep = sleep,
+                                        playback = playback,
+                                        onOpenAlbum = { closeThen { onOpenAlbum(episode.album.id) } },
+                                        onOpenQueue = { showQueue = true },
+                                        onOpenSpeed = { showSpeed = true },
+                                        onOpenSleep = { showSleep = true },
+                                        onOpenBookmarks = { showBookmarks = playback.bookmarkEpisode() },
+                                        onMore = { showActions = true },
+                                        download = EpisodeDownload(
+                                            task = episodeDownload,
+                                            onDownload = { downloadEpisode(episode) },
+                                            onPause = { scope.launch { downloads?.pause(episode.track.id) } },
+                                            onResume = { scope.launch { downloads?.resume(episode.track.id) } },
+                                        ),
+                                        library = episodeLibrary,
+                                        onAccounts = { closeThen(onAccounts) },
+                                    )
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                     }
                 }
+            }
 
-                LocalAppSnackbar.current?.let { host ->
-                    SnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.safeDrawing.asPaddingValues()))
-                }
-            }
-            if (showActions && episode != null) {
-                PlayerActionsSheet(
-                    onDismiss = { showActions = false },
-                    onOpenAlbum = { closeThen { onOpenAlbum(episode.album.id) } },
-                    onOpenAnchor = { closeThen { onOpenAnchor(episode.album.id, episode.album.anchorUid) } },
-                    skip = skip,
-                    onOpenSkip = { showSkip = true },
-                    volume = volume,
-                    muted = muted,
-                    onOpenVolume = { showVolume = true },
-                    canGoToStart = state.canSeek && state.positionMs > 0,
-                    onGoToStart = {
-                        // Playback may have changed while the sheet was closing.
-                        if (playback.state.value.selection == episode) playback.goToStart()
-                    },
-                )
-            }
-            if (showQueue && episode != null) {
-                PlayerQueueSheet(
-                    queue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
-                    onLoadMore = playback::loadMoreQueue, onDismiss = { showQueue = false },
-                )
-            }
-            if (bookmarkEpisode != null && showBookmarks == bookmarkEpisode) {
-                PlayerBookmarksSheet(playback, bookmarkEpisode, state.canSeek, onDismiss = { showBookmarks = null })
-            }
-            if (showSkip && episode != null) {
-                PlayerSkipSheet(
-                    skip = skip,
-                    durationMs = state.durationMs,
-                    loadSuggestion = playback::skipRecommendation,
-                    onSkip = { playback.setSkip(episode.album.id, it) },
-                    onDismiss = { showSkip = false },
-                )
-            }
-            if (showVolume && episode != null) {
-                PlayerVolumeSheet(volume, muted, onVolume = playback::setVolume, onMuted = playback::setMuted, onDismiss = { showVolume = false })
-            }
-            if (showSpeed && episode != null) {
-                PlayerSpeedSheet(speed, onSpeed = playback::setSpeed, onDismiss = { showSpeed = false })
-            }
-            if (showSleep && episode != null) {
-                PlayerSleepSheet(
-                    timer = sleep,
-                    initialMinutes = playback.lastSleepMinutes(),
-                    onMinutes = playback::startSleepTimer,
-                    onEpisodeEnd = playback::sleepAtEpisodeEnd,
-                    onOff = playback::cancelSleepTimer,
-                    onDismiss = { showSleep = false },
-                )
+            LocalAppSnackbar.current?.let { host ->
+                SnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.safeDrawing.asPaddingValues()))
             }
         }
+        if (showActions && episode != null) {
+            PlayerActionsSheet(
+                onDismiss = { showActions = false },
+                onOpenAlbum = { closeThen { onOpenAlbum(episode.album.id) } },
+                onOpenAnchor = { closeThen { onOpenAnchor(episode.album.id, episode.album.anchorUid) } },
+                skip = skip,
+                onOpenSkip = { showSkip = true },
+                volume = volume,
+                muted = muted,
+                onOpenVolume = { showVolume = true },
+                canGoToStart = state.canSeek && state.positionMs > 0,
+                onGoToStart = {
+                    // Playback may have changed while the sheet was closing.
+                    if (playback.state.value.selection == episode) playback.goToStart()
+                },
+            )
+        }
+        if (showQueue && episode != null) {
+            PlayerQueueSheet(
+                queue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
+                onLoadMore = playback::loadMoreQueue, onDismiss = { showQueue = false },
+            )
+        }
+        if (bookmarkEpisode != null && showBookmarks == bookmarkEpisode) {
+            PlayerBookmarksSheet(playback, bookmarkEpisode, state.canSeek, onDismiss = { showBookmarks = null })
+        }
+        if (showSkip && episode != null) {
+            PlayerSkipSheet(
+                skip = skip,
+                durationMs = state.durationMs,
+                loadSuggestion = playback::skipRecommendation,
+                onSkip = { playback.setSkip(episode.album.id, it) },
+                onDismiss = { showSkip = false },
+            )
+        }
+        if (showVolume && episode != null) {
+            PlayerVolumeSheet(volume, muted, onVolume = playback::setVolume, onMuted = playback::setMuted, onDismiss = { showVolume = false })
+        }
+        if (showSpeed && episode != null) {
+            PlayerSpeedSheet(speed, onSpeed = playback::setSpeed, onDismiss = { showSpeed = false })
+        }
+        if (showSleep && episode != null) {
+            PlayerSleepSheet(
+                timer = sleep,
+                initialMinutes = playback.lastSleepMinutes(),
+                onMinutes = playback::startSleepTimer,
+                onEpisodeEnd = playback::sleepAtEpisodeEnd,
+                onOff = playback::cancelSleepTimer,
+                onDismiss = { showSleep = false },
+            )
+        }
+
     }
     DownloadPromptHost(prompt)
 }
@@ -793,46 +789,43 @@ private fun PlayerActionsSheet(
         }
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    stringResource(R.string.player_more),
-                    Modifier.padding(horizontal = 8.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                MoreRow(XmIcons.Outlined.Album, R.string.player_view_album, { select(onOpenAlbum) })
-                MoreRow(XmIcons.Outlined.Person, R.string.player_view_anchor, { select(onOpenAnchor) })
-                MoreRow(
-                    XmIcons.Outlined.ContentCut, R.string.player_skip_title, { select(onOpenSkip) },
-                    supporting = if (skip.isOff) stringResource(R.string.player_skip_off)
-                    else stringResource(R.string.player_skip_value, skip.introSeconds, skip.outroSeconds),
-                    highlighted = !skip.isOff,
-                )
-                MoreRow(
-                    if (muted) XmIcons.Outlined.VolumeOff else XmIcons.Outlined.VolumeUp,
-                    R.string.player_volume, { select(onOpenVolume) },
-                    supporting = if (muted) stringResource(R.string.player_volume_muted)
-                    else stringResource(R.string.player_volume_value, volumePercent(volume)),
-                    highlighted = muted || volume != 1f,
-                )
-                MoreRow(
-                    XmIcons.Filled.Replay, R.string.player_go_to_start, { select(onGoToStart) },
-                    enabled = canGoToStart, chevron = false,
-                )
-            }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                stringResource(R.string.player_more),
+                Modifier.padding(horizontal = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            MoreRow(XmIcons.Outlined.Album, R.string.player_view_album, { select(onOpenAlbum) })
+            MoreRow(XmIcons.Outlined.Person, R.string.player_view_anchor, { select(onOpenAnchor) })
+            MoreRow(
+                XmIcons.Outlined.ContentCut, R.string.player_skip_title, { select(onOpenSkip) },
+                supporting = if (skip.isOff) stringResource(R.string.player_skip_off)
+                else stringResource(R.string.player_skip_value, skip.introSeconds, skip.outroSeconds),
+                highlighted = !skip.isOff,
+            )
+            MoreRow(
+                if (muted) XmIcons.Outlined.VolumeOff else XmIcons.Outlined.VolumeUp,
+                R.string.player_volume, { select(onOpenVolume) },
+                supporting = if (muted) stringResource(R.string.player_volume_muted)
+                else stringResource(R.string.player_volume_value, volumePercent(volume)),
+                highlighted = muted || volume != 1f,
+            )
+            MoreRow(
+                XmIcons.Filled.Replay, R.string.player_go_to_start, { select(onGoToStart) },
+                enabled = canGoToStart, chevron = false,
+            )
         }
+
     }
 }
 

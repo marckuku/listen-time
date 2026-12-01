@@ -12,7 +12,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -28,10 +27,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
 import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.SheetPresets
@@ -71,61 +70,58 @@ internal fun PlayerVolumeSheet(
     }
     ApplyWhenSettled(shown, ::commit)
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                val name = stringResource(R.string.player_volume)
-                SheetHeader(name) {
-                    if (shown != FullVolume) IconButton(onClick = {
-                        shown = FullVolume
-                        commit(FullVolume)
-                    }) {
-                        Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.player_volume_reset))
-                    }
-                }
-                Stepper(
-                    value = shown,
-                    range = 0..FullVolume,
-                    onValue = { shown = it },
-                    text = stringResource(R.string.player_volume_value, shown),
-                    name = name,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).alpha(if (muted) MutedAlpha else 1f),
-                    step = VolumeStep,
-                    large = true,
-                )
-                SheetPresets(
-                    options = VolumePresets,
-                    selected = shown,
-                    label = { stringResource(R.string.player_volume_value, it) },
-                    onSelect = {
-                        shown = it
-                        commit(it)
-                    },
-                )
-                Text(
-                    stringResource(R.string.player_volume_scope),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    Modifier.fillMaxWidth().toggleable(value = muted, role = Role.Switch, onValueChange = onMuted),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.player_volume_mute), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = muted, onCheckedChange = null)
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            val name = stringResource(R.string.player_volume)
+            SheetHeader(name) {
+                if (shown != FullVolume) IconButton(onClick = {
+                    shown = FullVolume
+                    commit(FullVolume)
+                }) {
+                    Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.player_volume_reset))
                 }
             }
+            Stepper(
+                value = shown,
+                range = 0..FullVolume,
+                onValue = { shown = it },
+                text = stringResource(R.string.player_volume_value, shown),
+                name = name,
+                modifier = Modifier.align(Alignment.CenterHorizontally).alpha(if (muted) MutedAlpha else 1f),
+                step = VolumeStep,
+                large = true,
+            )
+            SheetPresets(
+                options = VolumePresets,
+                selected = shown,
+                label = { stringResource(R.string.player_volume_value, it) },
+                onSelect = {
+                    shown = it
+                    commit(it)
+                },
+            )
+            Text(
+                stringResource(R.string.player_volume_scope),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = muted, role = Role.Switch, onValueChange = onMuted),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.player_volume_mute), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = muted, onCheckedChange = null)
+            }
         }
+
     }
 }

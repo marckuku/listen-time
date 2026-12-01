@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,7 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MaxSkipSeconds
 import io.github.marckuku.listentime.core.model.XmlyException
@@ -102,77 +101,74 @@ internal fun PlayerSkipSheet(
         }
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        // The sheet is a window of its own and takes its density from there, so the text size picked in 设置 is
-        // multiplied back in here, once, for everything the sheet draws.
-        XmSheetTextScale {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                SheetHeader(stringResource(R.string.player_skip_title), stringResource(R.string.player_skip_scope))
-                when (val found = suggestion) {
-                    is Suggestion.Found -> if (!found.skip.isOff && found.skip != AlbumSkip(intro, outro)) {
-                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.player_skip_suggestion, found.skip.introSeconds, found.skip.outroSeconds),
-                                    Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                                Button(onClick = { set(found.skip) }) {
-                                    Text(stringResource(R.string.player_skip_use))
-                                }
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            SheetHeader(stringResource(R.string.player_skip_title), stringResource(R.string.player_skip_scope))
+            when (val found = suggestion) {
+                is Suggestion.Found -> if (!found.skip.isOff && found.skip != AlbumSkip(intro, outro)) {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.player_skip_suggestion, found.skip.introSeconds, found.skip.outroSeconds),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Button(onClick = { set(found.skip) }) {
+                                Text(stringResource(R.string.player_skip_use))
                             }
                         }
                     }
-                    Suggestion.SignIn -> Text(
-                        stringResource(R.string.player_skip_sign_in),
+                }
+                Suggestion.SignIn -> Text(
+                    stringResource(R.string.player_skip_sign_in),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Suggestion.Failed -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.player_skip_suggestion_failed),
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Suggestion.Failed -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.player_skip_suggestion_failed),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.action_retry)) }
-                    }
-                    Suggestion.Loading, Suggestion.None -> Unit
+                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.action_retry)) }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SkipSetting(R.string.player_skip_intro, intro) { intro = it }
-                    SkipSetting(R.string.player_skip_outro, outro) { outro = it }
-                }
-                if (durationMs > 0 && (intro + outro) * 1_000L >= durationMs) {
-                    Text(
-                        stringResource(R.string.player_skip_too_long),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                SheetActions(
-                    secondary = stringResource(R.string.player_skip_reset),
-                    secondaryEnabled = intro != 0 || outro != 0,
-                    onSecondary = { set(AlbumSkip()) },
-                    primary = stringResource(R.string.player_done),
-                    onPrimary = ::finish,
+                Suggestion.Loading, Suggestion.None -> Unit
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkipSetting(R.string.player_skip_intro, intro) { intro = it }
+                SkipSetting(R.string.player_skip_outro, outro) { outro = it }
+            }
+            if (durationMs > 0 && (intro + outro) * 1_000L >= durationMs) {
+                Text(
+                    stringResource(R.string.player_skip_too_long),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
+            SheetActions(
+                secondary = stringResource(R.string.player_skip_reset),
+                secondaryEnabled = intro != 0 || outro != 0,
+                onSecondary = { set(AlbumSkip()) },
+                primary = stringResource(R.string.player_done),
+                onPrimary = ::finish,
+            )
         }
+
     }
 }
 

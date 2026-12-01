@@ -1,10 +1,10 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -160,7 +160,7 @@ private fun CheckingDialog(done: Int, total: Int, onCancel: () -> Unit) {
         shown = true
     }
     if (!shown) return
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.download_checking_title)) },
         text = {
@@ -179,7 +179,7 @@ private fun ConfirmDialog(plan: DownloadPlan, onConfirm: () -> Unit, onDismiss: 
     val count = plan.episodes.size
     val paid = plan.paidCount
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(XmIcons.Outlined.Download, contentDescription = null) },
         title = { Text(pluralStringResource(R.plurals.download_confirm_title, count, count)) },
