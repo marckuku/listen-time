@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.core.media.EpisodeMediaCache
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -53,7 +53,7 @@ internal fun EpisodeCacheSettings(cache: EpisodeMediaCache) {
         onClick = { open = true },
     )
 
-    if (open) AlertDialog(
+    if (open) XmAlertDialog(
         onDismissRequest = { open = false },
         title = { Text(stringResource(R.string.settings_episode_cache)) },
         text = {

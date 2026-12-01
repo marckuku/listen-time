@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.RankCharts
@@ -81,7 +82,7 @@ internal fun RankingsContent(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CategorySheet(categories: List<RankCategory>, selected: Int?, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss) {
+    XmSheet(onDismiss) {
         Column(
             Modifier.padding(horizontal = XmLayout.FormPadding).padding(bottom = XmLayout.PagePadding),
             verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MaxSkipSeconds
 import io.github.marckuku.listentime.core.model.XmlyException
@@ -101,7 +101,7 @@ internal fun PlayerSkipSheet(
         }
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -168,6 +168,7 @@ internal fun PlayerSkipSheet(
                 onPrimary = ::finish,
             )
         }
+
     }
 }
 

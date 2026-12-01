@@ -71,8 +71,6 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.settings.AppearanceSettings
-import io.github.marckuku.listentime.settings.MaxTextScale
-import io.github.marckuku.listentime.settings.MinTextScale
 import io.github.marckuku.listentime.settings.ThemeColors
 import io.github.marckuku.listentime.settings.ThemeMode
 import io.github.marckuku.listentime.ui.components.BrowsePage
@@ -81,7 +79,6 @@ import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
-import kotlin.math.roundToInt
 
 /**
  * 外观: the light or dark theme, the accent, pure black surfaces, the text size and, where the system offers them, the
@@ -93,6 +90,7 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
     val preset = ThemeColors.Presets.firstOrNull { it.color == state.seedColor }
     val custom = state.seedColor != null && preset == null
     var editing by rememberSaveable { mutableStateOf(false) }
+    var sizing by rememberSaveable { mutableStateOf(false) }
 
     BrowsePage(stringResource(R.string.settings_appearance), onBack) {
         SettingsPage {
@@ -144,7 +142,34 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
                 }
             }
             SettingsCard {
-                TextSizeChoice(state.textScale, settings::setTextScale)
+                SettingsRow(
+                    stringResource(R.string.appearance_text_size),
+                    onClick = { sizing = true },
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.appearance_text_size_value, textSizePercent(state.textScale)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                XmIcons.Outlined.ChevronRight, contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            }
+            if (sizing) {
+                AppearanceTextSizeSheet(
+                    scale = state.textScale,
+                    onScale = settings::setTextScale,
+                    onDismiss = { sizing = false },
+                )
             }
         }
     }
@@ -472,38 +497,6 @@ private fun PreviewSurface(background: Color, accent: Color, modifier: Modifier 
                 stringResource(R.string.appearance_color_apply), style = MaterialTheme.typography.labelMedium,
                 color = onAccent, maxLines = 1,
             )
-        }
-    }
-}
-
-@Composable
-private fun TextSizeChoice(scale: Float, onChange: (Float) -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.appearance_text_size), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(R.string.appearance_text_size_value, (scale * 100).roundToInt()),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Slider(value = scale, onValueChange = onChange, valueRange = MinTextScale..MaxTextScale, steps = 13)
-        Box(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(12.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.appearance_text_preview), style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    stringResource(R.string.appearance_text_size_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

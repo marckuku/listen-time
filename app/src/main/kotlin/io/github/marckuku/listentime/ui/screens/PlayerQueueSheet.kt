@@ -22,7 +22,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -87,7 +87,7 @@ internal fun PlayerQueueSheet(
     LaunchedEffect(nearTop, queue.hasEarlier, queue.items.size, pagingError) {
         if (nearTop && queue.hasEarlier && pagingError == null) onLoadMore(false)
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -165,6 +165,7 @@ internal fun PlayerQueueSheet(
                 }
             }
         }
+
     }
 }
 

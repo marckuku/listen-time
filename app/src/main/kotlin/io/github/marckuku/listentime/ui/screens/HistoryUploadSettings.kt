@@ -1,7 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -13,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.ui.components.SettingsRow
@@ -54,7 +54,7 @@ internal fun HistoryUploadSettings(uploader: HistoryUploader) {
     }
 
     if (confirm && canChange && !state.enabled) {
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.history_upload_confirm_title)) },
             text = { Text(stringResource(R.string.history_upload_confirm_body)) },

@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarHostState
@@ -92,6 +91,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -164,7 +164,7 @@ internal fun PlayerSheet(
         val total = maxOf(episode.album.trackCount, episode.track.officialPosition ?: 0)
         prompt?.request(episode.album, total) { listOf(episode.track) }
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         sheetMaxWidth = Dp.Unspecified,
@@ -303,6 +303,7 @@ internal fun PlayerSheet(
                 onDismiss = { showSleep = false },
             )
         }
+
     }
     DownloadPromptHost(prompt)
 }
@@ -788,7 +789,7 @@ private fun PlayerActionsSheet(
         }
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -824,6 +825,7 @@ private fun PlayerActionsSheet(
                 enabled = canGoToStart, chevron = false,
             )
         }
+
     }
 }
 

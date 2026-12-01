@@ -24,7 +24,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.plugin.ImportedSheet
@@ -168,7 +168,7 @@ fun ImportSheetSheet(
             AddToSheetSheet(listOf(song), onDismiss = { adding = false }, onDone = onDismiss)
             return
         }
-        ModalBottomSheet(
+        XmSheet(
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -187,7 +187,7 @@ fun ImportSheetSheet(
     }
 
     if (capable.isEmpty()) {
-        ModalBottomSheet(
+        XmSheet(
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -212,7 +212,7 @@ fun ImportSheetSheet(
         return
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import androidx.compose.material3.Icon
@@ -564,7 +564,7 @@ private fun RemovalDialog(removal: PendingRemoval, onConfirm: () -> Unit, onDism
             stringResource(R.string.downloads_cancel_all),
         )
     }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body) },

@@ -127,6 +127,7 @@
     <string name="appearance_text_size_value">%1$d%%</string>
     <string name="appearance_text_size_hint">在系统字号基础上调整，系统无障碍缩放仍然生效</string>
     <string name="appearance_text_preview">文字预览 0123456789</string>
+    <string name="appearance_text_size_reset">恢复 100%%</string>
     <string name="appearance_wallpaper">壁纸取色</string>
     <string name="appearance_wallpaper_hint">系统支持时使用壁纸配色</string>
     <string name="about_app_name">Listen Time</string>

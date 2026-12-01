@@ -61,7 +61,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,6 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicPlayback
@@ -203,7 +203,7 @@ internal fun MusicPlayerSheet(
             }
         }
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         sheetMaxWidth = Dp.Unspecified,
@@ -214,7 +214,8 @@ internal fun MusicPlayerSheet(
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
-        val song = state.song ?: return@ModalBottomSheet
+        val song = state.song
+        if (song == null) return@XmSheet
         val lyric = rememberSongLyric(song, deps.lyrics)
         val pages = if (deps.lyrics.supportsComments(song.platform)) MusicPage.entries
         else listOf(MusicPage.Playing, MusicPage.Lyrics)
@@ -355,6 +356,7 @@ internal fun MusicPlayerSheet(
                 onDismiss = { showSearch = false },
             )
         }
+
     }
 }
 
@@ -686,7 +688,7 @@ private fun MusicQualitySheet(current: MusicQuality?, onSelect: (MusicQuality) -
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -714,6 +716,7 @@ private fun MusicQualitySheet(current: MusicQuality?, onSelect: (MusicQuality) -
                 )
             }
         }
+
     }
 }
 
@@ -791,7 +794,9 @@ private fun List<LyricLine>.withInlineTranslation(): SongLyric {
 /** Fewer pairs than this are lines that happen to share a time, such as 词 and 曲 at the start. */
 private const val InlineTranslationMinPairs = 3
 
-/** 歌词: the lyric over the same progress and transport as 播放, or 暂无歌词 with 搜索歌词. */
+/**
+ * The lyric over the same progress and transport as 播放, or 暂无歌词 with 搜索歌词.
+ */
 @Composable
 private fun LyricsPage(
     holder: LyricHolder,
@@ -1065,9 +1070,9 @@ private const val LyricFadeEdge = 0.1f
  * The lyric reads as text to sing along to, not as a headline: a little smaller than a title, and spaced out so the
  * characters of a line stay apart at a glance.
  */
-private val LyricFontSize = 20.sp
-private val LyricLineHeight = 28.sp
-private val LyricTranslationFontSize = 14.sp
+private val LyricFontSize = 22.sp
+private val LyricLineHeight = 31.sp
+private val LyricTranslationFontSize = 15.sp
 private val LyricLetterSpacing = 2.sp
 private val LyricTranslationLetterSpacing = 1.2.sp
 
@@ -1122,7 +1127,7 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
             }.awaitAll().flatten()
         }
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
@@ -1158,6 +1163,7 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
 
             SnackbarHost(lyricSnackbar)
         }
+
     }
 }
 
@@ -1297,7 +1303,7 @@ internal val MusicQuality.label: Int
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistPicker(artists: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -1317,6 +1323,7 @@ private fun ArtistPicker(artists: List<String>, onDismiss: () -> Unit, onPick: (
                 )
             }
         }
+
     }
 }
 

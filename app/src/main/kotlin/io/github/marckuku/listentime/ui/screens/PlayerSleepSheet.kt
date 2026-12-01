@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.ui.components.SheetActions
 import io.github.marckuku.listentime.ui.components.SheetHeader
@@ -84,7 +84,7 @@ internal fun PlayerSleepSheet(
         timer.atEpisodeEnd -> stringResource(endStatus)
         else -> null
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -130,5 +130,6 @@ internal fun PlayerSleepSheet(
                 onPrimary = { choose { onMinutes(minutes) } },
             )
         }
+
     }
 }

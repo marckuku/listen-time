@@ -15,12 +15,54 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
+
+/**
+ * The text size the listener picked in 设置. A sheet or a dialog lives in its own window and takes its [LocalDensity] from
+ * there, so this scale never reaches the text drawn in one through the density; text that must follow it reads the
+ * scale here and multiplies its own size, and only there, so nothing is scaled twice.
+ */
+val LocalXmTextScale = staticCompositionLocalOf { 1f }
+
+/**
+ * Lets the text inside a sheet or a dialog follow the size picked in 设置. Those live in a window of their own and take
+ * [LocalDensity] from it, which carries the system font scale but not the app's, so the content of one is wrapped here
+ * to multiply it back in: once, and only where the density was replaced. Nothing outside a sheet needs it.
+ */
+@Composable
+fun XmSheetTextScale(content: @Composable () -> Unit) {
+    val scale = LocalXmTextScale.current
+    val density = LocalDensity.current
+    if (scale == 1f) {
+        content()
+        return
+    }
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * scale),
+        content = content,
+    )
+}
+
+/**
+ * Keeps a sheet's window in place while the text size changes. A sheet builds its window from the [LocalDensity] it is
+ * called with, so a size picked inside one would otherwise tear the window down and build it again, and the sheet would
+ * vanish and slide in from the bottom on every step. The window carries its own density for what it draws, so holding
+ * the app's size back here changes nothing on screen; the content still follows it through [XmSheetTextScale].
+ */
+@Composable
+fun XmSheetWindow(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, 1f),
+        content = content,
+    )
+}
 
 object XmColors {
     /** The default accent: a clean green in the spirit of QQ Music, on neutral white surfaces. */
@@ -176,7 +218,10 @@ fun XmTheme(
     }
     val colorScheme = if (accented == null) base else accented.withAccentsOf(base)
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * textScale),
+        LocalXmTextScale provides textScale,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),

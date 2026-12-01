@@ -18,12 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.MusicPlayback
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.ui.components.AddToSheetSheet
@@ -120,7 +120,7 @@ internal fun MusicQueueSheet(music: MusicPlayback, onClear: () -> Unit, onDismis
         offset = 0f
         order = null
     }
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -188,8 +188,9 @@ internal fun MusicQueueSheet(music: MusicPlayback, onClear: () -> Unit, onDismis
                 }
             }
         }
+
     }
-    if (confirmClear) AlertDialog(
+    if (confirmClear) XmAlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.music_queue_clear_title)) },
         confirmButton = {

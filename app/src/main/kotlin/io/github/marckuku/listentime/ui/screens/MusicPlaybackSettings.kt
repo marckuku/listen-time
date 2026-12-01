@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.MusicQualitySettings
@@ -49,7 +49,7 @@ internal fun MusicPlaybackSettings(settings: MusicQualitySettings) {
 
     val choice = picking ?: return
     val current = if (choice == Choice.Play) play else download
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = { picking = null },
         title = { Text(stringResource(if (choice == Choice.Play) R.string.music_play_quality else R.string.music_download_quality)) },
         text = {

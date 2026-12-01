@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,7 +27,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -133,7 +133,7 @@ internal fun PlayerBookmarksSheet(
         }
     }
 
-    ModalBottomSheet(
+    XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -155,6 +155,7 @@ internal fun PlayerBookmarksSheet(
             onEdit = { actionFailed = false; editor = BookmarkEditor.Edit(it) },
             onDelete = { actionFailed = false; deleting = it },
         )
+
     }
 
     editor?.let { target ->
@@ -175,7 +176,7 @@ internal fun PlayerBookmarksSheet(
     }
     deleting?.let { bookmark ->
         fun dismiss() { if (!busy) { deleting = null; actionFailed = false } }
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = ::dismiss,
             title = { Text(stringResource(R.string.bookmark_delete_title)) },
             text = if (actionFailed) ({ BookmarkError() }) else null,
@@ -328,7 +329,7 @@ private fun BookmarkEditorDialog(
 ) {
     var note by remember(target) { mutableStateOf((target as? BookmarkEditor.Edit)?.bookmark?.note.orEmpty()) }
     val valid = remember(note) { isBookmarkNoteValid(note) }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(stringResource(if (target is BookmarkEditor.Add) R.string.bookmark_add else R.string.bookmark_edit_note))

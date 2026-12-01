@@ -131,6 +131,7 @@
     <string name="appearance_text_size_value">%1$d%%</string>
     <string name="appearance_text_size_hint">Built on the system text size, so accessibility scaling still applies</string>
     <string name="appearance_text_preview">Text preview 0123456789</string>
+    <string name="appearance_text_size_reset">Reset to 100%%</string>
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
     <string name="about_app_name">Listen Time</string>

@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.account.AccountViewModel
@@ -91,7 +92,7 @@ internal fun languageLabel(language: AppLanguage): String = stringResource(when 
 /** 语言: the three choices in a radio dialog, applied as one is picked. */
 @Composable
 internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.setting_language)) },
+    XmAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.setting_language)) },
         text = { Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
             AppLanguage.entries.forEach { option ->
                 Row(Modifier.fillMaxWidth().selectable(option == selected, role = Role.RadioButton, onClick = { onSelect(option) })

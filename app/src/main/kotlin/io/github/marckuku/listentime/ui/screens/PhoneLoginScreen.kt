@@ -1,7 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.account.AccountViewModel
@@ -104,7 +104,7 @@ private fun ResendButton(cooldownSeconds: Int, enabled: Boolean, onClick: () -> 
 
 @Composable
 private fun SendConfirmation(lastDigits: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.login_send_confirm_title)) },
         text = { Text(stringResource(R.string.login_send_confirm_detail, lastDigits)) },

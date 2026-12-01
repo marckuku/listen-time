@@ -21,10 +21,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.Dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.model.MusicItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -330,7 +330,7 @@ fun LibraryScreen(
         }
     }
     if (confirmDelete && music != null) {
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(if (group == SheetGroup.Mine) R.string.music_sheets_delete_title else R.string.music_sheets_unstar_title)) },
             confirmButton = {

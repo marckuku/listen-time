@@ -72,6 +72,7 @@ class XmApplication : Application(), PlaybackOwner {
     /** Whether 听书 or 音乐 comes first: the leftmost tab and the order of the cards on 听过. */
     val contentPreference by lazy { io.github.marckuku.listentime.settings.ContentPreferenceSettings(this) }
 
+
     /** 应用更新: the published release, its download and the system installer. */
     val updates by lazy { io.github.marckuku.listentime.update.UpdateService(this) }
 

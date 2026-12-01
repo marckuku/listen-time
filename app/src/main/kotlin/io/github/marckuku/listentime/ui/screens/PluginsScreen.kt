@@ -13,6 +13,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.XmSwap
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.alpha
@@ -287,7 +289,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         }
     }
     find(aboutFor)?.let { plugin ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { aboutFor = null },
             title = { Text(plugin.platform) },
             text = { Text(plugin.info.description.orEmpty()) },
@@ -295,7 +297,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         )
     }
     find(uninstallFor)?.let { plugin ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { uninstallFor = null },
             title = { Text(stringResource(R.string.plugin_uninstall_title, plugin.platform)) },
             confirmButton = {
@@ -308,7 +310,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     }
     if (confirmUninstall) {
         val count = selected.size
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { confirmUninstall = false },
             title = { Text(pluralStringResource(R.plurals.plugin_uninstall_count, count, count)) },
             confirmButton = {
@@ -468,7 +470,7 @@ private fun SortList(plugins: List<InstalledPlugin>, onOrder: (List<String>) -> 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InstallSheet(onDismiss: () -> Unit, onFile: () -> Unit, onLink: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    XmSheet(onDismissRequest = onDismiss) {
         SheetAction(R.string.plugin_from_file, XmIcons.Outlined.FileOpen, onFile)
         SheetAction(R.string.plugin_from_link, XmIcons.Outlined.Language, onLink)
         Spacer(Modifier.height(16.dp))
@@ -489,7 +491,7 @@ private fun PluginMenu(
     busy: Boolean,
 ) {
     val usable = plugin.info.usable
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    XmSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
             Text(plugin.platform, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             pluginMeta(plugin)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -526,7 +528,7 @@ private fun InstallJobSheet(job: InstallJob, onDismiss: () -> Unit) {
     val running by rememberUpdatedState(job.running)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !running })
     val resources = LocalContext.current.resources
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+    XmSheet(onDismissRequest = onDismiss, sheetState = state) {
         val results = job.results
         if (results == null) {
             Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
@@ -592,7 +594,7 @@ private fun InstallResultRow(result: InstallResult, update: Boolean) {
 private fun LinkDialog(@StringRes title: Int, @StringRes confirm: Int, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
@@ -617,7 +619,7 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
     val values = remember(plugin.platform) {
         mutableStateMapOf<String, String>().apply { plugin.info.variables.forEach { put(it.key, plugin.meta.variables[it.key].orEmpty()) } }
     }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plugin_settings)) },
         text = {
@@ -639,7 +641,7 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlternativeSheet(plugin: InstalledPlugin, candidates: List<InstalledPlugin>, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    XmSheet(onDismissRequest = onDismiss) {
         Text(stringResource(R.string.plugin_alternative), style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         Column(Modifier.selectableGroup()) {
@@ -668,7 +670,7 @@ private fun SubscriptionsSheet(
     onUpdate: () -> Unit,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    XmSheet(onDismissRequest = onDismiss) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.plugin_subscriptions), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             IconButton(onClick = { adding = true }) { Icon(XmIcons.Outlined.Add, stringResource(R.string.subscription_add)) }
@@ -700,7 +702,7 @@ private fun SubscriptionsSheet(
 private fun SubscriptionDialog(onDismiss: () -> Unit, onAdd: (PluginSubscription) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.subscription_add)) },
         text = {

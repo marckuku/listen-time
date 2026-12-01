@@ -38,6 +38,12 @@ data class NowPlaying(
     val errorCode: String? = null,
     /** 听书 is still reading an album's queue, so the play key has nothing to toggle yet. */
     val isLoadingQueue: Boolean = false,
+    /**
+     * What the keys would move to, so the mini player can show the neighbour under the listener's finger before the
+     * next episode or song is really there. Null where it is not known, an album's next page being the usual case.
+     */
+    val previous: Playable? = null,
+    val next: Playable? = null,
 ) {
     val kind: ContentKind? get() = item?.kind
     val active: Boolean get() = item != null
@@ -82,7 +88,7 @@ class PlaybackArbiter(
             songs.stopForEpisode()
         }
         scope.launch {
-            combine(episodes.state, songs.state, episodes.queue, lastPlayed.last) { episode, song, queue, last ->
+            combine(episodes.state, songs.state, episodes.queue, songs.queue, lastPlayed.last) { episode, song, queue, songQueue, last ->
                 val songLoaded = song.song != null
                 val episodeLoaded = episode.selection != null
                 when {
@@ -92,16 +98,36 @@ class PlaybackArbiter(
                         item = Playable.Song(song.song), holder = PlaybackHolder.Song, phase = song.phase,
                         wantsToPlay = song.wantsToPlay, positionMs = song.positionMs, durationMs = song.durationMs,
                         canSeek = true, errorCode = song.errorCode,
+                        previous = songNeighbour(songQueue, step = -1),
+                        next = songNeighbour(songQueue, step = 1),
                     )
                     episodeLoaded -> NowPlaying(
                         item = episode.selection, holder = PlaybackHolder.Episode, phase = episode.phase,
                         wantsToPlay = episode.wantsToPlay, positionMs = episode.positionMs, durationMs = episode.durationMs,
                         canSeek = episode.canSeek, errorCode = episode.errorCode, isLoadingQueue = queue.isLoading,
+                        previous = episodeNeighbour(episode.selection, queue, step = -1),
+                        next = episodeNeighbour(episode.selection, queue, step = 1),
                     )
                     else -> NowPlaying()
                 }
             }.collect { mutableNow.value = it }
         }
+    }
+
+    /** A song one step away in the queue, wrapping as the queue itself does when a song ends. */
+    private fun songNeighbour(queue: MusicQueueState, step: Int): Playable? {
+        val items = queue.items
+        val index = queue.currentKey?.let { key -> items.indexOfFirst { it.key == key } } ?: -1
+        if (index < 0 || items.size < 2) return null
+        val size = items.size
+        return Playable.Song(items[((index + step) % size + size) % size])
+    }
+
+    /** An episode one step away in the album's queue; it does not wrap, an album starting and ending where it does. */
+    private fun episodeNeighbour(selection: Playable.Episode, queue: PlaybackQueueState, step: Int): Playable? {
+        val index = queue.items.indexOfFirst { it.id == selection.track.id }
+        if (index < 0) return null
+        return queue.items.getOrNull(index + step)?.let { track -> Playable.Episode(track, selection.album) }
     }
 
     /** The one player is attached here, so both kinds see it come and go together. */
@@ -160,6 +186,14 @@ class PlaybackArbiter(
 
     fun next() {
         if (songHolds()) songs.next() else episodes.nextEpisode()
+    }
+
+    /**
+     * The previous item itself, for the mini player: a listener who swiped back has already seen what it holds, so it
+     * goes back rather than starting the current one again as the system's previous key does.
+     */
+    fun previousItem() {
+        if (songHolds()) songs.previous() else episodes.previousEpisode()
     }
 
     /** The previous key of a player: one that is under way starts again, one that has not begun goes back. */
