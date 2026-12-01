@@ -19,7 +19,12 @@ import coil3.request.crossfade
 
 /** A cover or avatar over a quiet placeholder; the image fades in unless the system has animations turned off. */
 @Composable
-fun Cover(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium) = CoverImage(coverUrl(url), modifier, shape)
+fun Cover(
+    url: String?,
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.medium,
+    crossfade: Boolean = true,
+) = CoverImage(coverUrl(url), modifier, shape, crossfade)
 
 /** Plugins often give a picture as `//host/path`; it needs its scheme before it can be loaded. */
 private fun coverUrl(url: String?): String? = when {
@@ -29,15 +34,20 @@ private fun coverUrl(url: String?): String? = when {
 }
 
 @Composable
-private fun CoverImage(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium) {
+private fun CoverImage(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium, crossfade: Boolean = true) {
     val context = LocalContext.current
     val animated = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
+    // One request per picture, not one per redraw: a player publishes its position four times a second, and a request
+    // made again each time starts the fade over.
+    val request = remember(context, url, animated, crossfade) {
+        ImageRequest.Builder(context).data(url).crossfade(animated && crossfade).build()
+    }
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         if (url != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(url).crossfade(animated).build(),
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
