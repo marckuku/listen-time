@@ -36,6 +36,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -63,6 +65,9 @@ import io.github.marckuku.listentime.ui.components.Cover
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.ui.screens.playbackMessage
 import io.github.marckuku.listentime.ui.screens.rememberAnimationsEnabled
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -76,13 +81,9 @@ fun MiniPlayer(
     onQueue: () -> Unit = {},
 ) {
     val now = arbiter?.nowPlaying?.collectAsStateWithLifecycle()?.value ?: NowPlaying()
-    val title = now.item?.title
-    val subtitle = now.item?.subtitle.orEmpty()
-    val coverUrl = now.item?.coverUrl
     val active = now.active
     val phase = now.phase
     val wantsToPlay = now.wantsToPlay
-    val error = now.errorCode
     val loadingQueue = now.isLoadingQueue
     val progress = if (now.durationMs > 0) (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) else 0f
     val toggle: () -> Unit = { arbiter?.toggle() }
@@ -92,37 +93,58 @@ fun MiniPlayer(
         if (forward) arbiter?.next() else arbiter?.previous()
     }
 
+    // What the bar shows: everything drawn for one item, frozen so an item that is sliding out keeps showing itself
+    // while the next one comes in.
+    val item = MiniItem(
+        key = now.item?.key,
+        title = now.item?.title,
+        subtitle = now.item?.subtitle.orEmpty(),
+        coverUrl = now.item?.coverUrl,
+        active = active,
+        error = now.errorCode?.let { stringResource(playbackMessage(it)) },
+        progress = progress,
+    )
     val animated = rememberAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val latestSwipe by rememberUpdatedState(swipe)
-    val latestSpec by rememberUpdatedState<() -> androidx.compose.animation.core.FiniteAnimationSpec<Float>> { motion.defaultEffectsSpec() }
+    val latestItem by rememberUpdatedState(item)
+    val latestSpec by rememberUpdatedState<() -> FiniteAnimationSpec<Float>> { motion.defaultEffectsSpec() }
     val latestAnimated by rememberUpdatedState(animated)
     val latestOpen by rememberUpdatedState(onOpen)
     val openLabel = stringResource(R.string.player_open)
-    // What the bar shows is the item it was last laid out with; a change of item is what a swipe and an advance have in
-    // common, so both come in the same way, from the side the change was heading for.
-    val itemKey = now.item?.key
+    // A change of item is what a swipe and an advance have in common, so both slide the same way: the one leaving
+    // heads off to the side the change was going, the one arriving comes in from the opposite one.
+    val itemKey = item.key
     val latestKey by rememberUpdatedState(itemKey)
-    val slide = remember { SlideState() }
+    val bar = remember { Carousel() }
 
     LaunchedEffect(itemKey) {
-        if (slide.shownKey == itemKey) return@LaunchedEffect
-        val first = slide.shownKey
-        slide.shownKey = itemKey
-        // A swipe of the listener's own is already sliding the newcomer in; nothing was there before, nothing to animate.
-        if (first == null || slide.own) {
-            slide.slide.snapTo(0f)
+        val previous = bar.shown
+        bar.shownKey = itemKey
+        bar.shown = item
+        // A swipe of the listener's own is already sliding the newcomer in; the bar only notes what it shows now.
+        if (bar.own) return@LaunchedEffect
+        if (previous == null || !animated || bar.width <= 0) {
+            bar.outgoing = null
+            bar.exit.snapTo(0f)
+            bar.enter.snapTo(0f)
             return@LaunchedEffect
         }
-        if (!animated) {
-            slide.slide.snapTo(0f)
-            return@LaunchedEffect
+        val width = bar.width.toFloat()
+        // An advance comes from the side the next key would take it, which is the way a swipe left goes.
+        bar.direction = -1
+        bar.outgoing = previous
+        bar.exit.snapTo(0f)
+        bar.enter.snapTo(width)
+        coroutineScope {
+            launch { bar.exit.animateTo(-width, latestSpec()) }
+            launch { bar.enter.animateTo(0f, latestSpec()) }
         }
-        val distance = slide.width.takeIf { it > 0 }?.toFloat() ?: return@LaunchedEffect
-        slide.slide.snapTo(distance)
-        slide.slide.animateTo(0f, motion.defaultEffectsSpec())
+        bar.outgoing = null
+        bar.exit.snapTo(0f)
+        bar.enter.snapTo(0f)
     }
 
     Surface(
@@ -156,120 +178,88 @@ fun MiniPlayer(
                     detectHorizontalDragGestures(
                         onDragStart = {
                             // A settle still under way hands the bar over, so it never jumps under the finger.
-                            slide.generation++
-                            scope.launch {
-                                runCatching { slide.slide.stop() }
-                                slide.drag = slide.slide.value
-                                runCatching { slide.slide.snapTo(0f) }
+                            bar.generation++
+                            // Runs before the next frame, so the finger's travel moves from the drag to the curve
+                            // without the words jumping back to the middle for one frame.
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                runCatching { bar.enter.stop() }
+                                bar.drag = bar.enter.value
+                                runCatching { bar.enter.snapTo(0f) }
                             }
                         },
-                        onDragCancel = {
-                            val travelled = slide.drag
-                            slide.drag = 0f
-                            scope.launch {
-                                val mine = ++slide.generation
-                                slide.slide.snapTo(travelled)
-                                slide.slide.animateTo(0f, latestSpec())
-                                if (mine == slide.generation) runCatching { slide.slide.snapTo(0f) }
-                            }
-                        },
+                        onDragCancel = { settle(bar, scope, latestSpec) },
                         onDragEnd = {
-                            val travelled = slide.drag
-                            slide.drag = 0f
-                            val direction = when {
-                                travelled < -threshold -> -1f
-                                travelled > threshold -> 1f
-                                else -> 0f
+                            val travelled = bar.drag
+                            bar.drag = 0f
+                            val forward = when {
+                                travelled < -threshold -> true
+                                travelled > threshold -> false
+                                else -> null
                             }
-                            scope.launch {
-                                val mine = ++slide.generation
-                                slide.slide.snapTo(travelled)
-                                if (direction == 0f || !latestAnimated) {
-                                    slide.slide.animateTo(0f, latestSpec())
-                                    return@launch
-                                }
-                                val distance = slide.width.takeIf { it > 0 }?.toFloat() ?: (threshold * 4)
+                            val width = bar.width.toFloat()
+                            if (forward == null || width <= 0f) {
+                                settle(bar, scope, latestSpec)
+                                return@detectHorizontalDragGestures
+                            }
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                val mine = ++bar.generation
+                                // What is on screen stays on screen, carried by the finger, while the bar asks for
+                                // the item the swipe was for.
+                                bar.direction = if (forward) -1 else 1
+                                bar.outgoing = latestItem
+                                bar.exit.snapTo(travelled)
+                                bar.enter.snapTo(-bar.direction * width)
+                                bar.own = true
+                                val before = latestKey
                                 try {
-                                    slide.slide.animateTo(-direction * distance, motion.fastEffectsSpec())
-                                    if (mine != slide.generation) return@launch
-                                    // The bar is out of sight now, so the side the next one appears on cannot be seen.
-                                    val before = latestKey
-                                    slide.own = true
-                                    latestSwipe(direction < 0)
-                                    // The next episode may take a moment to arrive, and may not arrive at all; the bar
-                                    // waits for it, so what slides back in is always what is playing.
+                                    latestSwipe(forward)
+                                    // The next episode may take a moment to arrive, and may not arrive at all: the
+                                    // item that is leaving waits under the finger instead of leaving an empty bar.
                                     withTimeoutOrNull(SwipeSwapTimeoutMs) {
                                         while (latestKey == before) delay(FrameMs)
                                     }
-                                    if (mine != slide.generation) return@launch
-                                    slide.slide.snapTo(direction * distance)
-                                    slide.slide.animateTo(0f, latestSpec())
+                                    if (mine != bar.generation) return@launch
+                                    if (latestKey == before) {
+                                        // Nothing came of it, so the same item comes back where it was.
+                                        bar.exit.animateTo(0f, latestSpec())
+                                    } else {
+                                        coroutineScope {
+                                            launch { bar.exit.animateTo(bar.direction * width, latestSpec()) }
+                                            launch { bar.enter.animateTo(0f, latestSpec()) }
+                                        }
+                                    }
                                 } finally {
-                                    slide.own = false
-                                    if (mine == slide.generation) runCatching { slide.slide.snapTo(0f) }
+                                    bar.own = false
+                                    if (mine == bar.generation) {
+                                        bar.outgoing = null
+                                        bar.exit.snapTo(0f)
+                                        bar.enter.snapTo(0f)
+                                    }
                                 }
                             }
                         },
                     ) { change, amount ->
                         change.consume()
-                        slide.drag += amount
+                        bar.drag += amount
                     }
                 }
                 .clickable(enabled = active, onClickLabel = openLabel, role = Role.Button, onClick = onOpen)
                 .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Only what is playing moves; the keys stay where they are, so a swipe never takes them from under a finger.
-            Row(
-                modifier = Modifier
-                    .onSizeChanged { slide.width = it.width }
-                    .graphicsLayer { translationX = slide.travel },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // How far through it is, as a hairline around the cover, as 喜马拉雅 shows it: the play button stays just
-                // a play button, and the ring is small enough to read as part of the picture rather than a control.
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    val shape = RoundedCornerShape(CoverCorner)
-                    val ring = Modifier
-                        .size(44.dp)
-                        .playbackRing(
-                            progress = if (active) progress else 0f,
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            corner = CoverCorner,
-                        )
-                    // No crossfade: a picture that fades up from the placeholder blinks as the bar redraws with the
-                    // progress, and the slide already says that what is showing has changed.
-                    if (coverUrl != null) Cover(coverUrl, ring, shape, crossfade = false)
-                    else Surface(modifier = ring, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = XmIcons.Filled.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
+            // Only the picture and the words move; the keys stay where they are, so a swipe never takes them from
+            // under a finger. The item that is leaving is drawn on top of the newcomer until it is out of sight.
+            // Clipped like a carousel's window: what is leaving disappears at the edge instead of crossing the keys.
+            Box(Modifier.weight(1f).clipToBounds().onSizeChanged { bar.width = it.width }) {
+                bar.outgoing?.let { leaving ->
+                    MiniContent(leaving, Modifier.graphicsLayer { translationX = bar.exit.value })
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = title ?: stringResource(R.string.mini_player_idle),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (!active) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val supporting = if (error != null) stringResource(playbackMessage(error)) else subtitle
-                    if (supporting.isNotEmpty()) {
-                        Text(
-                            supporting, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                MiniContent(
+                    item,
+                    Modifier.graphicsLayer { translationX = bar.enter.value + bar.drag },
+                    // The ring follows the progress live, and is frozen with everything else while a change runs.
+                    progress = if (bar.outgoing == null) progress else item.progress,
+                )
             }
             // The two buttons sit together at the end: the queue keeps the edge, play moves over to it.
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -294,20 +284,98 @@ fun MiniPlayer(
     }
 }
 
+/** A swipe that comes to nothing returns the bar to rest where it started. */
+private fun settle(bar: Carousel, scope: CoroutineScope, spec: () -> FiniteAnimationSpec<Float>) {
+    val travelled = bar.drag
+    bar.drag = 0f
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val mine = ++bar.generation
+        bar.enter.snapTo(travelled)
+        bar.enter.animateTo(0f, spec())
+        if (mine == bar.generation) runCatching { bar.enter.snapTo(0f) }
+    }
+}
+
+/** Everything the bar draws for one item, frozen when it is time for it to leave the bar. */
+private data class MiniItem(
+    val key: String?,
+    val title: String?,
+    val subtitle: String,
+    val coverUrl: String?,
+    val active: Boolean,
+    val error: String?,
+    val progress: Float,
+)
+
 /**
- * What a swipe has moved the bar by: [drag] while a finger is on it, [slide] while it settles on its own, and [width] to
- * know how far a whole change travels. [generation] tells a settle whether it is still the newest one, [own] whether the
- * swipe came from the listener rather than from one item ending and the next starting, and [shownKey] which item the bar
- * was last laid out with.
+ * The picture and the words of one item. [exit] carries the item that is leaving the bar, [enter] the one arriving and
+ * [drag] a finger on the way; [width] is how far a whole change travels, [generation] tells a settle whether it is still
+ * the newest one, [own] whether the change came from the listener rather than from one item ending and the next
+ * starting, and [shownKey] which item the bar was last laid out with.
  */
-private class SlideState {
-    var drag by mutableFloatStateOf(0f)
-    val slide = Animatable(0f)
+private class Carousel {
     var width by mutableIntStateOf(0)
+    var drag by mutableFloatStateOf(0f)
+    val enter = Animatable(0f)
+    val exit = Animatable(0f)
+    var direction by mutableIntStateOf(-1)
     var generation by mutableIntStateOf(0)
     var own by mutableStateOf(false)
     var shownKey by mutableStateOf<String?>(null)
-    val travel: Float get() = drag + slide.value
+    var shown by mutableStateOf<MiniItem?>(null)
+    var outgoing by mutableStateOf<MiniItem?>(null)
+}
+
+@Composable
+private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier, progress: Float = item.progress) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // How far through it is, as a hairline around the cover, as 喜马拉雅 shows it: the play button stays just a play
+        // button, and the ring is small enough to read as part of the picture rather than a control.
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            val shape = RoundedCornerShape(CoverCorner)
+            val ring = Modifier
+                .size(44.dp)
+                .playbackRing(
+                    progress = if (item.active) progress else 0f,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    corner = CoverCorner,
+                )
+            // No crossfade: a picture that fades up from the placeholder blinks as the bar redraws with the progress,
+            // and the slide already says that what is showing has changed.
+            val cover = item.coverUrl
+            if (cover != null) Cover(cover, ring, shape, crossfade = false)
+            else Surface(modifier = ring, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = XmIcons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.title ?: stringResource(R.string.mini_player_idle),
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (!item.active) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val supporting = item.error ?: item.subtitle
+            if (supporting.isNotEmpty()) {
+                Text(
+                    supporting, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (item.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 /** The corner of the mini player's cover, shared by the picture and the ring around it. */
