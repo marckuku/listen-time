@@ -1,6 +1,7 @@
 package io.github.marckuku.listentime.core.download
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -17,17 +18,43 @@ import kotlinx.serialization.json.putJsonArray
 /** The download list on this device, kept as one JSON file. */
 class DownloadStore(private val file: File) {
     /**
-     * The saved tasks. A file that cannot be read is moved aside as `.corrupt`, so its receipts stay on disk, and the
-     * list starts empty.
+     * The saved tasks. A record this build cannot read is dropped on its own, so one bad entry cannot take the rest of
+     * the list with it. A file that cannot be read at all is moved aside as `.corrupt`, so nothing is lost for good,
+     * and the list starts empty.
      */
     fun load(): List<DownloadTask> {
         if (!file.isFile) return emptyList()
-        return try {
-            val root = Json.parseToJsonElement(file.readText()) as JsonObject
-            (root.getValue("tasks") as JsonArray).map { (it as JsonObject).toTask() }
+        val root = try {
+            Json.parseToJsonElement(file.readText()) as? JsonObject
         } catch (_: Exception) {
-            file.renameTo(File(file.path + ".corrupt"))
-            emptyList()
+            null
+        }
+        val tasks = root?.get("tasks") as? JsonArray
+        if (tasks == null) {
+            setAside()
+            return emptyList()
+        }
+        return tasks.mapNotNull { element ->
+            try {
+                (element as JsonObject).toTask()
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /** Keeps an unreadable file under a name of its own, so a later bad file never overwrites the one before it. */
+    private fun setAside() {
+        var target = File(file.path + ".corrupt")
+        var index = 2
+        while (target.exists()) {
+            target = File(file.path + ".corrupt.$index")
+            index++
+        }
+        try {
+            Files.move(file.toPath(), target.toPath())
+        } catch (_: IOException) {
+            // The file stays where it is; a later save replaces it, as no build can read it anyway.
         }
     }
 
@@ -43,7 +70,11 @@ class DownloadStore(private val file: File) {
         val temp = File(file.path + ".tmp")
         try {
             file.parentFile?.mkdirs()
-            temp.writeText(text)
+            // Flushed to the disk before the rename, so a power loss cannot leave a half-written list in place.
+            FileOutputStream(temp).use { output ->
+                output.write(text.toByteArray())
+                output.fd.sync()
+            }
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } catch (_: IOException) {
             // Kept in memory; the next change writes the list again.
