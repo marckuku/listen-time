@@ -85,6 +85,9 @@ tools/plugin-runtime/   插件运行时 JS 依赖的打包脚本
 - 代码改动请从 `dev` 分支发起 Pull Request，并保证 `./gradlew checkUiText lint assembleDebug` 通过
 - 界面文案需要同时提供英文与简体中文（`values/` 与 `values-zh/`）
 
+## 社区支持 
+- [LINUX DO](https://linux.do/)：交流使用经验、反馈问题与建议。
+
 ## 许可
 
 [AGPL-3.0-or-later](LICENSE)。
