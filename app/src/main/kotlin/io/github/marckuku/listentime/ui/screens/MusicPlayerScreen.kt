@@ -60,6 +60,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -638,7 +639,7 @@ private fun SongActions(
                         more = false
                         action()
                     }
-                    val count = 6
+                    val count = 5
                     XmMenuItem(
                         stringResource(R.string.music_view_artist), pick { onOpenArtist?.invoke() }, 0, count,
                         icon = XmIcons.Outlined.Person, enabled = onOpenArtist != null,
@@ -653,7 +654,21 @@ private fun SongActions(
                         icon = if (sleepActive) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
                     )
                     XmMenuItem(stringResource(R.string.player_speed), pick(onOpenSpeed), 4, count, icon = XmIcons.Outlined.Speed)
-                    XmMenuItem(stringResource(R.string.music_source_value, platform), pick {}, 5, count, icon = XmIcons.Outlined.Link)
+                    // Where the song came from: worth saying, but there is nothing to press.
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            XmIcons.Outlined.Link, contentDescription = null, Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(R.string.music_source_value, platform),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -671,13 +686,16 @@ private fun RowScope.ActionSlot(content: @Composable () -> Unit) {
 @Composable
 private fun QualityTag(quality: MusicQuality, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Text(
-        stringResource(quality.label),
-        Modifier.clip(CircleShape).border(1.dp, scheme.outlineVariant, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.music_quality), onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1,
-    )
+    // The pill stays small, the area that answers a finger does not.
+    Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+        Text(
+            stringResource(quality.label),
+            Modifier.clip(CircleShape).border(1.dp, scheme.outlineVariant, CircleShape)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.music_quality), onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1,
+        )
+    }
 }
 
 /** 低品质 to 超高品质; the playing one is checked. */

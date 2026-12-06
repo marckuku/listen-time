@@ -30,7 +30,6 @@ import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.download.DownloadActions
 import io.github.marckuku.listentime.download.DownloadPlan
 import io.github.marckuku.listentime.download.downloadErrorMessage
-import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -186,10 +185,7 @@ private fun ConfirmDialog(plan: DownloadPlan, onConfirm: () -> Unit, onDismiss: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    pluralStringResource(
-                        R.plurals.download_confirm_cost, paid, paid, listeningTimeText(plan.totalSeconds),
-                        NumberFormat.getIntegerInstance().format(plan.totalSeconds),
-                    ),
+                    pluralStringResource(R.plurals.download_confirm_cost, paid, paid, listeningTimeText(plan.totalSeconds)),
                 )
                 plan.balanceSeconds?.let { Text(stringResource(R.string.download_confirm_balance, listeningTimeText(it)), color = muted) }
                 if (plan.skipped > 0) {

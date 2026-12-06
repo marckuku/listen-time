@@ -20,6 +20,7 @@
     <string name="player_queue_changed">The album has changed. Refresh it and try again.</string>
     <string name="player_queue_limit">The album queue supports up to 5,000 episodes.</string>
     <string name="player_more">More</string>
+    <string name="action_more">More</string>
     <string name="player_speed">Speed</string>
     <string name="player_speed_value">%1$s×</string>
     <string name="player_sleep">Sleep timer</string>
@@ -479,8 +480,8 @@
         <item quantity="other">Download %1$d episodes</item>
     </plurals>
     <plurals name="download_confirm_cost">
-        <item quantity="one">%1$d episode needs listening time: %2$s (%3$s seconds) in total.</item>
-        <item quantity="other">%1$d episodes need listening time: %2$s (%3$s seconds) in total.</item>
+        <item quantity="one">%1$d episode needs listening time: %2$s in total.</item>
+        <item quantity="other">%1$d episodes need listening time: %2$s in total.</item>
     </plurals>
     <string name="download_confirm_balance">Balance: %1$s</string>
     <plurals name="download_confirm_skipped">

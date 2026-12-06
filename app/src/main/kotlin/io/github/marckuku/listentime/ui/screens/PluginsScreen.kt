@@ -69,6 +69,7 @@ import io.github.marckuku.listentime.music.failureText
 import io.github.marckuku.listentime.music.installSummary
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.music.installMessage
+import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.ToolbarAction
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
@@ -199,7 +200,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
             Column(Modifier.fillMaxSize()) {
                 if (viewModel.busy && !jobSheet) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
                 when {
-                    plugins == null -> Unit
+                    plugins == null -> ListSkeleton()
                     list.isEmpty() -> PluginsEmpty { showInstall = true }
                     sorting -> SortList(order.mapNotNull(::find)) { order = it }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

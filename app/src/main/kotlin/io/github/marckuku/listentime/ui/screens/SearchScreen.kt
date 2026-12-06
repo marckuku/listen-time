@@ -429,11 +429,13 @@ private fun ResultList(
             if (kind == SearchKind.All) {
                 anchors(result.anchors, result.totals[SearchKind.Anchor] ?: 0, onMore, onOpenAnchor)
                 albums(result.albums, result.totals[SearchKind.Album] ?: 0, onMore, onOpenAlbum)
-                tracks(result.tracks, result.totals[SearchKind.Track] ?: 0, onMore)
+                tracks(result.tracks, result.totals[SearchKind.Track] ?: 0, onMore, onOpenAlbum)
             } else {
                 items(result.anchors, key = { "anchor-" + it.uid }) { anchor -> AnchorRow(anchor) { onOpenAnchor(anchor.uid) } }
                 items(result.albums, key = { "album-" + it.id }) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
-                items(result.tracks, key = { "track-" + it.id }) { TrackRow(it) }
+                items(result.tracks, key = { "track-" + it.id }) {
+                    TrackRow(it, onClick = openAlbum(it, onOpenAlbum))
+                }
                 item(key = "footer") { PagingFooter(result.loading, result.errorCode != null, result.hasMore, onRetry) }
             }
         }
@@ -452,11 +454,15 @@ private fun LazyListScope.albums(rows: List<Album>, total: Int, onMore: (SearchK
     items(rows, key = { "album-" + it.id }) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
 }
 
-private fun LazyListScope.tracks(rows: List<Track>, total: Int, onMore: (SearchKind) -> Unit) {
+private fun LazyListScope.tracks(rows: List<Track>, total: Int, onMore: (SearchKind) -> Unit, onOpenAlbum: (String) -> Unit) {
     if (rows.isEmpty()) return
     item(key = "head-track") { ResultHeader(R.string.search_kind_track, total > rows.size) { onMore(SearchKind.Track) } }
-    items(rows, key = { "track-" + it.id }) { TrackRow(it) }
+    items(rows, key = { "track-" + it.id }) { TrackRow(it, onClick = openAlbum(it, onOpenAlbum)) }
 }
+
+/** A found sound opens the album it belongs to; without one there is nothing to open. */
+private fun openAlbum(track: Track, onOpenAlbum: (String) -> Unit): (() -> Unit)? =
+    if (track.albumId.isEmpty()) null else ({ onOpenAlbum(track.albumId) })
 
 @Composable
 private fun ResultHeader(@StringRes title: Int, hasMore: Boolean, onMore: () -> Unit) {

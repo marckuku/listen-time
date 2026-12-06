@@ -25,6 +25,7 @@ import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.music.MusicBrowseViewModel
+import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.ModeSwitch
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuChoice
@@ -66,7 +67,7 @@ fun MusicScreen(
             Spacer(Modifier.width(4.dp))
         }
         when {
-            plugins == null -> Unit
+            plugins == null -> ListSkeleton(Modifier.weight(1f))
             usable.isEmpty() -> MusicMessage(R.string.music_empty, R.string.music_import_plugin, onPlugins, filled = true)
             current == null -> MusicMessage(R.string.music_unsupported, R.string.plugins_title, onPlugins, filled = false)
             browse == null -> Box(Modifier.weight(1f).fillMaxWidth())

@@ -383,7 +383,7 @@ private fun <T> ManageTrailing(checked: Boolean, order: ReorderState<T>, item: T
 private fun OverflowMenu(onManageSheets: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.search_more)) }
+        IconButton(onClick = { open = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.action_more)) }
         io.github.marckuku.listentime.ui.components.XmMenu(open, { open = false }) {
             io.github.marckuku.listentime.ui.components.XmMenuItem(
                 stringResource(R.string.library_manage_sheets), { open = false; onManageSheets() }, 0, 1,

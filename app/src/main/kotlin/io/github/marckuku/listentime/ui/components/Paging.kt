@@ -1,6 +1,8 @@
 package io.github.marckuku.listentime.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,7 +38,13 @@ fun LoadMoreEffect(lastVisible: () -> Int?, total: () -> Int, vararg keys: Any?,
 fun PagingFooter(loading: Boolean, failed: Boolean, hasMore: Boolean, onRetry: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(XmLayout.PagePadding), contentAlignment = Alignment.Center) {
         when {
-            failed -> TextButton(onRetry) { Text(stringResource(R.string.action_retry)) }
+            failed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.error_generic), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onRetry) { Text(stringResource(R.string.action_retry)) }
+            }
             loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             !hasMore -> Text(stringResource(R.string.list_end), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
