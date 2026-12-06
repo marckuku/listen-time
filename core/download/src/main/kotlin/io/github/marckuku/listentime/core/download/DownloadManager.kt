@@ -347,7 +347,7 @@ class DownloadManager(
                     currentCoroutineContext().ensureActive()
                     failures++
                     val code = errorCode(error)
-                    if (!retryable(error) || failures > MaxRetries) {
+                    if (!retryable(error) || failures >= MaxRetries) {
                         fail(trackId, code)
                         return
                     }
@@ -395,7 +395,7 @@ class DownloadManager(
             priced(trackId, authorization.accountIdentity, confirmed.operationId)
         }
         folder.mkdirs()
-        if (folder.usableSpace < MinFreeBytes) throw XmlyException("disk_space", definitive = true)
+        checkSpace(task)
         val partial = partial(task.taskId)
         partial.parentFile?.mkdirs()
         val existing = partialLength(task.taskId)
@@ -420,7 +420,7 @@ class DownloadManager(
         val source = songSource.resolve(song, task.quality ?: songQuality())
             ?: throw XmlyException("no_source", definitive = true)
         folder.mkdirs()
-        if (folder.usableSpace < MinFreeBytes) throw XmlyException("disk_space", definitive = true)
+        checkSpace(task)
         val partial = partial(task.taskId)
         partial.parentFile?.mkdirs()
         val existing = partialLength(task.taskId)
@@ -600,14 +600,31 @@ class DownloadManager(
 
     private fun retryable(error: Exception) = when (error) {
         is XmlyException -> !error.definitive
-        is IOException -> true
+        is IOException -> !diskFull(error)
         else -> false
     }
 
     private fun errorCode(error: Exception) = when (error) {
         is XmlyException -> error.code
-        is IOException -> "network"
+        is IOException -> if (diskFull(error)) "disk_space" else "network"
         else -> "unknown"
+    }
+
+    /** A full disk fails the same way every time, so the next attempt would only wait for the same error. */
+    private fun diskFull(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        while (cause != null) {
+            val message = cause.message.orEmpty()
+            if (message.contains("ENOSPC") || message.contains("No space left", ignoreCase = true)) return true
+            cause = cause.cause.takeIf { it !== cause }
+        }
+        return false
+    }
+
+    /** Fails before the transfer when the folder cannot hold the rest of the file and the usual reserve. */
+    private fun checkSpace(task: DownloadTask) {
+        val rest = (task.totalBytes ?: 0L) - task.bytes
+        if (folder.usableSpace < MinFreeBytes + rest.coerceAtLeast(0L)) throw XmlyException("disk_space", definitive = true)
     }
 
     /** The extension a link's path ends with, when it is one this app plays; MusicFree's `getExtensionName`. */
