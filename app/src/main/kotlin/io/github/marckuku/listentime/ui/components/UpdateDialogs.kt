@@ -9,10 +9,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,9 +30,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
@@ -57,16 +70,43 @@ fun UpdateDialogs(updates: UpdateService) {
 
     val release = state.release
     if (release != null && state.download == null) {
+        // Left unchecked, the version is offered again the next time the app looks.
+        var skip by rememberSaveable { mutableStateOf(false) }
+        val leave = { if (skip) updates.ignore() else updates.dismiss() }
         XmAlertDialog(
-            onDismissRequest = updates::dismiss,
+            onDismissRequest = leave,
             title = { Text(stringResource(R.string.update_available_title, release.version)) },
             text = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-                ) {
-                    Text(stringResource(R.string.update_available_body, updates.versionLabel))
-                    if (release.notes.isNotBlank()) Text(release.notes)
+                Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+                    Text(
+                        stringResource(R.string.update_available_body, updates.versionLabel),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (release.notes.isNotBlank()) {
+                        Surface(
+                            Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                release.notes,
+                                Modifier.heightIn(max = NotesMaxHeight)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(NotesPadding),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                            .toggleable(value = skip, role = Role.Checkbox, onValueChange = { skip = it })
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(skip, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.update_ignore), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             },
             confirmButton = {
@@ -76,12 +116,7 @@ fun UpdateDialogs(updates: UpdateService) {
                     updates.download()
                 }) { Text(stringResource(R.string.update_download)) }
             },
-            dismissButton = {
-                Column {
-                    TextButton(onClick = updates::ignore) { Text(stringResource(R.string.update_ignore)) }
-                    TextButton(onClick = updates::dismiss) { Text(stringResource(R.string.update_later)) }
-                }
-            },
+            dismissButton = { TextButton(onClick = leave) { Text(stringResource(R.string.update_later)) } },
         )
     }
 
@@ -92,7 +127,7 @@ fun UpdateDialogs(updates: UpdateService) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
                     val progress = download.progress
-                    Text(stringResource(R.string.update_downloading, ((progress ?: 0f) * 100).toInt()))
+                    if (progress != null) Text(stringResource(R.string.update_downloading, (progress * 100).toInt()))
                     if (progress == null) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else {
@@ -182,5 +217,9 @@ private fun install(context: Context, file: File, onFailure: () -> Unit) {
 internal fun openReleasePage(context: Context, tag: String?) {
     openUrl(context, if (tag != null) "$ReleasesPage/tag/$tag" else ReleasesPage)
 }
+
+/** Release notes keep their own scroll, so a long changelog never stretches the dialog off the screen. */
+private val NotesMaxHeight = 200.dp
+private val NotesPadding = 12.dp
 
 private const val ApkMime = "application/vnd.android.package-archive"
