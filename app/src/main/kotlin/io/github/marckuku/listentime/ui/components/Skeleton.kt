@@ -12,12 +12,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 
+private const val SteadySkeletonAlpha = 0.6f
+
 /** A softly pulsing block that stands in for content that has not arrived. */
 @Composable
 fun Modifier.skeleton(shape: Shape = MaterialTheme.shapes.small): Modifier {
-    val alpha by rememberInfiniteTransition(label = "skeleton").animateFloat(
-        initialValue = 0.4f, targetValue = 0.9f, label = "alpha",
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-    )
+    // With animations removed the block still stands in for content, but the pulse is not started at all: an infinite
+    // transition would otherwise keep drawing every frame for nothing.
+    val alpha = if (rememberAnimationsEnabled()) {
+        val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
+            initialValue = 0.4f, targetValue = 0.9f, label = "alpha",
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        )
+        pulse
+    } else {
+        SteadySkeletonAlpha
+    }
     return background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha), shape)
 }

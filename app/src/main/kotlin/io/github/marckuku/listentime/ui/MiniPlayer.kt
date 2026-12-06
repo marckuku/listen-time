@@ -64,9 +64,9 @@ import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.ui.components.Cover
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.ui.screens.playbackMessage
-import io.github.marckuku.listentime.ui.screens.rememberAnimationsEnabled
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope

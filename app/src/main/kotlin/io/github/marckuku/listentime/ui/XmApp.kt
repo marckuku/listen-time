@@ -69,6 +69,8 @@ import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.setAppLanguage
 import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun XmApp() {
@@ -208,10 +210,14 @@ internal fun XmAppContent(
     // What the mini player shows, which is also what the player opens on and what the system session is keyed on. Lists
     // and pages read the same thing, so a song that is only waiting its turn is not marked as the one playing.
     val holding = arbiter?.nowPlaying?.collectAsStateWithLifecycle()?.value
-    val loadedSong = musicPlayer?.playback?.state?.collectAsStateWithLifecycle()?.value?.song
+    // Both players publish their position four times a second; the song does not change that often, so what is read
+    // here changes only when it does. The arbiter owns this while it is around, and then nothing is subscribed at all.
+    val songFlow = remember(musicPlayer) { musicPlayer?.playback?.state?.map { it.song }?.distinctUntilChanged() }
+    val loadedSong = if (arbiter == null) songFlow?.collectAsStateWithLifecycle(null)?.value else null
     val playingSong = if (arbiter != null) (holding?.item as? Playable.Song)?.music else loadedSong
     val shownTrack = (holding?.item as? Playable.Episode)?.track?.id
-    val playingTrack = if (arbiter != null) shownTrack else playback?.state?.collectAsStateWithLifecycle()?.value?.selection?.track?.id
+    val trackFlow = remember(playback) { playback?.state?.map { it.selection?.track?.id }?.distinctUntilChanged() }
+    val playingTrack = if (arbiter != null) shownTrack else trackFlow?.collectAsStateWithLifecycle(null)?.value
     val nowPlaying = if (playingSong != null) NowPlaying(songKey = playingSong.key) else NowPlaying(trackId = playingTrack)
     val installedPlugins = plugins?.plugins?.collectAsStateWithLifecycle()?.value.orEmpty()
 

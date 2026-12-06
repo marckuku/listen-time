@@ -568,6 +568,7 @@
     <string name="plugin_fail_lower">A newer version is installed</string>
     <string name="plugin_fail_link">Unsupported link</string>
     <string name="plugin_fail_network">Download failed</string>
+    <string name="plugin_fail_unknown">Could not finish</string>
     <string name="subscription_add">Add subscription</string>
     <string name="subscription_name">Name</string>
     <string name="subscription_empty">No subscriptions</string>

@@ -1,6 +1,5 @@
 package io.github.marckuku.listentime.ui.components
 
-import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -10,13 +9,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
@@ -24,18 +21,17 @@ import kotlin.math.sin
 /** The four bars of a playing mark: thin, rounded, and rising and falling as one wave, as QQ 音乐 shows it. */
 @Composable
 fun PlayingBars(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
-    val context = LocalContext.current
-    // A still picture where the system has animations turned off.
-    val animated = remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    // A still picture where the system has animations turned off, and no transition running behind it.
+    val at = if (rememberAnimationsEnabled()) {
+        val phase by rememberInfiniteTransition(label = "playing").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 1_100, easing = LinearEasing)),
+            label = "phase",
+        )
+        phase
+    } else {
+        0.35f
     }
-    val transition = rememberInfiniteTransition(label = "playing")
-    val phase by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 1_100, easing = LinearEasing)),
-        label = "phase",
-    )
-    val at = if (animated) phase else 0.35f
     Canvas(modifier) {
         val bars = 4
         val width = size.width / (bars * 2f - 1f)

@@ -1,6 +1,5 @@
 package io.github.marckuku.listentime.ui.components
 
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,9 +35,7 @@ private fun coverUrl(url: String?): String? = when {
 @Composable
 private fun CoverImage(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium, crossfade: Boolean = true) {
     val context = LocalContext.current
-    val animated = remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }
+    val animated = rememberAnimationsEnabled()
     // One request per picture, not one per redraw: a player publishes its position four times a second, and a request
     // made again each time starts the fade over.
     val request = remember(context, url, animated, crossfade) {

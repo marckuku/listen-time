@@ -54,7 +54,7 @@ sealed interface InstallResult {
 }
 
 /** Error codes; the app turns them into text. */
-enum class InstallFailure { CannotParse, LowerVersion, BadLink, Network }
+enum class InstallFailure { CannotParse, LowerVersion, BadLink, Network, Unknown }
 
 /** How far a batch has got: [done] of [total] finished, [current] the file, link or plugin being installed. [total] is 0 while the links are still being read. */
 fun interface InstallProgress {

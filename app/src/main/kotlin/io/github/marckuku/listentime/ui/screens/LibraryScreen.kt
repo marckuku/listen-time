@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.ReorderHandle
 import io.github.marckuku.listentime.ui.components.ReorderState
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberReorderState
 import io.github.marckuku.listentime.ui.components.reorderItem
 import io.github.marckuku.listentime.ui.components.CardHeading
@@ -147,6 +148,7 @@ fun LibraryScreen(
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
+    val opened = remember { OpenedKeys() }
     val animated = rememberAnimationsEnabled()
     val haptics = LocalHapticFeedback.current
     val sheetOrder = rememberReorderState<UserSheet>(list, { sheetKey(it) }) { from, to -> music?.moveSheet(from, to) }
@@ -168,7 +170,7 @@ fun LibraryScreen(
     // 继续听 holds the order it was opened with: starting one of them must not pull that card to the front under the
     // finger. The cards themselves stay live, because each one is read back by key from the newest history.
     val now = history.orEmpty()
-    val openedKeys = remember(now.isEmpty()) { if (now.isEmpty()) null else now.map(::recordKey) }
+    val openedKeys = if (now.isEmpty()) null else opened.of(now.map(::recordKey))
     val latest = now.associateBy(::recordKey)
     val recent = openedKeys.orEmpty().mapNotNull(latest::get).take(ContinueCount)
     val bookmarksTile = Tile(R.string.listen_tab_bookmarks, XmIcons.Outlined.BookmarkBorder, null) {
@@ -350,6 +352,22 @@ private fun sheetKey(sheet: UserSheet) = "sheet:${sheet.id}"
 
 /** One 继续听 card per album, or per song, whichever kind it is. */
 private fun recordKey(record: ListenRecord) = "${record.kind.key}:${record.albumId}"
+
+/**
+ * The 继续听 cards in the order they were first shown. A record already on screen keeps its place when it is played
+ * again, so a card never moves out from under the finger that started it; one met for the first time comes to the front,
+ * which is how a newly started book gets there. [of] answers the same list for the same history, so redrawing is safe.
+ */
+private class OpenedKeys {
+    private val shown = ArrayList<String>()
+
+    fun of(keys: List<String>): List<String> {
+        val fresh = keys.filterNot { it in shown }
+        shown.retainAll(keys.toSet())
+        if (fresh.isNotEmpty()) shown.addAll(0, fresh)
+        return shown
+    }
+}
 
 private fun starredKey(sheet: MusicSheet) = "starred:${sheet.platform}:${sheet.id}"
 

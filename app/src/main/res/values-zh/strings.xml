@@ -534,6 +534,7 @@
     <string name="plugin_fail_lower">已安装更新的版本</string>
     <string name="plugin_fail_link">不支持这个链接</string>
     <string name="plugin_fail_network">下载失败</string>
+    <string name="plugin_fail_unknown">处理失败</string>
     <string name="subscription_add">添加订阅</string>
     <string name="subscription_name">名称</string>
     <string name="subscription_empty">还没有订阅</string>

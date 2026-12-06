@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.border
@@ -122,6 +121,7 @@ import io.github.marckuku.listentime.library.ListSection
 import io.github.marckuku.listentime.music.MusicDetailKind
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
 import io.github.marckuku.listentime.ui.components.AddToSheetSheet
 import io.github.marckuku.listentime.ui.components.Avatar
@@ -1263,15 +1263,6 @@ private fun MusicCommentRow(comment: MusicComment, locale: Locale) {
                 }
             }
         }
-    }
-}
-
-/** False when the system has animations removed. */
-@Composable
-internal fun rememberAnimationsEnabled(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
 }
 
