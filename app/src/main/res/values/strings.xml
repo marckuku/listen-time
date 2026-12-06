@@ -20,6 +20,7 @@
     <string name="player_queue_changed">The album has changed. Refresh it and try again.</string>
     <string name="player_queue_limit">The album queue supports up to 5,000 episodes.</string>
     <string name="player_more">More</string>
+    <string name="action_more">More</string>
     <string name="player_speed">Speed</string>
     <string name="player_speed_value">%1$s×</string>
     <string name="player_sleep">Sleep timer</string>
@@ -479,8 +480,8 @@
         <item quantity="other">Download %1$d episodes</item>
     </plurals>
     <plurals name="download_confirm_cost">
-        <item quantity="one">%1$d episode needs listening time: %2$s (%3$s seconds) in total.</item>
-        <item quantity="other">%1$d episodes need listening time: %2$s (%3$s seconds) in total.</item>
+        <item quantity="one">%1$d episode needs listening time: %2$s in total.</item>
+        <item quantity="other">%1$d episodes need listening time: %2$s in total.</item>
     </plurals>
     <string name="download_confirm_balance">Balance: %1$s</string>
     <plurals name="download_confirm_skipped">
@@ -568,6 +569,7 @@
     <string name="plugin_fail_lower">A newer version is installed</string>
     <string name="plugin_fail_link">Unsupported link</string>
     <string name="plugin_fail_network">Download failed</string>
+    <string name="plugin_fail_unknown">Could not finish</string>
     <string name="subscription_add">Add subscription</string>
     <string name="subscription_name">Name</string>
     <string name="subscription_empty">No subscriptions</string>
@@ -614,6 +616,8 @@
     <string name="music_queue_clear">Clear</string>
     <string name="music_queue_remove">Remove</string>
     <string name="music_queue_reorder">Reorder</string>
+    <string name="music_queue_move_up">Move up</string>
+    <string name="music_queue_move_down">Move down</string>
     <string name="music_sleep_song_end">Song end</string>
     <string name="music_sleep_status_song_end">Pauses when this song ends</string>
     <string name="music_cache_title">Cache</string>

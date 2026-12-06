@@ -19,6 +19,7 @@ import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.core.plugin.PluginManager
 import io.github.marckuku.listentime.core.plugin.PluginSubscription
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -152,6 +153,11 @@ class PluginsViewModel(private val app: XmApplication, private val manager: Plug
             var results: List<InstallResult>? = null
             try {
                 results = block(progress)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A plugin that fails half way is reported like any other failure; it must not take the app down.
+                results = listOf(InstallResult.Failed(InstallFailure.Unknown, job?.current ?: ""))
             } finally {
                 val list = results.orEmpty()
                 // One result fits in a snackbar; so do the results of a job whose sheet the user hid.
@@ -198,4 +204,5 @@ fun failureText(reason: InstallFailure) = when (reason) {
     InstallFailure.LowerVersion -> R.string.plugin_fail_lower
     InstallFailure.BadLink -> R.string.plugin_fail_link
     InstallFailure.Network -> R.string.plugin_fail_network
+    InstallFailure.Unknown -> R.string.plugin_fail_unknown
 }

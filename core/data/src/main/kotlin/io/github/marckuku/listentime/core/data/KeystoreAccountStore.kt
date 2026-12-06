@@ -11,6 +11,7 @@ import io.github.marckuku.listentime.core.model.XmlyException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -26,29 +27,21 @@ class KeystoreAccountStore(context: Context, private val keyAlias: String = KeyA
     private fun exists() = base.exists() || File(base.path + ".bak").exists()
 
     override suspend fun read(): AccountSnapshot = withContext(Dispatchers.IO) {
-        try {
-            if (!exists()) return@withContext AccountSnapshot()
-            val encoded = file.openRead().use { input ->
-                val buffer = ByteArray(8192)
-                val bytes = ByteArrayOutputStream().use { output ->
-                    while (true) {
-                        val count = input.read(buffer, 0, minOf(buffer.size, MaxFileBytes + 1 - output.size()))
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        require(output.size() <= MaxFileBytes)
-                    }
-                    output.toByteArray()
-                }
-                require(bytes.size in 30..MaxFileBytes && bytes[0] == FormatVersion)
-                bytes
-            }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, encoded, 1, 12))
-            cipher.updateAAD(Aad)
-            val plaintext = cipher.doFinal(encoded, 13, encoded.size - 13)
-            try { AccountSnapshotCodec.decode(plaintext) } finally { plaintext.fill(0) }
-        } catch (_: Exception) {
+        if (!exists()) return@withContext AccountSnapshot()
+        val encoded = try {
+            readEncoded()
+        } catch (_: IOException) {
+            // A file that cannot be read at all is not corrupt; leave it for the next attempt.
             throw XmlyException("account_read_failed")
+        }
+        if (encoded.size !in 30..MaxFileBytes || encoded[0] != FormatVersion) {
+            return@withContext unreadable()
+        }
+        val plaintext = decrypt(encoded) ?: return@withContext unreadable()
+        try {
+            AccountSnapshotCodec.decode(plaintext)
+        } finally {
+            plaintext.fill(0)
         }
     }
 
@@ -82,6 +75,52 @@ class KeystoreAccountStore(context: Context, private val keyAlias: String = KeyA
             output?.let(file::failWrite)
             throw XmlyException("account_write_failed")
         }
+    }
+
+    /** Reads at most [MaxFileBytes] + 1 bytes: a longer file is not one this store wrote. */
+    private fun readEncoded(): ByteArray = file.openRead().use { input ->
+        val buffer = ByteArray(8192)
+        ByteArrayOutputStream().use { output ->
+            while (output.size() <= MaxFileBytes) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
+    }
+
+    /** Null when the ciphertext cannot be opened, whether the key is gone or the file no longer authenticates. */
+    private fun decrypt(encoded: ByteArray): ByteArray? = try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, encoded, 1, 12))
+        cipher.updateAAD(Aad)
+        cipher.doFinal(encoded, 13, encoded.size - 13)
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * A file no build can open is set aside and the accounts start empty, instead of leaving this module unusable until
+     * the user clears app data. The keystore key can be lost while the ciphertext stays behind, and ciphertext that no
+     * longer authenticates cannot be recovered at all; the bytes are kept under a name of their own so that a later
+     * bad file never overwrites them.
+     */
+    private fun unreadable(): AccountSnapshot {
+        setAside(base, base.path + ".corrupt")
+        setAside(File(base.path + ".bak"), base.path + ".bak.corrupt")
+        return AccountSnapshot()
+    }
+
+    private fun setAside(file: File, path: String) {
+        if (!file.exists()) return
+        var target = File(path)
+        var index = 2
+        while (target.exists()) {
+            target = File("$path.$index")
+            index++
+        }
+        check(file.renameTo(target)) { "cannot set aside $file" }
     }
 
     private fun key(create: Boolean): SecretKey {

@@ -35,26 +35,52 @@ object AccountSnapshotCodec {
         val root = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         require(root.getValue("version").jsonPrimitive.int == 1)
         val primary = root.getValue("primary").let { if (it == JsonNull) null else it.string() }
-        val records = root.getValue("accounts").jsonArray.map { element ->
-            val record = element.jsonObject
-            AccountRecord(
-                identity = record.getValue("identity").string(),
-                uid = record.getValue("uid").string(),
-                deviceHint = record.getValue("device_hint").string(),
-                credentials = record.getValue("credentials").let { if (it == JsonNull) null else Credentials.parse(it.jsonObject) },
-                quota = Quota(
-                    record.getValue("remaining_seconds").integer(),
-                    record.getValue("new_device").let { require(it is JsonPrimitive && !it.isString); it.boolean },
-                    Instant.fromEpochMilliseconds(record.getValue("checked_at").integer()),
-                ),
-                rewardPaused = record["reward_paused"]?.boolean() ?: false,
-                usage = record["ledger"]?.let { UsageStateCodec.decode(it.jsonObject, record.getValue("identity").string()) } ?: UsageState(),
-                retained = record.getValue("retained").jsonObject,
-            )
-        }
-        AccountSnapshot(records, primary, root["auto_claim"]?.boolean() ?: false).also(::validate)
+        val records = root.getValue("accounts").jsonArray
+            // One record this build cannot read must not take every other account down with it.
+            .mapNotNull { element ->
+                try {
+                    element.toRecord()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            .distinctBy { it.identity }
+        AccountSnapshot(records, primary, root["auto_claim"]?.boolean() ?: false).withUsablePrimary().also(::validate)
     } catch (_: Exception) {
         throw XmlyException("account_read_failed")
+    }
+
+    private fun JsonElement.toRecord(): AccountRecord {
+        val record = jsonObject
+        val identity = record.getValue("identity").string()
+        return AccountRecord(
+            identity = identity,
+            uid = record.getValue("uid").string(),
+            deviceHint = record.getValue("device_hint").string(),
+            credentials = record.getValue("credentials").let { if (it == JsonNull) null else Credentials.parse(it.jsonObject) },
+            quota = Quota(
+                record.getValue("remaining_seconds").integer(),
+                record.getValue("new_device").let { require(it is JsonPrimitive && !it.isString); it.boolean },
+                Instant.fromEpochMilliseconds(record.getValue("checked_at").integer()),
+            ),
+            rewardPaused = record["reward_paused"]?.boolean() ?: false,
+            usage = record["ledger"]?.let { UsageStateCodec.decode(it.jsonObject, identity) } ?: UsageState(),
+            retained = record.getValue("retained").jsonObject,
+        )
+    }
+
+    /**
+     * A primary that names a record which is gone, or one whose login has expired, falls back to the first account that
+     * can still be used, the same choice the user would get by logging in again.
+     */
+    private fun AccountSnapshot.withUsablePrimary(): AccountSnapshot {
+        val usable = records.firstOrNull { it.credentials != null }
+        val current = records.firstOrNull { it.identity == primaryIdentity && it.credentials != null }
+        return when {
+            current != null -> this
+            usable != null -> copy(primaryIdentity = usable.identity)
+            else -> copy(primaryIdentity = null)
+        }
     }
 
     fun validate(snapshot: AccountSnapshot) {

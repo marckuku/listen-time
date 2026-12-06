@@ -7,6 +7,9 @@ import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.MusicSheet
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +71,8 @@ class MusicLibrary internal constructor(private val directory: File, private val
     private var version = 0L
     private var written = 0L
     @Volatile private var migrated = false
+    /** Set when a damaged file could not be moved away: the only copy must not be replaced. */
+    @Volatile private var damaged = false
 
     private val mutableLiked = MutableStateFlow<List<MusicItem>>(emptyList())
     private val mutableSheets = MutableStateFlow<List<UserSheet>>(emptyList())
@@ -279,10 +284,19 @@ class MusicLibrary internal constructor(private val directory: File, private val
                 }.distinctBy { it.platform to it.id },
             )
         } catch (_: Exception) {
-            // A damaged file is kept aside rather than overwritten, so nothing is lost for good.
+            // A damaged file is kept aside rather than overwritten, so nothing is lost for good. When it cannot be
+            // moved, the store stops writing instead of replacing the only copy.
             Log.w(Tag, "The music library is damaged and was set aside")
-            file.baseFile.renameTo(File(directory, BrokenName))
+            setAside()
             migrate()
+        }
+    }
+
+    private fun setAside() {
+        try {
+            Files.move(file.baseFile.toPath(), File(directory, BrokenName).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: IOException) {
+            damaged = true
         }
     }
 
@@ -305,6 +319,10 @@ class MusicLibrary internal constructor(private val directory: File, private val
     }
 
     private fun write(library: Library) {
+        if (damaged) {
+            Log.w(Tag, "The music library is damaged and is left as it is")
+            return
+        }
         val text = buildJsonObject {
             put("version", 1)
             put("liked", JsonArray(library.liked.map { it.raw }))

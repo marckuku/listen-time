@@ -135,14 +135,17 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
         downloadJob = scope.launch {
             publish(UpdateDownload.Running(release, null))
             val folder = File(app.cacheDir, UpdatesFolder).apply { mkdirs() }
-            dropOldFiles(folder)
+            withContext(Dispatchers.IO) { dropOldFiles(folder) }
             val target = File(folder, release.assetName)
             val part = File(folder, release.assetName + PartSuffix)
             try {
                 downloadTo(release, part) { progress -> publish(UpdateDownload.Running(release, progress)) }
                 publish(UpdateDownload.Verifying(release))
-                verify(release, part)
-                if (!part.renameTo(target)) throw IOException("rename failed")
+                // Reading a whole APK back to hash it belongs off the main thread, where this job starts.
+                withContext(Dispatchers.IO) {
+                    verify(release, part)
+                    if (!part.renameTo(target)) throw IOException("rename failed")
+                }
                 publish(UpdateDownload.Ready(release, target))
             } catch (cancelled: CancellationException) {
                 part.delete()
@@ -262,11 +265,14 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
             }
         }
 
-    /** A file is installed only when it is exactly the APK GitHub published: same size, same SHA-256, same ZIP head. */
+    /**
+     * A file is installed only when it is the APK GitHub published: same size, the same SHA-256 when GitHub publishes
+     * one, and a ZIP head. A release without a digest is checked by the rest; it is not mistaken for a tampered file.
+     */
     private fun verify(release: UpdateRelease, file: File) {
         if (release.size > 0L && file.length() != release.size) throw MismatchException()
-        val digest = release.digest?.takeIf { it.length == DigestLength } ?: throw MismatchException()
-        if (!sha256(file).equals(digest, ignoreCase = true)) throw MismatchException()
+        val digest = release.digest?.takeIf { it.length == DigestLength }
+        if (digest != null && !sha256(file).equals(digest, ignoreCase = true)) throw MismatchException()
         file.inputStream().use { input ->
             val head = ByteArray(4)
             if (input.read(head) != head.size) throw MismatchException()

@@ -25,9 +25,11 @@ import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.music.MusicBrowseViewModel
+import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.ModeSwitch
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuChoice
+import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /** 推荐 lists sheets by tag, 榜单 the top lists; a plugin is offered for a mode only when it has that method. */
@@ -66,7 +68,7 @@ fun MusicScreen(
             Spacer(Modifier.width(4.dp))
         }
         when {
-            plugins == null -> Unit
+            plugins == null -> ListSkeleton(Modifier.weight(1f))
             usable.isEmpty() -> MusicMessage(R.string.music_empty, R.string.music_import_plugin, onPlugins, filled = true)
             current == null -> MusicMessage(R.string.music_unsupported, R.string.plugins_title, onPlugins, filled = false)
             browse == null -> Box(Modifier.weight(1f).fillMaxWidth())
@@ -122,25 +124,13 @@ internal fun SourcePicker(plugins: List<InstalledPlugin>, selected: String, onSe
 /** One line and one action, centred in the space under the header. */
 @Composable
 private fun ColumnScope.MusicMessage(@StringRes text: Int, @StringRes action: Int, onAction: () -> Unit, filled: Boolean) {
-    Column(
-        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(XmIcons.Filled.MusicNote, contentDescription = null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        if (filled) Button(onAction) { Text(stringResource(action)) }
-        else TextButton(onAction) { Text(stringResource(action)) }
-        // Keeps the message optically centred above the mini player and navigation bar.
-        Spacer(Modifier.height(48.dp))
-    }
+    EmptyState(
+        text = stringResource(text),
+        modifier = Modifier.weight(1f),
+        icon = XmIcons.Filled.MusicNote,
+        actionLabel = if (filled) stringResource(action) else null,
+        onAction = if (filled) onAction else null,
+    )
 }
 
 @XmPreviews

@@ -73,6 +73,7 @@ import io.github.marckuku.listentime.ui.components.SongRow
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmSwap
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberReorderState
 import io.github.marckuku.listentime.ui.components.reorderItem
 import io.github.marckuku.listentime.ui.icons.XmIcons

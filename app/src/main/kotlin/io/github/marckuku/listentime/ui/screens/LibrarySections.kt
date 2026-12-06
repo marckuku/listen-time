@@ -247,7 +247,7 @@ fun LibrarySectionScreen(
 private fun BookmarkPage(bookmarks: List<BookmarkEntry>?, onPlay: (BookmarkEntry) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     when {
-        bookmarks == null -> Box(Modifier.fillMaxSize())
+        bookmarks == null -> ListSkeleton(Modifier.fillMaxSize())
         bookmarks.isEmpty() -> Note(stringResource(R.string.listen_empty_bookmarks))
         else -> LazyColumn(Modifier.fillMaxSize()) {
             items(bookmarks, key = { "${it.trackId}/${it.createdAtMs}" }) { entry ->

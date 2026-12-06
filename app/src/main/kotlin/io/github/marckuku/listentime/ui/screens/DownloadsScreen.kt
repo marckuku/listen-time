@@ -182,16 +182,15 @@ fun DownloadsScreen(
             pending,
             onConfirm = {
                 removal = null
-                when (pending) {
-                    is PendingRemoval.Episode -> viewModel.delete(pending.task.trackId)
-                    is PendingRemoval.Album -> viewModel.deleteAlbum(pending.album.id)
-                    is PendingRemoval.Song -> {
-                        viewModel.delete(pending.task.trackId)
-                        scope.launch { snackbar.showSnackbar(deleted, duration = SnackbarDuration.Short) }
-                    }
-                    is PendingRemoval.Charged -> viewModel.cancel(pending.task.trackId)
-                    PendingRemoval.Unfinished -> viewModel.cancelAll()
+                val removed = when (pending) {
+                    is PendingRemoval.Episode -> { viewModel.delete(pending.task.trackId); true }
+                    is PendingRemoval.Album -> { viewModel.deleteAlbum(pending.album.id); true }
+                    is PendingRemoval.Song -> { viewModel.delete(pending.task.trackId); true }
+                    is PendingRemoval.Charged -> { viewModel.cancel(pending.task.trackId); false }
+                    PendingRemoval.Unfinished -> { viewModel.cancelAll(); false }
                 }
+                // Every way of removing a download says so, not only the songs.
+                if (removed) scope.launch { snackbar.showSnackbar(deleted, duration = SnackbarDuration.Short) }
             },
             onDismiss = { removal = null },
         )

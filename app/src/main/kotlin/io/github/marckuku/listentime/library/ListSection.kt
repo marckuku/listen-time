@@ -45,12 +45,24 @@ class ListSection<T>(
         if (!state.value.loaded && job?.isActive != true) refresh()
     }
 
+    /**
+     * Forgets what was read, for when the account behind it changed: rows of the previous account must not stay on
+     * screen. A list on screen reads again at once; one not shown reads when it is next shown.
+     */
+    fun restart() {
+        job?.cancel()
+        val shown = state.subscriptionCount.value > 0
+        state.value = ListState()
+        if (shown) ensureLoaded()
+    }
+
     /** Starts again from the first page; the rows already shown stay until the new page arrives. */
     fun refresh() {
         job?.cancel()
         job = scope.launch {
             if (!signedIn()) {
-                state.value = ListState(signedIn = false, loaded = true)
+                // Left unloaded, so signing in later reads the first page without a pull to refresh.
+                state.value = ListState(signedIn = false)
                 return@launch
             }
             fetch(cursor = null, replace = true)

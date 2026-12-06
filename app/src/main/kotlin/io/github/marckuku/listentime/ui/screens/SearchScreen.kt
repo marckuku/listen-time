@@ -53,6 +53,8 @@ import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.model.SearchKind
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.ui.components.*
+import io.github.marckuku.listentime.ui.components.EmptyState
+import io.github.marckuku.listentime.ui.components.SectionHeader
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -429,11 +431,13 @@ private fun ResultList(
             if (kind == SearchKind.All) {
                 anchors(result.anchors, result.totals[SearchKind.Anchor] ?: 0, onMore, onOpenAnchor)
                 albums(result.albums, result.totals[SearchKind.Album] ?: 0, onMore, onOpenAlbum)
-                tracks(result.tracks, result.totals[SearchKind.Track] ?: 0, onMore)
+                tracks(result.tracks, result.totals[SearchKind.Track] ?: 0, onMore, onOpenAlbum)
             } else {
                 items(result.anchors, key = { "anchor-" + it.uid }) { anchor -> AnchorRow(anchor) { onOpenAnchor(anchor.uid) } }
                 items(result.albums, key = { "album-" + it.id }) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
-                items(result.tracks, key = { "track-" + it.id }) { TrackRow(it) }
+                items(result.tracks, key = { "track-" + it.id }) {
+                    TrackRow(it, onClick = openAlbum(it, onOpenAlbum))
+                }
                 item(key = "footer") { PagingFooter(result.loading, result.errorCode != null, result.hasMore, onRetry) }
             }
         }
@@ -452,25 +456,28 @@ private fun LazyListScope.albums(rows: List<Album>, total: Int, onMore: (SearchK
     items(rows, key = { "album-" + it.id }) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
 }
 
-private fun LazyListScope.tracks(rows: List<Track>, total: Int, onMore: (SearchKind) -> Unit) {
+private fun LazyListScope.tracks(rows: List<Track>, total: Int, onMore: (SearchKind) -> Unit, onOpenAlbum: (String) -> Unit) {
     if (rows.isEmpty()) return
     item(key = "head-track") { ResultHeader(R.string.search_kind_track, total > rows.size) { onMore(SearchKind.Track) } }
-    items(rows, key = { "track-" + it.id }) { TrackRow(it) }
+    items(rows, key = { "track-" + it.id }) { TrackRow(it, onClick = openAlbum(it, onOpenAlbum)) }
 }
+
+/** A found sound opens the album it belongs to; without one there is nothing to open. */
+private fun openAlbum(track: Track, onOpenAlbum: (String) -> Unit): (() -> Unit)? =
+    if (track.albumId.isEmpty()) null else ({ onOpenAlbum(track.albumId) })
 
 @Composable
 private fun ResultHeader(@StringRes title: Int, hasMore: Boolean, onMore: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (hasMore) TextButton(onMore) { Text(stringResource(R.string.search_more)) }
-    }
+    SectionHeader(
+        stringResource(title),
+        actionLabel = if (hasMore) stringResource(R.string.search_more) else null,
+        onAction = if (hasMore) onMore else null,
+    )
 }
 
 @Composable
 private fun Message(@StringRes text: Int) {
-    Box(Modifier.fillMaxSize().padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
-        Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    }
+    EmptyState(text = stringResource(text))
 }
 
 private val sampleAlbums = (1..3).map { Album("a$it", "Album $it", "Anchor $it", "", null, 40 * it) }

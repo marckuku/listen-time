@@ -42,6 +42,7 @@ class MusicBrowseViewModel(private val catalog: MusicCatalog) : ViewModel() {
     val topLists: StateFlow<Map<String, TopLists>> = mutableTopLists.asStateFlow()
 
     private val sheetJobs = HashMap<String, Job>()
+    private val tagJobs = HashMap<String, Job>()
 
     fun openSquare(platform: String) {
         if (platform in mutableSquares.value) return
@@ -69,7 +70,10 @@ class MusicBrowseViewModel(private val catalog: MusicCatalog) : ViewModel() {
         loadSheets(platform)
     }
 
-    fun retryTags(platform: String) = loadTags(platform)
+    fun retryTags(platform: String) {
+        if (tagJobs[platform]?.isActive == true) return
+        loadTags(platform)
+    }
 
     fun openTopLists(platform: String) {
         val current = mutableTopLists.value[platform]
@@ -84,7 +88,8 @@ class MusicBrowseViewModel(private val catalog: MusicCatalog) : ViewModel() {
 
     private fun loadTags(platform: String) {
         editSquare(platform) { it.copy(tagsFailed = false) }
-        viewModelScope.launch {
+        tagJobs[platform]?.cancel()
+        tagJobs[platform] = viewModelScope.launch {
             try {
                 val tags = catalog.sheetTags(platform)
                 editSquare(platform) { it.copy(tags = tags) }

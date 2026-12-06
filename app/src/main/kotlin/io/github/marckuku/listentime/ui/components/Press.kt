@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import io.github.marckuku.listentime.ui.screens.rememberAnimationsEnabled
 
 /** How far a card shrinks while it is held. */
 private const val PressedScale = 0.96f

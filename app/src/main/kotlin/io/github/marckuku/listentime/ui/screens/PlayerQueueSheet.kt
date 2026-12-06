@@ -51,6 +51,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.SheetHeader
 import kotlinx.coroutines.launch
 
 /**
@@ -94,17 +95,11 @@ internal fun PlayerQueueSheet(
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.player_queue),
-                    Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
-                    Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) {
+                SheetHeader(stringResource(R.string.player_queue)) {
+                    IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
+                        Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+                    }
                 }
             }
             if (queue.isLoading || queue.pagingForward == false) LinearProgressIndicator(Modifier.fillMaxWidth())

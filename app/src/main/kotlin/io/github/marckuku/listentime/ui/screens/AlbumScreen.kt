@@ -560,7 +560,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
             },
         )
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQuery("") }, Modifier.size(40.dp)) {
+            IconButton(onClick = { onQuery("") }, Modifier.size(48.dp)) {
                 Icon(XmIcons.Filled.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
             }
         }

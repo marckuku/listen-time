@@ -162,6 +162,13 @@ class MusicPlayback(
         val position = if (loaded) player.currentPosition.coerceAtLeast(0) else mutableState.value.positionMs
         revision++
         loading?.cancel()
+        // Jobs that fetch or cache the next song belong to the player that is going away.
+        prefetching?.cancel()
+        prefetching = null
+        preloading?.cancel()
+        preloading = null
+        prefetched = null
+        prefetchKey = null
         player.removeListener(listener)
         engine.value = null
         opened = null
@@ -715,12 +722,15 @@ class MusicPlayback(
      * The link found for [song] while it was cached as the next song: kept while the whole song is on disk, since then
      * the link is not read, or for [PrefetchLinkMs] otherwise, as plugin links expire.
      */
-    private fun takePrefetched(song: MusicItem): Pair<MusicQuality, ResolvedSong>? {
+    private suspend fun takePrefetched(song: MusicItem): Pair<MusicQuality, ResolvedSong>? {
         val saved = prefetched?.takeIf { it.songKey == song.key } ?: return null
         prefetched = null
-        val fresh = SystemClock.elapsedRealtime() - saved.foundAt < PrefetchLinkMs ||
+        val recent = SystemClock.elapsedRealtime() - saved.foundAt < PrefetchLinkMs
+        // Reading the disk, which on first use opens the cache and scans it.
+        val onDisk = !recent && withContext(Dispatchers.IO) {
             cacheKey(song, saved.quality, saved.source)?.let(mediaCache::isCached) == true
-        return if (fresh) saved.quality to saved.source else null
+        }
+        return if (recent || onDisk) saved.quality to saved.source else null
     }
 
     private fun unload() {

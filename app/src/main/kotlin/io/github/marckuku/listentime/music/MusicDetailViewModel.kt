@@ -84,6 +84,12 @@ class MusicDetailViewModel(
 
     /** The item every call is made with: the one opened, or the one the lookup found. */
     private var target: PluginMedia = initial
+
+    /**
+     * The item as page 1 of the list described it, which is what the header and 最近播放 use; [target] stays the item
+     * pages are asked with, so a later page never depends on what an earlier one returned.
+     */
+    private var shown: PluginMedia = initial
     private val ready = CompletableDeferred<Boolean>()
 
     private val mutableNotFound = MutableStateFlow(false)
@@ -110,6 +116,7 @@ class MusicDetailViewModel(
                 }
                 if (found != null) {
                     target = found
+                    shown = found
                     mutableItem.value = found
                 }
                 ready.complete(found != null)
@@ -153,8 +160,14 @@ class MusicDetailViewModel(
             MusicDetailKind.Album -> MusicPlaySource.Type.Album
             MusicDetailKind.Artist -> MusicPlaySource.Type.Artist
         },
-        target,
+        shown,
     )
+
+    /** Shows what page 1 said about the item, so the header and 最近播放 carry the plugin's title, cover and author. */
+    private fun describe(item: PluginMedia) {
+        shown = item
+        mutableItem.value = item
+    }
 
     fun startAlbums() = startList(mutableAlbums, ::albumPage)
     fun loadMoreAlbums() = loadMore(mutableAlbums, ::albumPage)
@@ -165,9 +178,9 @@ class MusicDetailViewModel(
         if (!ready.await()) awaitCancellation()
         val item = target
         return when (kind) {
-            MusicDetailKind.Sheet -> catalog.sheetDetail(item as MusicSheet, page).also { if (page <= 1) mutableItem.value = it.item }.songs
-            MusicDetailKind.TopList -> catalog.topListDetail(item as MusicSheet, page).also { if (page <= 1) mutableItem.value = it.item }.songs
-            MusicDetailKind.Album -> catalog.albumDetail(item as MusicAlbum, page).also { if (page <= 1) mutableItem.value = it.item }.songs
+            MusicDetailKind.Sheet -> catalog.sheetDetail(item as MusicSheet, page).also { if (page <= 1) describe(it.item) }.songs
+            MusicDetailKind.TopList -> catalog.topListDetail(item as MusicSheet, page).also { if (page <= 1) describe(it.item) }.songs
+            MusicDetailKind.Album -> catalog.albumDetail(item as MusicAlbum, page).also { if (page <= 1) describe(it.item) }.songs
             MusicDetailKind.Artist -> catalog.artistSongs(item as MusicArtist, page)
         }
     }

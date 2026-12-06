@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +56,7 @@ sealed interface InstallResult {
 }
 
 /** Error codes; the app turns them into text. */
-enum class InstallFailure { CannotParse, LowerVersion, BadLink, Network }
+enum class InstallFailure { CannotParse, LowerVersion, BadLink, Network, Unknown }
 
 /** How far a batch has got: [done] of [total] finished, [current] the file, link or plugin being installed. [total] is 0 while the links are still being read. */
 fun interface InstallProgress {
@@ -70,6 +72,9 @@ fun linkName(source: String): String {
     if ("://" !in source) return source
     return Uri.decode(source.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')).ifEmpty { source }
 }
+
+/** Longest plugin source accepted from a subscription link, so a wrong link cannot exhaust memory. */
+private const val MaxSourceBytes = 8 * 1024 * 1024
 
 /**
  * Installed plugins, their per-platform meta and the subscriptions, following MusicFree's rules for install, update
@@ -185,7 +190,11 @@ class PluginManager(context: Context, client: OkHttpClient) {
             try {
                 withContext(Dispatchers.IO) {
                     folder.mkdirs()
-                    File(folder, file).writeText(code)
+                    // Written beside the real file first, so a plugin is never left half written.
+                    val target = File(folder, file)
+                    val temp = File(folder, "$file.tmp")
+                    temp.writeText(code)
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
             } catch (_: IOException) {
                 return@withLock InstallResult.Failed(InstallFailure.CannotParse, source)
@@ -392,7 +401,9 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private suspend fun fetch(url: String): String? = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
-            download.newCall(request).execute().use { if (it.isSuccessful) it.body.string() else null }
+            download.newCall(request).execute().use { reply ->
+                if (!reply.isSuccessful) null else reply.body.source().readCapped(MaxSourceBytes)?.decodeToString()
+            }
         } catch (_: IOException) {
             null
         } catch (_: IllegalArgumentException) {

@@ -9,6 +9,7 @@ import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.XmlyPlayback
 import io.github.marckuku.listentime.core.protocol.validatePlaybackUrl
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -44,6 +45,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.BufferedSource
 
 /**
  * Downloads episodes into [folder]. Each episode is one task, keyed by its track id.
@@ -345,7 +347,7 @@ class DownloadManager(
                     currentCoroutineContext().ensureActive()
                     failures++
                     val code = errorCode(error)
-                    if (!retryable(error) || failures > MaxRetries) {
+                    if (!retryable(error) || failures >= MaxRetries) {
                         fail(trackId, code)
                         return
                     }
@@ -393,7 +395,7 @@ class DownloadManager(
             priced(trackId, authorization.accountIdentity, confirmed.operationId)
         }
         folder.mkdirs()
-        if (folder.usableSpace < MinFreeBytes) throw XmlyException("disk_space", definitive = true)
+        checkSpace(task)
         val partial = partial(task.taskId)
         partial.parentFile?.mkdirs()
         val existing = partialLength(task.taskId)
@@ -418,7 +420,7 @@ class DownloadManager(
         val source = songSource.resolve(song, task.quality ?: songQuality())
             ?: throw XmlyException("no_source", definitive = true)
         folder.mkdirs()
-        if (folder.usableSpace < MinFreeBytes) throw XmlyException("disk_space", definitive = true)
+        checkSpace(task)
         val partial = partial(task.taskId)
         partial.parentFile?.mkdirs()
         val existing = partialLength(task.taskId)
@@ -533,13 +535,26 @@ class DownloadManager(
                 songHttp.newCall(Request.Builder().url(url).build()).execute().use { response ->
                     if (!response.isSuccessful) return@use null
                     if (response.body.contentType()?.toString()?.startsWith("image/") != true) return@use null
-                    if (response.body.contentLength() > MaxCoverBytes) return@use null
-                    response.body.bytes().takeIf { it.isNotEmpty() && it.size <= MaxCoverBytes }
+                    // Read at most one byte past the limit: a link that answers without a length is still bounded.
+                    val bytes = readCapped(response.body.source())
+                    bytes.takeIf { it.isNotEmpty() && it.size <= MaxCoverBytes }
                 }
             } catch (_: Exception) {
                 null
             }
         }
+    }
+
+    /** At most [MaxCoverBytes] + 1 bytes: a link that answers without a length is still bounded. */
+    private fun readCapped(source: BufferedSource): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (output.size() <= MaxCoverBytes) {
+            val count = source.read(buffer, 0, buffer.size)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     private suspend fun priced(trackId: String, identity: String, receipt: String) = lock.withLock {
@@ -585,14 +600,31 @@ class DownloadManager(
 
     private fun retryable(error: Exception) = when (error) {
         is XmlyException -> !error.definitive
-        is IOException -> true
+        is IOException -> !diskFull(error)
         else -> false
     }
 
     private fun errorCode(error: Exception) = when (error) {
         is XmlyException -> error.code
-        is IOException -> "network"
+        is IOException -> if (diskFull(error)) "disk_space" else "network"
         else -> "unknown"
+    }
+
+    /** A full disk fails the same way every time, so the next attempt would only wait for the same error. */
+    private fun diskFull(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        while (cause != null) {
+            val message = cause.message.orEmpty()
+            if (message.contains("ENOSPC") || message.contains("No space left", ignoreCase = true)) return true
+            cause = cause.cause.takeIf { it !== cause }
+        }
+        return false
+    }
+
+    /** Fails before the transfer when the folder cannot hold the rest of the file and the usual reserve. */
+    private fun checkSpace(task: DownloadTask) {
+        val rest = (task.totalBytes ?: 0L) - task.bytes
+        if (folder.usableSpace < MinFreeBytes + rest.coerceAtLeast(0L)) throw XmlyException("disk_space", definitive = true)
     }
 
     /** The extension a link's path ends with, when it is one this app plays; MusicFree's `getExtensionName`. */

@@ -29,6 +29,7 @@ import io.github.marckuku.listentime.core.model.RankBlock
 import io.github.marckuku.listentime.core.model.RankCategory
 import io.github.marckuku.listentime.core.model.RankTab
 import io.github.marckuku.listentime.ui.components.*
+import io.github.marckuku.listentime.ui.components.EmptyState
 
 @Composable
 fun RankingsView(viewModel: RankingsViewModel, onOpenAlbum: (String) -> Unit = {}, onOpenAnchor: (String) -> Unit = {}) {
@@ -108,9 +109,7 @@ private fun Chips(content: androidx.compose.foundation.lazy.LazyListScope.() -> 
 
 @Composable
 private fun Message(text: Int) {
-    Box(Modifier.fillMaxSize().padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
-        Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    EmptyState(text = stringResource(text))
 }
 
 @Composable

@@ -50,6 +50,7 @@ import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.media.SongResume
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.library.LibraryViewModel
+import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
 import io.github.marckuku.listentime.ui.components.SelectionToolbar
@@ -153,7 +154,7 @@ fun RecentScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                history == null -> Box(Modifier.fillMaxSize())
+                history == null -> ListSkeleton(Modifier.fillMaxSize())
                 rows.isEmpty() -> Note(stringResource(R.string.library_recent_empty))
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),

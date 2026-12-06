@@ -62,6 +62,9 @@ class UsageLedger(
         var playing = false
         var suspended = false
         var unsaved = 0.0
+
+        /** When the meter last reached the store; [unsaved] is gathered in between. */
+        var writtenAt = sampledAt
     }
 
     private val accountLocks = ConcurrentHashMap<String, Mutex>()
@@ -77,7 +80,16 @@ class UsageLedger(
 
     fun receipts(identity: String): List<DebitEntry> = state(identity).receipts
     fun isBlocked(identity: String): Boolean = state(identity).blocked
-    fun debt(identity: String): Double = state(identity).debtSeconds
+    /**
+     * Owed seconds: those the store holds plus those the meter has gathered since its last save. Counting both keeps
+     * a balance check from spending time that is about to be written.
+     */
+    fun debt(identity: String): Double {
+        val stored = state(identity).debtSeconds
+        val current = watch ?: return stored
+        if (current.identity != identity) return stored
+        return stored + synchronized(current) { current.unsaved }
+    }
 
     /** Usage that could not be settled yet, so a caller may want to try again later. */
     fun hasDeferredUsage(identity: String): Boolean =
@@ -236,7 +248,7 @@ class UsageLedger(
         pauseWatch(current)
         locked(current.identity) {
             // Keep the watch and its unsaved sample reachable if persisting fails.
-            sample(current.identity)
+            flush(current)
             watch = null
         }
     }
@@ -282,7 +294,8 @@ class UsageLedger(
         val current = watch
         if (pause && current?.identity == identity) pauseWatch(current)
         recover(identity)
-        sample(identity)
+        // Settlement works on what the meter holds, not only on what the last save wrote.
+        current?.takeIf { it.identity == identity }?.let { flush(it) }
         if (!isBlocked(identity) && debt(identity) < 1 && current?.identity != identity) return
         guard(identity)
         var seconds = floor(debt(identity)).toLong()
@@ -305,7 +318,7 @@ class UsageLedger(
         pauseWatch(current)
         locked(current.identity) {
             // A retry cooldown may skip the remote settlement, never the last local sample.
-            sample(current.identity)
+            flush(current)
             settleOrDefer(current.identity)
         }
         watch = null
@@ -422,14 +435,30 @@ class UsageLedger(
 
     // region helpers
 
+    /**
+     * Gathers the meter and writes it when the last save is old enough: the debt changes every second, and rewriting
+     * the whole account file that often costs more than the seconds it records. Settlement and stopping always
+     * [flush], so only a crash can lose up to [SaveEveryNanos] of listening time.
+     */
     private suspend fun sample(identity: String) {
         val current = watch
         if (current == null || current.identity != identity) return
+        val due = synchronized(current) {
+            captureElapsed(current)
+            monotonicNanos() - current.writtenAt >= SaveEveryNanos
+        }
+        if (due) flush(current)
+    }
+
+    private suspend fun flush(current: Listening) {
         val amount = synchronized(current) { captureElapsed(current); current.unsaved }
         if (amount == 0.0) return
         try {
-            write(identity) { it.copy(debtSeconds = it.debtSeconds + amount) }
-            synchronized(current) { current.unsaved -= amount }
+            write(current.identity) { it.copy(debtSeconds = it.debtSeconds + amount) }
+            synchronized(current) {
+                current.unsaved -= amount
+                current.writtenAt = monotonicNanos()
+            }
         } catch (failure: Exception) {
             suspendWatch(current)
             throw failure
@@ -502,6 +531,7 @@ class UsageLedger(
         const val MaxPrepayRetries = 4
         const val NanosPerSecond = 1_000_000_000.0
         const val SettleEveryNanos = 120L * 1_000_000_000
+        const val SaveEveryNanos = 30L * 1_000_000_000
         const val RetryAfterNanos = 30L * 1_000_000_000
         val TrackPattern = Regex("(?:xmly:)?([1-9][0-9]{0,18})")
         val Insufficient = XmlyException("insufficient_quota", definitive = true)

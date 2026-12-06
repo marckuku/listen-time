@@ -19,8 +19,15 @@ class XmlyUsageService(private val client: XmlyQuotaClient) : UsageService {
         throw XmlyException("network_error", cause = timeout)
     }
 
-    override suspend fun debit(credentials: Credentials, seconds: Int, newDevice: Boolean): Quota =
-        client.debit(credentials, seconds, newDevice)
+    override suspend fun debit(credentials: Credentials, seconds: Int, newDevice: Boolean): Quota = try {
+        // Bounded like the quote: a write that never answers would hold billing forever. An unknown outcome is the
+        // ledger's business, since it reads the balance back before spending again.
+        withTimeout(QuoteTimeout) {
+            withContext(ReadPolicy(rateLimitRetries = 0)) { client.debit(credentials, seconds, newDevice) }
+        }
+    } catch (timeout: TimeoutCancellationException) {
+        throw XmlyException("network_error", cause = timeout)
+    }
 
     private companion object {
         val QuoteTimeout = 10.seconds
