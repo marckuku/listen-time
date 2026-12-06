@@ -23,6 +23,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.marckuku.listentime.R
@@ -81,6 +84,16 @@ class ReorderState<T> internal constructor(
         return true
     }
 
+    /** Moves a row one place up or down, as the handle's accessibility actions do; false when it cannot move. */
+    fun move(item: T, by: Int): Boolean {
+        val current = source
+        val at = current.indexOfFirst { keyOf(it) == keyOf(item) }
+        val to = at + by
+        if (at < 0 || to !in current.indices) return false
+        onMove(at, to)
+        return true
+    }
+
     internal fun end() {
         val key = draggedKey
         val final = order
@@ -120,8 +133,16 @@ fun <T> Modifier.reorderItem(scope: LazyItemScope, state: ReorderState<T>, item:
 fun <T> ReorderHandle(state: ReorderState<T>, item: T, modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(item)
+    val up = stringResource(R.string.music_queue_move_up)
+    val down = stringResource(R.string.music_queue_move_down)
     Box(
-        modifier.size(48.dp).pointerInput(state) {
+        modifier.size(48.dp).semantics {
+            // Dragging is out of reach for a screen reader, so the same move is offered as two actions.
+            customActions = listOf(
+                CustomAccessibilityAction(up) { state.move(current, -1) },
+                CustomAccessibilityAction(down) { state.move(current, 1) },
+            )
+        }.pointerInput(state) {
             detectVerticalDragGestures(
                 onDragStart = {
                     state.start(current)

@@ -615,6 +615,8 @@
     <string name="music_queue_clear">Clear</string>
     <string name="music_queue_remove">Remove</string>
     <string name="music_queue_reorder">Reorder</string>
+    <string name="music_queue_move_up">Move up</string>
+    <string name="music_queue_move_down">Move down</string>
     <string name="music_sleep_song_end">Song end</string>
     <string name="music_sleep_status_song_end">Pauses when this song ends</string>
     <string name="music_cache_title">Cache</string>

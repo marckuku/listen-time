@@ -581,6 +581,8 @@
     <string name="music_queue_clear">清空</string>
     <string name="music_queue_remove">移除</string>
     <string name="music_queue_reorder">拖动排序</string>
+    <string name="music_queue_move_up">上移</string>
+    <string name="music_queue_move_down">下移</string>
     <string name="music_sleep_song_end">本首播完</string>
     <string name="music_sleep_status_song_end">本首播完后暂停播放</string>
     <string name="music_cache_title">缓存空间</string>
