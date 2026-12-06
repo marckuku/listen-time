@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.marckuku.listentime.XmApplication
 import io.github.marckuku.listentime.core.account.AccountRepository
+import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.media.BookmarkEntry
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.ListenRecord
@@ -81,6 +82,23 @@ class LibraryViewModel(
         val number = cursor ?: FirstPage
         val page = anchors.followings(credentials().uid, number.toInt())
         ListPage(page.items, if (page.hasMore) number + 1 else null)
+    }
+
+    /**
+     * The cloud lists belong to the primary account: signing in, switching or signing out drops what was read, so no
+     * row of the previous account stays on screen.
+     */
+    init {
+        viewModelScope.launch {
+            var identity: String? = null
+            accounts.state.collect { state ->
+                val ready = state as? AccountsState.Ready
+                val next = ready?.accounts?.firstOrNull { it.primary && !it.expired }?.identity
+                if (next == identity) return@collect
+                identity = next
+                listOf(cloudHistory, updates, subscriptions, favorites, followings).forEach { it.restart() }
+            }
+        }
     }
 
     fun loadBookmarks() {

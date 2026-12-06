@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -100,7 +101,10 @@ class PluginHost internal constructor(
         if (!info.usable || method !in info.methods) return null
         val js = lock.withLock { engine } ?: return null
         val reply = try {
-            js.evaluate<String>("await __mfCall(${quote(method)}, ${quote(JsonArray(args).toString())})")
+            // A plugin that never answers must not hold the caller forever; the timeout interrupts the evaluation.
+            withTimeoutOrNull(CallTimeoutMs) {
+                js.evaluate<String>("await __mfCall(${quote(method)}, ${quote(JsonArray(args).toString())})")
+            } ?: throw PluginCallException("timeout")
         } catch (failure: QuickJsException) {
             throw PluginCallException(failure.message, failure)
         }
@@ -112,6 +116,7 @@ class PluginHost internal constructor(
     suspend fun close() = lock.withLock {
         engine?.close()
         engine = null
+        loaded = null
     }
 
     private suspend fun mount(): PluginInfo {
@@ -123,11 +128,17 @@ class PluginHost internal constructor(
         js.asyncFunction("__mfHttp") { args -> http.execute(args[0] as String) }
         js.asyncFunction("__mfDelay") { args -> delay((args.getOrNull(0) as? Number)?.toLong() ?: 0L) }
         val reply = try {
-            js.evaluate<Any?>("globalThis.__mfAppVersion = ${quote(ReportedMusicFreeVersion)};")
-            js.evaluate<Any?>(prelude)
-            js.evaluate<String>("__mfLoad()")
+            withTimeoutOrNull(LoadTimeoutMs) {
+                js.evaluate<Any?>("globalThis.__mfAppVersion = ${quote(ReportedMusicFreeVersion)};")
+                js.evaluate<Any?>(prelude)
+                js.evaluate<String>("__mfLoad()")
+            }
         } catch (failure: QuickJsException) {
+            unmount(js)
             return failed(failure.message)
+        } ?: run {
+            unmount(js)
+            return failed("timeout")
         }
         val root = Json.parseToJsonElement(reply).jsonObject
         fun text(name: String) = (root[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
@@ -158,6 +169,12 @@ class PluginHost internal constructor(
         error = PluginErrorReason.CannotParse, message = message,
     )
 
+    /** Frees the context of a plugin that could not be loaded, so a broken plugin holds no native memory. */
+    private fun unmount(js: QuickJs) {
+        if (engine === js) engine = null
+        js.close()
+    }
+
     private fun log(level: String?, text: String?) {
         val message = text.orEmpty()
         when (level) {
@@ -170,6 +187,9 @@ class PluginHost internal constructor(
 
     private companion object {
         const val LogTag = "MusicPlugin"
+        /** How long one call and one load may take, counting time the plugin waits on the network. */
+        const val CallTimeoutMs = 30_000L
+        const val LoadTimeoutMs = 30_000L
         val DeclaredFields = setOf("primaryKey", "cacheControl", "defaultSearchType", "supportedSearchType", "hints")
 
         fun quote(text: String) = JsonPrimitive(text).toString()

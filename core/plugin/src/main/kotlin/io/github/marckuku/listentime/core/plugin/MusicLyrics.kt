@@ -3,6 +3,8 @@ package io.github.marckuku.listentime.core.plugin
 import android.content.Context
 import io.github.marckuku.listentime.core.model.MusicItem
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -18,6 +20,12 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+/** Longest lyric accepted from a plugin, so a wrong link cannot exhaust memory. */
+private const val MaxLyricBytes = 1024 * 1024
+
+/** How deep replies are read, so a broken reply tree cannot overflow the stack. */
+private const val MaxCommentDepth = 4
 
 /** A song's lyric and its translation, as LRC text. */
 data class LyricSource(val rawLrc: String?, val translation: String?) {
@@ -104,7 +112,9 @@ class MusicLyrics(
     }
 
     private fun download(link: String): String? = try {
-        client.newCall(Request.Builder().url(link).build()).execute().use { if (it.isSuccessful) it.body.string() else null }
+        client.newCall(Request.Builder().url(link).build()).execute().use { reply ->
+            if (!reply.isSuccessful) null else reply.body.source().readCapped(MaxLyricBytes)?.decodeToString()
+        }
     } catch (_: Exception) {
         null
     }
@@ -123,11 +133,22 @@ class MusicLyrics(
         val (lrc, tran) = files(folder, song)
         try {
             lrc.parentFile?.mkdirs()
-            if (source.rawLrc.isNullOrBlank()) lrc.delete() else lrc.writeText(source.rawLrc)
-            if (source.translation.isNullOrBlank()) tran.delete() else tran.writeText(source.translation)
+            save(lrc, source.rawLrc)
+            save(tran, source.translation)
         } catch (_: Exception) {
             // Without the file the lyric is only asked again next time.
         }
+    }
+
+    /** Writes through a temporary file, so a half written lyric is never read as a whole one. */
+    private fun save(file: File, text: String?) {
+        if (text.isNullOrBlank()) {
+            file.delete()
+            return
+        }
+        val temp = File(file.parentFile, file.name + ".tmp")
+        temp.writeText(text)
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
     /** MusicFree's file names: md5 of the platform as the folder, md5 of the id as the name. */
@@ -137,7 +158,7 @@ class MusicLyrics(
         return File(dir, "$name.lrc") to File(dir, "$name.tran.lrc")
     }
 
-    private fun comment(element: JsonElement): MusicComment? {
+    private fun comment(element: JsonElement, depth: Int = 0): MusicComment? {
         val raw = element as? JsonObject ?: return null
         val text = raw.text("comment") ?: return null
         return MusicComment(
@@ -148,7 +169,9 @@ class MusicLyrics(
             like = (raw["like"] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() },
             createAt = (raw["createAt"] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() },
             location = raw.text("location"),
-            replies = (raw["replies"] as? JsonArray).orEmpty().mapNotNull { comment(it) },
+            // A comment tree deeper than this is cut, so a broken reply cannot overflow the stack.
+            replies = if (depth >= MaxCommentDepth) emptyList()
+            else (raw["replies"] as? JsonArray).orEmpty().mapNotNull { comment(it, depth + 1) },
         )
     }
 

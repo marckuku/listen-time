@@ -206,9 +206,11 @@ class AccountRepository(
                 }
                 if (!claimed) break
                 quota = quotaReader.query(credentials)
+            } catch (cancelled: CancellationException) {
+                // The listener left; that says nothing about the claim, so it is not held against the account.
+                throw cancelled
             } catch (failure: Throwable) {
                 withContext(NonCancellable) { mutex.withLock { recordFailure(identity, failure) } }
-                if (failure is CancellationException) throw failure
                 break
             }
             if (quota.remainingSeconds <= previous) break

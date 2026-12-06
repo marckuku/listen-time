@@ -27,7 +27,9 @@ import io.github.marckuku.listentime.core.media.PlaybackOwner
 import io.github.marckuku.listentime.core.media.PlaybackService
 import io.github.marckuku.listentime.ui.XmApp
 import java.util.concurrent.Future
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 
 // AppCompatActivity: per-app language switching on API < 33 goes through AppCompat.
 class MainActivity : AppCompatActivity() {
@@ -44,7 +46,12 @@ class MainActivity : AppCompatActivity() {
                 val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                 if (!allowed) {
-                    (application as PlaybackOwner).playback.state.first { it.wantsToPlay }
+                    val owner = application as PlaybackOwner
+                    // Either kind of playback gives the request a reason the listener can see.
+                    merge(
+                        owner.playback.state.filter { it.wantsToPlay },
+                        owner.music.state.filter { it.wantsToPlay },
+                    ).first()
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }

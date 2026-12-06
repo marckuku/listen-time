@@ -25,7 +25,13 @@ class RewardScheduler(private val accounts: AccountRepository, scope: CoroutineS
                 .distinctUntilChanged().filter { it }.collect { nudge.send(Unit) }
         }
         scope.launch {
-            accounts.load()
+            try {
+                accounts.load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Without the accounts the round does nothing; the state next read still nudges it.
+            }
             while (true) {
                 withTimeoutOrNull(Interval) { nudge.receive() }
                 round()

@@ -64,11 +64,11 @@ class PluginHttp(base: OkHttpClient) {
         if (contentType == null && body != null && method !in BodylessMethods) builder.header("Content-Type", "text/plain;charset=UTF-8")
         builder.method(method, if (method in BodylessMethods) null else body ?: ByteArray(0).toRequestBody(null))
 
-        val timeout = request.long("timeout") ?: 0L
+        val timeout = request.long("timeout")?.takeIf { it > 0 } ?: DefaultTimeoutMs
         val ownCookie = headers.keys.any { it.equals("cookie", true) }
         val redirects = (request.int("maxRedirects") ?: 5) > 0
         val tuned = client.newBuilder()
-            .callTimeout(timeout.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .callTimeout(timeout, TimeUnit.MILLISECONDS)
             .followRedirects(redirects).followSslRedirects(redirects)
             .apply { if (ownCookie) cookieJar(ReadOnlyCookieJar(cookies)) }
             .build()
@@ -82,8 +82,10 @@ class PluginHttp(base: OkHttpClient) {
         put("headers", buildJsonArray {
             response.headers.forEach { (name, value) -> add(buildJsonArray { add(JsonPrimitive(name)); add(JsonPrimitive(value)) }) }
         })
-        if (binary) put("bodyBase64", Base64.getEncoder().encodeToString(response.body.bytes()))
-        else put("body", response.body.string())
+        val body = response.body
+        val bytes = body.source().readCapped(MaxBodyBytes) ?: throw IOException("response is too large")
+        if (binary) put("bodyBase64", Base64.getEncoder().encodeToString(bytes))
+        else put("body", bytes.toString(body.contentType()?.charset() ?: Charsets.UTF_8))
     }.toString()
 
     private fun error(code: String) = buildJsonObject { put("error", code) }.toString()
@@ -108,6 +110,10 @@ class PluginHttp(base: OkHttpClient) {
 
     private companion object {
         val BodylessMethods = setOf("GET", "HEAD")
+
+        /** Used when a plugin asks for no timeout; a request must not stay open forever. */
+        const val DefaultTimeoutMs = 60_000L
+        const val MaxBodyBytes = 32 * 1024 * 1024
     }
 }
 
