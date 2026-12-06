@@ -69,8 +69,10 @@ import io.github.marckuku.listentime.music.failureText
 import io.github.marckuku.listentime.music.installSummary
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.music.installMessage
+import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.ToolbarAction
+import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 private val PluginRowHeight = 64.dp
@@ -332,12 +334,12 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun PluginsEmpty(onInstall: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(stringResource(R.string.plugins_empty), style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onInstall) { Text(stringResource(R.string.plugin_install)) }
-        Spacer(Modifier.height(48.dp))
-    }
+    EmptyState(
+        text = stringResource(R.string.plugins_empty),
+        icon = XmIcons.Outlined.LibraryAdd,
+        actionLabel = stringResource(R.string.plugin_install),
+        onAction = onInstall,
+    )
 }
 
 /** A plugin's name, version and switch; while selecting, a check box takes the switch's place and a tap picks it. */
@@ -493,9 +495,8 @@ private fun PluginMenu(
 ) {
     val usable = plugin.info.usable
     XmSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            Text(plugin.platform, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            pluginMeta(plugin)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 4.dp)) {
+            SheetHeader(plugin.platform, pluginMeta(plugin))
         }
         Spacer(Modifier.height(8.dp))
         if (usable && plugin.info.variables.isNotEmpty()) SheetAction(R.string.plugin_settings, XmIcons.Outlined.Tune, onSettings)
@@ -555,14 +556,13 @@ private fun InstallJobSheet(job: InstallJob, onDismiss: () -> Unit) {
                 )
             }
         } else {
-            Text(
-                installSummary(resources, results), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
+            Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) {
+                SheetHeader(installSummary(resources, results))
+            }
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(results.sortedBy { it !is InstallResult.Failed }) { InstallResultRow(it, job.update) }
             }
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 16.dp)) {
                 Text(stringResource(R.string.plugin_done))
             }
         }
@@ -643,13 +643,14 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
 @Composable
 private fun AlternativeSheet(plugin: InstalledPlugin, candidates: List<InstalledPlugin>, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     XmSheet(onDismissRequest = onDismiss) {
-        Text(stringResource(R.string.plugin_alternative), style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) {
+            SheetHeader(stringResource(R.string.plugin_alternative))
+        }
         Column(Modifier.selectableGroup()) {
             (listOf<String?>(null) + candidates.map { it.platform }).forEach { name ->
                 val selected = plugin.meta.alternative == name
                 Row(
-                    Modifier.fillMaxWidth().height(56.dp).selectable(selected, role = Role.RadioButton) { onPick(name) }.padding(horizontal = 24.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected, role = Role.RadioButton) { onPick(name) }.padding(horizontal = XmLayout.PagePadding),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(name ?: stringResource(R.string.plugin_alternative_none), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -688,7 +689,7 @@ private fun SubscriptionsSheet(
                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 16.dp)) {
             if (subscriptions.isEmpty()) Text(stringResource(R.string.subscription_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.subscription_update)) }
         }

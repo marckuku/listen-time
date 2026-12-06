@@ -35,15 +35,13 @@ fun browseErrorMessage(code: String): Int = when (code) {
 
 @Composable
 fun ErrorState(code: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxSize().padding(XmLayout.FormPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap, Alignment.CenterVertically),
-    ) {
-        Icon(XmIcons.Outlined.CloudOff, contentDescription = null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
-        Text(stringResource(browseErrorMessage(code)), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
-    }
+    EmptyState(
+        text = stringResource(browseErrorMessage(code)),
+        modifier = modifier,
+        icon = XmIcons.Outlined.CloudOff,
+        actionLabel = stringResource(R.string.action_retry),
+        onAction = onRetry,
+    )
 }
 
 /** A section that failed inside a page: the words for the failure and a retry, sized for that section. */

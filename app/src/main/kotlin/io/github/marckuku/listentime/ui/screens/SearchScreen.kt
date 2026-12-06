@@ -53,6 +53,8 @@ import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.model.SearchKind
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.ui.components.*
+import io.github.marckuku.listentime.ui.components.EmptyState
+import io.github.marckuku.listentime.ui.components.SectionHeader
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -466,17 +468,16 @@ private fun openAlbum(track: Track, onOpenAlbum: (String) -> Unit): (() -> Unit)
 
 @Composable
 private fun ResultHeader(@StringRes title: Int, hasMore: Boolean, onMore: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (hasMore) TextButton(onMore) { Text(stringResource(R.string.search_more)) }
-    }
+    SectionHeader(
+        stringResource(title),
+        actionLabel = if (hasMore) stringResource(R.string.search_more) else null,
+        onAction = if (hasMore) onMore else null,
+    )
 }
 
 @Composable
 private fun Message(@StringRes text: Int) {
-    Box(Modifier.fillMaxSize().padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
-        Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    }
+    EmptyState(text = stringResource(text))
 }
 
 private val sampleAlbums = (1..3).map { Album("a$it", "Album $it", "Anchor $it", "", null, 40 * it) }
