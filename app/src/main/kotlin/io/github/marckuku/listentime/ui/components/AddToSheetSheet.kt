@@ -16,13 +16,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,7 +102,7 @@ fun AddToSheetSheet(
     val likesName = stringResource(R.string.music_favorites)
     XmSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
@@ -155,7 +157,7 @@ private fun TargetRow(cover: String?, icon: ImageVector?, name: String, count: I
     }
 }
 
-/** A sheet's name: one field, for 新建歌单 and 重命名. The button stays off until the name is set and changed. */
+/** A sheet's name: one rounded field, for 新建歌单 and 重命名. The button stays off until the name is set and changed. */
 @Composable
 internal fun SheetNameDialog(
     title: String,
@@ -168,17 +170,22 @@ internal fun SheetNameDialog(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val value = name.trim()
+    val valid = value.isNotEmpty() && value != initial.trim()
     XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                name, { name = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                label = { Text(stringResource(R.string.library_sheet_name)) },
+            XmTextField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                label = stringResource(R.string.library_sheet_name),
+                imeAction = ImeAction.Done,
+                onImeAction = { if (valid) onConfirm(value) },
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(value) }, enabled = value.isNotEmpty() && value != initial.trim()) { Text(confirm) }
+            Button(onClick = { onConfirm(value) }, enabled = valid) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )

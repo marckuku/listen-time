@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -197,6 +199,7 @@ internal fun SpeechGlossariesPage(
         XmSheet(
             onDismissRequest = { editingAlbumId = null },
             sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.safeDrawing },
         ) {
             Column(
@@ -205,15 +208,22 @@ internal fun SpeechGlossariesPage(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XmLayout.PagePadding)
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 SheetHeader(title)
-                AlbumGlossaryEditor(
-                    albumId = selectedAlbum.albumId,
-                    albumTitle = selectedAlbum.albumTitle,
-                    entries = selectedAlbum.entries,
-                    store = speech.glossaries,
-                )
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    AlbumGlossaryEditor(
+                        albumId = selectedAlbum.albumId,
+                        albumTitle = selectedAlbum.albumTitle,
+                        entries = selectedAlbum.entries,
+                        store = speech.glossaries,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
         }
     } else if (selectedId != null) {

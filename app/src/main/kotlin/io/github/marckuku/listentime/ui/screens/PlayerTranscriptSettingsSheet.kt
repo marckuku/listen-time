@@ -5,30 +5,28 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -53,8 +51,12 @@ import io.github.marckuku.listentime.core.speech.GlossaryEntry
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.ModelError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.ui.components.SettingsCard
+import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.SheetPresets
+import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /**
@@ -88,6 +90,7 @@ internal fun PlayerTranscriptSettingsSheet(
     XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
         Column(
@@ -96,79 +99,86 @@ internal fun PlayerTranscriptSettingsSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = XmLayout.PagePadding)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SheetHeader(stringResource(R.string.player_transcript_settings))
-
-            AlbumGlossaryEditor(
-                albumId = albumId,
-                albumTitle = albumTitle,
-                entries = entries,
-                store = speech.glossaries,
+            SheetHeader(
+                title = stringResource(R.string.player_transcript_settings),
+                supporting = albumTitle.takeIf { it.isNotBlank() },
             )
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                AlbumGlossaryEditor(
+                    albumId = albumId,
+                    albumTitle = albumTitle,
+                    entries = entries,
+                    store = speech.glossaries,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
 
             if (hasOfficialTranscript && (hasGenerated || isRunning)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = !preferGenerated,
-                        onClick = { onPreferGenerated(false) },
-                        label = { Text(stringResource(R.string.transcript_speech_use_official)) },
+                SheetPresets(
+                    options = listOf(false, true),
+                    selected = preferGenerated,
+                    label = { generated ->
+                        stringResource(
+                            if (generated) R.string.transcript_speech_use_generated else R.string.transcript_speech_use_official,
+                        )
+                    },
+                    onSelect = onPreferGenerated,
+                )
+            }
+
+            SettingsCard {
+                if (isRunning) {
+                    SettingsRow(
+                        title = stringResource(R.string.transcript_speech_cancel),
+                        icon = XmIcons.Outlined.Cancel,
+                        onClick = { speech.cancel(trackId) },
                     )
-                    FilterChip(
-                        selected = preferGenerated,
-                        onClick = { onPreferGenerated(true) },
-                        label = { Text(stringResource(R.string.transcript_speech_use_generated)) },
+                } else {
+                    SettingsRow(
+                        title = stringResource(
+                            if (hasGenerated) R.string.transcript_speech_retry else R.string.transcript_speech_start,
+                        ),
+                        icon = XmIcons.Outlined.AutoAwesome,
+                        onClick = {
+                            onPreferGenerated(true)
+                            if (modelState is ModelDownloadState.Ready) {
+                                onTranscribe()
+                                onDismiss()
+                            } else if (modelState !is ModelDownloadState.Downloading) {
+                                speech.models.startDownload()
+                            }
+                        },
                     )
                 }
-            }
 
-            if (isRunning) {
-                SettingsRow(
-                    title = stringResource(R.string.transcript_speech_cancel),
-                    icon = XmIcons.Outlined.Cancel,
-                    onClick = { speech.cancel(trackId) },
-                )
-            } else {
-                SettingsRow(
-                    title = stringResource(
-                        if (hasGenerated) R.string.transcript_speech_retry else R.string.transcript_speech_start,
-                    ),
-                    icon = XmIcons.Outlined.AutoAwesome,
-                    onClick = {
-                        onPreferGenerated(true)
-                        if (modelState is ModelDownloadState.Ready) {
-                            onTranscribe()
-                            onDismiss()
-                        } else if (modelState !is ModelDownloadState.Downloading) {
-                            speech.models.startDownload()
-                        }
-                    },
+                if (hasGenerated && !isRunning) {
+                    SettingsDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.transcript_speech_delete),
+                        icon = XmIcons.Outlined.DeleteOutline,
+                        onClick = {
+                            speech.deleteTranscript(trackId)
+                            if (hasOfficialTranscript) onPreferGenerated(false)
+                        },
+                    )
+                }
+
+                SettingsDivider()
+                SpeechPackStatusRow(
+                    modelState = modelState,
+                    packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),
+                    onDownload = { speech.models.startDownload() },
+                    onCancel = { speech.models.cancelDownload() },
+                    onDelete = { speech.deleteModel() },
                 )
             }
-
-            if (hasGenerated && !isRunning) {
-                SettingsRow(
-                    title = stringResource(R.string.transcript_speech_delete),
-                    icon = XmIcons.Outlined.DeleteOutline,
-                    onClick = {
-                        speech.deleteTranscript(trackId)
-                        if (hasOfficialTranscript) onPreferGenerated(false)
-                    },
-                )
-            }
-
-            SpeechPackStatusRow(
-                modelState = modelState,
-                packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),
-                onDownload = { speech.models.startDownload() },
-                onCancel = { speech.models.cancelDownload() },
-                onDelete = { speech.deleteModel() },
-            )
         }
     }
 }
@@ -194,7 +204,7 @@ internal fun AlbumGlossaryEditor(
         input = ""
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -202,11 +212,14 @@ internal fun AlbumGlossaryEditor(
         ) {
             Text(
                 stringResource(R.string.transcript_glossary_title),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (entries.isNotEmpty()) {
-                TextButton(onClick = { store.clearAlbum(albumId) }) {
+                TextButton(
+                    onClick = { store.clearAlbum(albumId) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
                     Text(stringResource(R.string.transcript_glossary_clear_album))
                 }
             }
@@ -223,16 +236,21 @@ internal fun AlbumGlossaryEditor(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            XmTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text(stringResource(R.string.transcript_glossary_input_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
+                placeholder = stringResource(R.string.transcript_glossary_input_placeholder),
+                imeAction = ImeAction.Done,
+                onImeAction = ::submit,
             )
-            Button(onClick = ::submit, enabled = input.isNotBlank()) {
+            Button(
+                onClick = ::submit,
+                enabled = input.isNotBlank(),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.heightIn(min = 52.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp),
+            ) {
                 Text(stringResource(R.string.transcript_glossary_add))
             }
         }
@@ -242,7 +260,7 @@ internal fun AlbumGlossaryEditor(
                 stringResource(R.string.transcript_glossary_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 4.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
         } else {
             FlowRow(
@@ -252,18 +270,25 @@ internal fun AlbumGlossaryEditor(
             ) {
                 entries.forEach { entry ->
                     val isTwoChar = entry.term.length == 2
-                    val labelText = if (entry.strict && isTwoChar) {
+                    val strictActive = entry.strict && isTwoChar
+                    val labelText = if (strictActive) {
                         "${entry.term} · ${stringResource(R.string.transcript_glossary_strict_label)}"
                     } else {
                         entry.term
                     }
                     InputChip(
-                        selected = entry.strict && isTwoChar,
+                        selected = strictActive,
                         onClick = {
                             if (isTwoChar) {
                                 store.setStrict(albumId, albumTitle, entry.term, !entry.strict)
                             }
                         },
+                        shape = MaterialTheme.shapes.medium,
+                        colors = InputChipDefaults.inputChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ),
+                        border = null,
                         label = { Text(labelText) },
                         trailingIcon = {
                             IconButton(
@@ -334,7 +359,7 @@ internal fun SpeechPackStatusRow(
                     stringResource(R.string.settings_speech_pack_downloading, pct),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
                 )
             }
             is ModelDownloadState.Ready -> SettingsRow(
