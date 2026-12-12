@@ -92,6 +92,7 @@ internal fun TranscriptPanel(
     transcript: XmlyTranscript,
     speech: TranscriptManager?,
     preferGenerated: Boolean,
+    fetchOfficial: suspend (trackId: String, forceRefresh: Boolean) -> String? = { id, _ -> transcript.manuscript(id) },
     onOfficialLoaded: (Boolean) -> Unit,
     onRequestTranscribe: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -100,7 +101,7 @@ internal fun TranscriptPanel(
     var attempt by remember(trackId) { mutableIntStateOf(0) }
     val officialState by produceState<OfficialTranscriptState>(OfficialTranscriptState.Loading, trackId, attempt) {
         value = try {
-            OfficialTranscriptState.Ready(transcript.manuscript(trackId))
+            OfficialTranscriptState.Ready(fetchOfficial(trackId, attempt > 0))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: XmlyException) {

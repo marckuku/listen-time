@@ -24,6 +24,7 @@ class BackupManager(private val app: XmApplication) {
             albumSkips = app.albumSkips.exportAll(),
             albumAudio = app.albumAudio.exportAll(),
             glossaries = app.speech.glossaries.allModified(),
+            autoTranscribe = app.speech.autoTranscribe.value,
         )
         val listens = app.listens.exportAll()
         val bookmarks = app.bookmarks.all()
@@ -81,6 +82,7 @@ class BackupManager(private val app: XmApplication) {
             s.albumSkips?.let(app.albumSkips::replaceAll)
             s.albumAudio?.let(app.albumAudio::replaceAll)
             s.glossaries?.let(app.speech.glossaries::replaceAll)
+            s.autoTranscribe?.let(app.speech::setAutoTranscribe)
         }
 
         draft.listens?.let { app.listens.replaceAll(it) }

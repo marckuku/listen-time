@@ -683,6 +683,8 @@
     <string name="transcript_glossary_quick_fix_hint">将保存到本专辑词表并立即刷新文稿</string>
     <string name="transcript_glossary_save">保存</string>
     <string name="settings_speech_section">语音转文字</string>
+    <string name="settings_speech_auto_transcribe">无文稿时自动转文字</string>
+    <string name="settings_speech_auto_transcribe_hint">前台听书且无官方文稿时自动识别，需先下载语音包</string>
     <string name="settings_speech_pack">离线语音识别包</string>
     <string name="settings_speech_pack_not_installed">未下载（约 %1$s）</string>
     <string name="settings_speech_pack_ready">已下载 · %1$s</string>

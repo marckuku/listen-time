@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
@@ -56,6 +58,7 @@ internal fun SpeechSettingsSection(
 ) {
     val context = LocalContext.current
     val modelState by speech.models.state.collectAsStateWithLifecycle()
+    val autoTranscribe by speech.autoTranscribe.collectAsStateWithLifecycle()
     val glossaries by speech.glossaries.glossaries.collectAsStateWithLifecycle()
     val modifiedCount = remember(glossaries) { glossaries.values.count { it.entries.isNotEmpty() } }
 
@@ -72,6 +75,15 @@ internal fun SpeechSettingsSection(
 
     SettingsGroup(R.string.settings_speech_section) {
         SettingsCard {
+            SettingsRow(
+                title = stringResource(R.string.settings_speech_auto_transcribe),
+                icon = XmIcons.Outlined.AutoAwesome,
+                supporting = stringResource(R.string.settings_speech_auto_transcribe_hint),
+                role = Role.Switch,
+                onClick = { speech.setAutoTranscribe(!autoTranscribe) },
+                trailing = { Switch(checked = autoTranscribe, onCheckedChange = null) },
+            )
+            SettingsDivider()
             SpeechPackStatusRow(
                 modelState = modelState,
                 packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),

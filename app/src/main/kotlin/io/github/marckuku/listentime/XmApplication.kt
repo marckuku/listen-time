@@ -99,6 +99,17 @@ class XmApplication : Application(), PlaybackOwner {
     val transcript by lazy { XmlyTranscript(http) }
     /** On-device speech-to-text transcripts, offline recognition pack and per-album glossaries. */
     val speech by lazy { TranscriptManager(this, processScope) }
+    /** Automatically transcribes the active audiobook episode in the foreground when no official manuscript exists. */
+    val autoTranscript by lazy {
+        io.github.marckuku.listentime.speech.AutoTranscriptCoordinator(
+            speech = speech,
+            playback = playback,
+            arbiter = arbiter,
+            episodeCache = episodeCache,
+            transcriptApi = transcript,
+            scope = processScope,
+        )
+    }
     val library by lazy { XmlyLibrary(http) }
     val libraryActions by lazy { LibraryActions(accounts, library) }
     val comments by lazy { XmlyComments(http) }
@@ -224,6 +235,7 @@ class XmApplication : Application(), PlaybackOwner {
         super.onCreate()
         RewardScheduler(accounts, processScope)
         usageReady.start()
+        autoTranscript.start()
         processScope.launch { plugins.start() }
     }
 }

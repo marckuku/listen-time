@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -217,6 +219,14 @@ internal fun PlayerSheet(
         val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
         // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
         val pager = rememberPagerState { PlayerPage.entries.size }
+        val app = LocalContext.current.applicationContext as? io.github.marckuku.listentime.XmApplication
+        val currentPagerPage = PlayerPage.entries[pager.currentPage]
+        LaunchedEffect(currentPagerPage, episode?.track?.id) {
+            app?.autoTranscript?.setTranscriptPageVisible(episode != null && currentPagerPage == PlayerPage.Transcript)
+        }
+        DisposableEffect(app) {
+            onDispose { app?.autoTranscript?.setTranscriptPageVisible(false) }
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (episode?.coverUrl != null) {
                 DetailArtworkBackdrop(
@@ -262,6 +272,10 @@ internal fun PlayerSheet(
                                         transcript = transcript,
                                         speech = speech,
                                         preferGenerated = preferGeneratedTranscript,
+                                        fetchOfficial = { id, force ->
+                                            app?.autoTranscript?.officialManuscript(id, forceRefresh = force)
+                                                ?: transcript.manuscript(id)
+                                        },
                                         onOfficialLoaded = { hasOfficialTranscript = it },
                                         onRequestTranscribe = { startEpisodeTranscription(episode) },
                                         onSeek = { targetMs -> playback.seekTo(targetMs) },

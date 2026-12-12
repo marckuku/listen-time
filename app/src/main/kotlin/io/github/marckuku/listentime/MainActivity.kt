@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Color as SystemColor
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -88,11 +89,23 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         mediaConnection = MediaController.Builder(this, token).buildAsync()
+        updateAutoTranscriptForeground(true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateAutoTranscriptForeground(true)
     }
 
     override fun onStop() {
+        updateAutoTranscriptForeground(false)
         mediaConnection?.let(MediaController::releaseFuture)
         mediaConnection = null
         super.onStop()
+    }
+
+    private fun updateAutoTranscriptForeground(started: Boolean) {
+        val interactive = started && (getSystemService(PowerManager::class.java)?.isInteractive != false)
+        (application as XmApplication).autoTranscript.onForegroundChanged(interactive)
     }
 }

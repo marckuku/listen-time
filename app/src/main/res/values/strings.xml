@@ -718,6 +718,8 @@
     <string name="transcript_glossary_quick_fix_hint">Saved to this album\'s glossary and applied immediately.</string>
     <string name="transcript_glossary_save">Save</string>
     <string name="settings_speech_section">Speech to text</string>
+    <string name="settings_speech_auto_transcribe">Auto-transcribe when missing</string>
+    <string name="settings_speech_auto_transcribe_hint">Runs in the foreground while listening once the speech pack is downloaded</string>
     <string name="settings_speech_pack">Offline speech pack</string>
     <string name="settings_speech_pack_not_installed">Not downloaded (%1$s)</string>
     <string name="settings_speech_pack_ready">Downloaded · %1$s</string>

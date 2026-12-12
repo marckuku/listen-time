@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +84,7 @@ internal fun PlayerTranscriptSettingsSheet(
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded)
     val glossaries by speech.glossaries.glossaries.collectAsStateWithLifecycle()
     val modelState by speech.models.state.collectAsStateWithLifecycle()
+    val autoTranscribe by speech.autoTranscribe.collectAsStateWithLifecycle()
     val states by speech.states.collectAsStateWithLifecycle()
     val episodeState = states[trackId] ?: EpisodeTranscriptionState.Idle
     val entries = glossaries[albumId]?.entries.orEmpty()
@@ -173,6 +175,16 @@ internal fun PlayerTranscriptSettingsSheet(
                         },
                     )
                 }
+
+                SettingsDivider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_speech_auto_transcribe),
+                    icon = XmIcons.Outlined.Sync,
+                    supporting = stringResource(R.string.settings_speech_auto_transcribe_hint),
+                    role = Role.Switch,
+                    onClick = { speech.setAutoTranscribe(!autoTranscribe) },
+                    trailing = { Switch(checked = autoTranscribe, onCheckedChange = null) },
+                )
 
                 SettingsDivider()
                 SpeechPackStatusRow(
