@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.marckuku.listentime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
     }
 
     androidResources {
@@ -48,9 +48,20 @@ android {
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             ndk {
-                // Keep real Android phone ABIs in release APKs; emulator x86/x86_64 native libs add ~31 MB.
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                // Target 64-bit Android phones only; drops legacy 32-bit and emulator native libs.
+                abiFilters += listOf("arm64-v8a")
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Compress native libs in the APK and drop C/C++ FFI libs unused by Kotlin JNI.
+            useLegacyPackaging = true
+            excludes += setOf(
+                "**/libsherpa-onnx-c-api.so",
+                "**/libsherpa-onnx-cxx-api.so",
+            )
         }
     }
 
