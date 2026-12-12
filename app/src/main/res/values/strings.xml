@@ -150,7 +150,7 @@
     <string name="license_bsd3" translatable="false">BSD-3-Clause</string>
     <string name="license_lgpl" translatable="false">LGPL-2.1</string>
     <string name="license_unlicense" translatable="false">Unlicense</string>
-    <string name="licenses_libs_apache" translatable="false">AndroidX, Compose, Media3, OkHttp, Coil, QuickJS</string>
+    <string name="licenses_libs_apache" translatable="false">AndroidX, Compose, Media3, OkHttp, Coil, QuickJS, sherpa-onnx, TinyPinyin</string>
     <string name="licenses_libs_mit" translatable="false">MaterialKolor, Colormath</string>
     <string name="licenses_libs_lgpl" translatable="false">jaudiotagger</string>
     <string name="licenses_packages_mit" translatable="false">axios, buffer, cheerio, compare-versions, crypto-js, dayjs, he, webdav, whatwg-url-without-unicode</string>
@@ -673,4 +673,55 @@
         <item quantity="one">%1$d song added to downloads</item>
         <item quantity="other">%1$d songs added to downloads</item>
     </plurals>
+    <string name="player_transcript_settings">Transcript settings</string>
+    <string name="transcript_speech_start">Transcribe audio</string>
+    <string name="transcript_speech_retry">Re-transcribe</string>
+    <string name="transcript_speech_cancel">Stop</string>
+    <string name="transcript_speech_delete">Delete recognized transcript</string>
+    <string name="transcript_speech_running">Transcribing… %1$d%%</string>
+    <string name="transcript_speech_preparing">Preparing audio…</string>
+    <string name="transcript_speech_badge">On-device transcript</string>
+    <string name="transcript_speech_use_official">Official</string>
+    <string name="transcript_speech_use_generated">Recognized</string>
+    <string name="transcript_speech_need_model_title">Download speech pack</string>
+    <string name="transcript_speech_need_model_body">First-time use needs an offline speech pack (%1$s). Recognition then runs locally on your phone.</string>
+    <string name="transcript_speech_download_action">Download</string>
+    <string name="transcript_speech_downloading">Downloading speech pack… %1$s / %2$s</string>
+    <string name="transcript_speech_download_failed_network">Download failed. Check your connection and try again.</string>
+    <string name="transcript_speech_download_failed_storage">Not enough storage space to download the speech pack.</string>
+    <string name="transcript_speech_download_failed_checksum">Downloaded file is incomplete. Please try again.</string>
+    <string name="transcript_speech_download_failed_unknown">Could not download the speech pack.</string>
+    <string name="transcript_speech_error_audio">Play or download this episode first to transcribe it.</string>
+    <string name="transcript_speech_error_decode">Could not read this episode\'s audio.</string>
+    <string name="transcript_speech_error_failed">Transcription failed.</string>
+    <string name="transcript_speech_empty_result">No speech detected in this episode.</string>
+    <string name="transcript_glossary_title">Album glossary</string>
+    <string name="transcript_glossary_hint">Character names, techniques, or places (separate with spaces or commas). Shared across this album.</string>
+    <string name="transcript_glossary_input_placeholder">e.g. Xiao Yan, Yao Lao</string>
+    <string name="transcript_glossary_add">Add</string>
+    <string name="transcript_glossary_empty">No terms added for this album yet.</string>
+    <string name="transcript_glossary_strict_hint">Tap a 2-character term to toggle strict replacement</string>
+    <string name="transcript_glossary_strict_label">Strict</string>
+    <string name="transcript_glossary_clear_album">Clear album glossary</string>
+    <string name="transcript_glossary_remove_term">Remove %1$s</string>
+    <string name="transcript_glossary_quick_fix_title">Fix recognized name</string>
+    <string name="transcript_glossary_quick_fix_wrong">Misrecognized text (optional)</string>
+    <string name="transcript_glossary_quick_fix_right">Correct name</string>
+    <string name="transcript_glossary_quick_fix_hint">Saved to this album\'s glossary and applied immediately.</string>
+    <string name="transcript_glossary_save">Save</string>
+    <string name="settings_speech_section">Speech to text</string>
+    <string name="settings_speech_pack">Offline speech pack</string>
+    <string name="settings_speech_pack_not_installed">Not downloaded (%1$s)</string>
+    <string name="settings_speech_pack_ready">Downloaded · %1$s</string>
+    <string name="settings_speech_pack_downloading">Downloading · %1$d%%</string>
+    <string name="settings_speech_pack_delete">Remove</string>
+    <string name="settings_speech_cache">Recognized transcripts</string>
+    <string name="settings_speech_cache_summary">%1$d episodes · %2$s</string>
+    <string name="settings_speech_cache_empty">None</string>
+    <string name="settings_speech_glossaries">Album glossaries</string>
+    <string name="settings_speech_glossaries_summary">%1$d albums configured</string>
+    <string name="settings_speech_glossaries_empty">None configured</string>
+    <string name="settings_speech_glossaries_empty_page">Glossaries added from transcript settings appear here.</string>
+    <string name="settings_speech_glossary_terms_count">%1$d terms</string>
+    <string name="settings_speech_glossary_album_fallback">Album %1$s</string>
 </resources>

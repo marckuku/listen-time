@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,13 +22,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
@@ -170,7 +175,7 @@ fun ImportSheetSheet(
         }
         XmSheet(
             onDismissRequest = onDismiss,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.safeDrawing },
         ) {
@@ -189,24 +194,26 @@ fun ImportSheetSheet(
     if (capable.isEmpty()) {
         XmSheet(
             onDismissRequest = onDismiss,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.safeDrawing },
         ) {
-            Text(
-                stringResource(R.string.library_sheet_import), Modifier.padding(horizontal = XmLayout.PagePadding),
-                style = MaterialTheme.typography.titleMedium,
-            )
             Column(
-                Modifier.fillMaxWidth().padding(XmLayout.PagePadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+                Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    stringResource(R.string.music_import_none), style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(onClick = onPlugins) { Text(stringResource(R.string.music_import_plugin)) }
+                SheetHeader(stringResource(R.string.library_sheet_import))
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+                ) {
+                    Text(
+                        stringResource(R.string.music_import_none), style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = onPlugins) { Text(stringResource(R.string.music_import_plugin)) }
+                }
             }
         }
         return
@@ -214,63 +221,89 @@ fun ImportSheetSheet(
 
     XmSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.library_sheet_import), Modifier.padding(horizontal = XmLayout.PagePadding),
-                style = MaterialTheme.typography.titleMedium,
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SheetHeader(stringResource(R.string.library_sheet_import))
+            SheetPresets(
+                options = ImportMode.entries,
+                selected = mode,
+                label = { stringResource(it.label) },
+                onSelect = { mode = it; failed = false },
             )
-            ModeSwitch(
-                ImportMode.entries, mode, { stringResource(it.label) }, { mode = it; failed = false },
-                textStyle = MaterialTheme.typography.titleSmall,
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                OutlinedTextField(
-                    url, { url = it; failed = false }, Modifier.weight(1f), singleLine = true, enabled = !busy,
-                    label = { Text(stringResource(R.string.music_import_link), maxLines = 1) },
-                    // A pasted message gets shorter as the link is found in it, so the field shows what will be read.
-                    supportingText = if (found != null && found != link) {
-                        { Text(found, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    } else null,
-                )
-                TextButton(
-                    onClick = {
-                        val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip
-                            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                        if (!text.isNullOrBlank()) url = text.trim()
-                    },
-                    enabled = !busy,
-                ) { Text(stringResource(R.string.music_import_paste)) }
-            }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = XmLayout.PagePadding),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                capable.forEach { candidate ->
-                    FilterChip(
-                        selected = candidate.platform == plugin?.platform,
-                        onClick = { chosen = candidate.platform; failed = false },
-                        label = { Text(candidate.platform, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        enabled = !busy,
-                    )
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        XmTextField(
+                            value = url,
+                            onValueChange = { url = it; failed = false },
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy,
+                            label = stringResource(R.string.music_import_link),
+                            // A pasted message gets shorter as the link is found in it, so the field shows what will be read.
+                            supportingText = found?.takeIf { it != link },
+                            imeAction = ImeAction.Done,
+                            onImeAction = ::run,
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                                    ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                                if (!text.isNullOrBlank()) url = text.trim()
+                            },
+                            enabled = !busy,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.heightIn(min = 52.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) { Text(stringResource(R.string.music_import_paste)) }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        capable.forEach { candidate ->
+                            FilterChip(
+                                selected = candidate.platform == plugin?.platform,
+                                onClick = { chosen = candidate.platform; failed = false },
+                                shape = MaterialTheme.shapes.medium,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                ),
+                                border = null,
+                                label = { Text(candidate.platform, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                    val hints = plugin?.hints(mode.method).orEmpty()
+                    if (hints.isNotEmpty()) {
+                        Text(
+                            hints.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-            val hints = plugin?.hints(mode.method).orEmpty()
-            if (hints.isNotEmpty()) {
-                Text(
-                    hints.joinToString(" · "),
-                    Modifier.padding(horizontal = XmLayout.PagePadding), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding).heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
             ) {
@@ -290,7 +323,11 @@ fun ImportSheetSheet(
                     }
                     Spacer(Modifier.weight(1f))
                 }
-                Button(onClick = ::run, enabled = value.isNotEmpty() && !busy) { Text(stringResource(R.string.library_sheet_import)) }
+                Button(
+                    onClick = ::run,
+                    enabled = value.isNotEmpty() && !busy,
+                    shape = MaterialTheme.shapes.large,
+                ) { Text(stringResource(R.string.library_sheet_import)) }
             }
         }
     }

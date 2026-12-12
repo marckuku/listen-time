@@ -39,6 +39,7 @@ import io.github.marckuku.listentime.browse.RouteStores
 import io.github.marckuku.listentime.browse.SearchViewModel
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.*
+import io.github.marckuku.listentime.core.media.EpisodeMediaCache
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.model.CategoryChannel
@@ -47,6 +48,7 @@ import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
+import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.library.LibraryActions
 import io.github.marckuku.listentime.download.DownloadActions
@@ -138,7 +140,8 @@ fun XmApp() {
     ) { XmAppContent(
         selected, { selected = it }, accounts, discover, search, allAlbums, categories, categoryAlbums, rankings, albumPage,
         anchorPage = anchorPage, onRoutePopped = routeStores::remove, playback = application.playback, library = library, downloads = downloads, downloadActions = application.downloadActions,
-        transcript = application.transcript, libraryActions = application.libraryActions, comments = application.commentActions,
+        transcript = application.transcript, speech = application.speech, episodeCache = application.episodeCache,
+        libraryActions = application.libraryActions, comments = application.commentActions,
         plugins = plugins, musicBrowse = musicBrowse, musicPage = musicPage, musicLookupPage = musicLookupPage, musicSearch = musicSearch,
         musicPlayer = remember(application) {
             MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary)
@@ -167,6 +170,8 @@ internal fun XmAppContent(
     playback: PlaybackController? = null,
     library: LibraryViewModel? = null,
     transcript: XmlyTranscript? = null,
+    speech: TranscriptManager? = null,
+    episodeCache: EpisodeMediaCache? = null,
     libraryActions: LibraryActions? = null,
     comments: CommentActions? = null,
     downloads: DownloadsViewModel? = null,
@@ -191,7 +196,7 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.MusicSettings, AppRoute.About,
+                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.About,
                 is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
             }
@@ -531,7 +536,18 @@ internal fun XmAppContent(
                     entry<AppRoute.ListenSettings> {
                         val app = LocalContext.current.applicationContext as XmApplication
                         Surface(Modifier.fillMaxSize()) {
-                            ListenSettingsPage(playback?.historyUpload, app.episodeCache) { navigator.pop() }
+                            ListenSettingsPage(
+                                uploader = playback?.historyUpload,
+                                episodeCache = app.episodeCache,
+                                speech = app.speech,
+                                onOpenGlossaries = { navigator.push(AppRoute.SpeechGlossaries) },
+                            ) { navigator.pop() }
+                        }
+                    }
+                    entry<AppRoute.SpeechGlossaries> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            SpeechGlossariesPage(app.speech) { navigator.pop() }
                         }
                     }
                     entry<AppRoute.MusicSettings> {
@@ -644,6 +660,8 @@ internal fun XmAppContent(
             onOpenAnchor = ::openAlbumAnchor,
             onAccounts = { navigator.push(AppRoute.Accounts) },
             transcript = transcript,
+            speech = speech,
+            episodeCache = episodeCache,
             libraryActions = libraryActions,
             comments = comments,
             downloads = downloadActions,

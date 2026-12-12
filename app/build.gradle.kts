@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.marckuku.listentime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
     }
 
     androidResources {
@@ -47,6 +47,10 @@ android {
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            ndk {
+                // Keep real Android phone ABIs in release APKs; emulator x86/x86_64 native libs add ~31 MB.
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
         }
     }
 
@@ -65,6 +69,7 @@ dependencies {
     implementation(project(":core:media"))
     implementation(project(":core:download"))
     implementation(project(":core:plugin"))
+    implementation(project(":core:speech"))
     implementation(libs.okhttp)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3.navigation.suite)
