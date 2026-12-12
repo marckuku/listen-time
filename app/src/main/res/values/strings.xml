@@ -696,7 +696,7 @@
     <string name="transcript_speech_error_failed">Transcription failed.</string>
     <string name="transcript_speech_empty_result">No speech detected in this episode.</string>
     <string name="transcript_glossary_title">Album glossary</string>
-    <string name="transcript_glossary_hint">Character names, techniques, or places (separate with spaces or commas). Shared across this album.</string>
+    <string name="transcript_glossary_hint">Character names, techniques, or places (separate with spaces or commas). Shared across this album and prioritized during recognition.</string>
     <string name="transcript_glossary_input_placeholder">e.g. Xiao Yan, Yao Lao</string>
     <string name="transcript_glossary_add">Add</string>
     <string name="transcript_glossary_empty">No terms added for this album yet.</string>

@@ -661,7 +661,7 @@
     <string name="transcript_speech_error_failed">语音识别失败</string>
     <string name="transcript_speech_empty_result">这一集未识别到人声内容</string>
     <string name="transcript_glossary_title">专辑角色词表</string>
-    <string name="transcript_glossary_hint">输入主角名、功法或地名（空格或逗号分隔），本专辑通用</string>
+    <string name="transcript_glossary_hint">输入主角名、功法或地名（空格或逗号分隔），本专辑通用，识别时优先匹配</string>
     <string name="transcript_glossary_input_placeholder">如：萧炎 药老 美杜莎 加玛帝国</string>
     <string name="transcript_glossary_add">添加</string>
     <string name="transcript_glossary_empty">本专辑暂未添加词条</string>

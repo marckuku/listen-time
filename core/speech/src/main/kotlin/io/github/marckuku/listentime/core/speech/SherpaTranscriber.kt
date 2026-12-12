@@ -3,7 +3,7 @@ package io.github.marckuku.listentime.core.speech
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -14,7 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Runs Silero VAD + SenseVoiceSmall (int8) via sherpa-onnx to turn an episode's audio into timestamped cues.
+ * Runs Silero VAD + X-ASR Zipformer Transducer (int8, zh-en-punct) via sherpa-onnx with native hotwords
+ * (`modified_beam_search`) to turn an episode's audio into timestamped cues.
  *
  * When [anchorPositionMs] is past the opening seconds, transcribes `[anchor - 15s, end)` first so the listener
  * immediately sees the lines around what they are hearing, then fills `[0, anchor - 15s)` in the background.
@@ -24,26 +25,41 @@ internal class SherpaTranscriber {
     private var loadedPaths: SpeechModelPaths? = null
     private var recognizer: OfflineRecognizer? = null
     private var vad: Vad? = null
+    private var hotwordsFormatter: HotwordsFormatter? = null
 
     suspend fun transcribe(
         paths: SpeechModelPaths,
         input: AudioPcmDecoder.Input,
         anchorPositionMs: Long,
+        glossaryProvider: () -> List<GlossaryEntry>,
         onProgress: suspend (cues: List<TranscriptCue>, fraction: Float) -> Unit,
     ): List<TranscriptCue> = engineLock.withLock {
-        val (rec, detector) = ensureLoaded(paths)
+        val engine = ensureLoaded(paths)
         val collected = mutableListOf<TranscriptCue>()
         val anchorStartMs = (anchorPositionMs - AnchorLeadMs).coerceAtLeast(0L)
         val splitRun = anchorStartMs >= MinSplitAnchorMs
 
+        // Cache the formatted hotwords string per glossary snapshot so live edits apply on the next segment.
+        var lastEntries: List<GlossaryEntry>? = null
+        var cachedHotwords = ""
+        fun currentHotwords(): String {
+            val entries = glossaryProvider()
+            if (entries != lastEntries) {
+                lastEntries = entries
+                cachedHotwords = engine.hotwords.format(entries)
+            }
+            return cachedHotwords
+        }
+
         var totalDurationMs = 0L
         if (splitRun) {
             totalDurationMs = runPass(
-                recognizer = rec,
-                vad = detector,
+                recognizer = engine.recognizer,
+                vad = engine.vad,
                 input = input,
                 startMs = anchorStartMs,
                 endMs = null,
+                hotwordsProvider = ::currentHotwords,
                 onCue = { cue ->
                     collected += cue
                     val sorted = collected.sortedBy { it.startMs }
@@ -53,11 +69,12 @@ internal class SherpaTranscriber {
             )
             // Backfill the opening segment [0, anchorStartMs) so the full episode is saved.
             runPass(
-                recognizer = rec,
-                vad = detector,
+                recognizer = engine.recognizer,
+                vad = engine.vad,
                 input = input,
                 startMs = 0L,
                 endMs = anchorStartMs,
+                hotwordsProvider = ::currentHotwords,
                 onCue = { cue ->
                     collected += cue
                     val sorted = collected.sortedBy { it.startMs }
@@ -67,11 +84,12 @@ internal class SherpaTranscriber {
             )
         } else {
             totalDurationMs = runPass(
-                recognizer = rec,
-                vad = detector,
+                recognizer = engine.recognizer,
+                vad = engine.vad,
                 input = input,
                 startMs = 0L,
                 endMs = null,
+                hotwordsProvider = ::currentHotwords,
                 onCue = { cue ->
                     collected += cue
                     val progress = if (totalDurationMs > 0L) {
@@ -90,29 +108,40 @@ internal class SherpaTranscriber {
         releaseInternal()
     }
 
-    private fun ensureLoaded(paths: SpeechModelPaths): Pair<OfflineRecognizer, Vad> {
+    private data class LoadedEngine(
+        val recognizer: OfflineRecognizer,
+        val vad: Vad,
+        val hotwords: HotwordsFormatter,
+    )
+
+    private fun ensureLoaded(paths: SpeechModelPaths): LoadedEngine {
         val existingRec = recognizer
         val existingVad = vad
-        if (existingRec != null && existingVad != null && loadedPaths == paths) {
-            return existingRec to existingVad
+        val existingHotwords = hotwordsFormatter
+        if (existingRec != null && existingVad != null && existingHotwords != null && loadedPaths == paths) {
+            return LoadedEngine(existingRec, existingVad, existingHotwords)
         }
         releaseInternal()
-        if (!paths.senseVoiceModel.isFile || !paths.tokens.isFile || !paths.sileroVad.isFile) {
+        if (!paths.encoder.isFile || !paths.decoder.isFile || !paths.joiner.isFile || !paths.tokens.isFile || !paths.sileroVad.isFile) {
             throw IOException("Speech model files missing")
         }
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         val recConfig = OfflineRecognizerConfig(
             modelConfig = OfflineModelConfig(
-                senseVoice = OfflineSenseVoiceModelConfig(
-                    model = paths.senseVoiceModel.absolutePath,
-                    language = "zh",
-                    useInverseTextNormalization = true,
+                transducer = OfflineTransducerModelConfig(
+                    encoder = paths.encoder.absolutePath,
+                    decoder = paths.decoder.absolutePath,
+                    joiner = paths.joiner.absolutePath,
                 ),
                 tokens = paths.tokens.absolutePath,
                 numThreads = threads,
                 provider = "cpu",
                 debug = false,
+                modelingUnit = "cjkchar",
             ),
+            decodingMethod = "modified_beam_search",
+            maxActivePaths = 4,
+            hotwordsScore = 1.5f,
         )
         val vadConfig = VadModelConfig(
             sileroVadModelConfig = SileroVadModelConfig(
@@ -128,6 +157,7 @@ internal class SherpaTranscriber {
             provider = "cpu",
             debug = false,
         )
+        val createdHotwords = HotwordsFormatter.fromTokensFile(paths.tokens)
         val createdRec = OfflineRecognizer(assetManager = null, config = recConfig)
         val createdVad = try {
             Vad(assetManager = null, config = vadConfig)
@@ -137,8 +167,9 @@ internal class SherpaTranscriber {
         }
         recognizer = createdRec
         vad = createdVad
+        hotwordsFormatter = createdHotwords
         loadedPaths = paths
-        return createdRec to createdVad
+        return LoadedEngine(createdRec, createdVad, createdHotwords)
     }
 
     private fun releaseInternal() {
@@ -146,6 +177,7 @@ internal class SherpaTranscriber {
         runCatching { recognizer?.release() }
         vad = null
         recognizer = null
+        hotwordsFormatter = null
         loadedPaths = null
     }
 
@@ -155,6 +187,7 @@ internal class SherpaTranscriber {
         input: AudioPcmDecoder.Input,
         startMs: Long,
         endMs: Long?,
+        hotwordsProvider: () -> String,
         onCue: suspend (TranscriptCue) -> Unit,
     ): Long {
         vad.reset()
@@ -173,7 +206,7 @@ internal class SherpaTranscriber {
                 val cueStartMs = baseMs + (segment.start * 1000L) / AudioPcmDecoder.TargetSampleRate
                 val cueDurationMs = (samples.size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
                 val cueEndMs = cueStartMs + cueDurationMs
-                val text = decodeSegment(recognizer, samples)
+                val text = decodeSegment(recognizer, samples, hotwordsProvider())
                 if (text.isNotEmpty()) {
                     onCue(TranscriptCue(cueStartMs, cueEndMs, text))
                 }
@@ -205,19 +238,16 @@ internal class SherpaTranscriber {
         return durationMs
     }
 
-    private fun decodeSegment(recognizer: OfflineRecognizer, samples: FloatArray): String {
-        val stream = recognizer.createStream()
+    private fun decodeSegment(recognizer: OfflineRecognizer, samples: FloatArray, hotwords: String): String {
+        val stream = if (hotwords.isNotEmpty()) recognizer.createStream(hotwords) else recognizer.createStream()
         return try {
             stream.acceptWaveform(samples, AudioPcmDecoder.TargetSampleRate)
             recognizer.decode(stream)
-            cleanSenseVoiceText(recognizer.getResult(stream).text)
+            cleanDecodedText(recognizer.getResult(stream).text)
         } finally {
             stream.release()
         }
     }
-
-    private fun cleanSenseVoiceText(raw: String): String =
-        raw.replace(SenseVoiceTagRegex, "").trim()
 
     private fun estimateProgress(
         durationMs: Long,
@@ -239,6 +269,13 @@ internal class SherpaTranscriber {
         private const val AnchorLeadMs = 15_000L
         private const val MinSplitAnchorMs = 20_000L
         private const val MinSpeechSamples = AudioPcmDecoder.TargetSampleRate / 5
-        private val SenseVoiceTagRegex = Regex("""<\|[^|>]+\|>""")
+        private val SpaceAroundCjkPunct = Regex("""\s*([，。！？：；、])\s*""") // ui-text: data
+        private val MultiSpace = Regex("""\s{2,}""")
+
+        internal fun cleanDecodedText(raw: String): String =
+            raw.replace('\u2581', ' ')
+                .replace(SpaceAroundCjkPunct, "$1")
+                .replace(MultiSpace, " ")
+                .trim()
     }
 }
