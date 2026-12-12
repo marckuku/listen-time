@@ -47,6 +47,7 @@ import io.github.marckuku.listentime.core.protocol.XmlyRewards
 import io.github.marckuku.listentime.core.protocol.XmlySearch
 import io.github.marckuku.listentime.core.protocol.XmlySkip
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
+import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.download.DownloadActions
 import io.github.marckuku.listentime.library.BookmarkNames
 import io.github.marckuku.listentime.library.CommentActions
@@ -93,6 +94,8 @@ class XmApplication : Application(), PlaybackOwner {
         io.github.marckuku.listentime.browse.SearchHistoryStore(this, io.github.marckuku.listentime.browse.SearchHistoryStore.MusicKey)
     }
     val transcript by lazy { XmlyTranscript(http) }
+    /** On-device speech-to-text transcripts, offline recognition pack and per-album glossaries. */
+    val speech by lazy { TranscriptManager(this, processScope) }
     val library by lazy { XmlyLibrary(http) }
     val libraryActions by lazy { LibraryActions(accounts, library) }
     val comments by lazy { XmlyComments(http) }

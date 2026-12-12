@@ -96,6 +96,8 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
+import io.github.marckuku.listentime.core.media.EpisodeAudioSource
+import io.github.marckuku.listentime.core.media.EpisodeMediaCache
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
@@ -107,6 +109,7 @@ import io.github.marckuku.listentime.core.media.PlaybackState
 import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
+import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.library.LibraryActions
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
@@ -132,6 +135,8 @@ internal fun PlayerSheet(
     onOpenAnchor: (albumId: String, uid: String?) -> Unit,
     onAccounts: () -> Unit,
     transcript: XmlyTranscript? = null,
+    speech: TranscriptManager? = null,
+    episodeCache: EpisodeMediaCache? = null,
     libraryActions: LibraryActions? = null,
     comments: CommentActions? = null,
     downloads: DownloadActions? = null,
@@ -186,6 +191,29 @@ internal fun PlayerSheet(
         var showSleep by remember { mutableStateOf(false) }
         var showSkip by remember { mutableStateOf(false) }
         var showVolume by remember { mutableStateOf(false) }
+        var showTranscriptSettings by remember(episode?.album?.id, episode?.track?.id) { mutableStateOf(false) }
+        var hasOfficialTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
+        var preferGeneratedTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
+        fun startEpisodeTranscription(target: PlaybackSelection) {
+            val manager = speech ?: return
+            val cache = episodeCache ?: return
+            val audio = playback.transcriptAudioSource(target.album.id, target.track.id, cache)
+            when (audio) {
+                null -> manager.reportAudioUnavailable(target.track.id)
+                is EpisodeAudioSource.LocalFile -> manager.transcribeFile(
+                    albumId = target.album.id,
+                    trackId = target.track.id,
+                    file = audio.file,
+                    anchorPositionMs = state.positionMs,
+                )
+                is EpisodeAudioSource.CachedStream -> manager.transcribeDataSource(
+                    albumId = target.album.id,
+                    trackId = target.track.id,
+                    anchorPositionMs = state.positionMs,
+                    sourceFactory = { cache.openMediaDataSource(audio.cacheKey, audio.url) },
+                )
+            }
+        }
         val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
         // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
         val pager = rememberPagerState { PlayerPage.entries.size }
@@ -198,11 +226,24 @@ internal fun PlayerSheet(
             // ModalBottomSheet consumes more of the top inset as it moves. Keep the full-screen
             // player's padding relative to the window so the controls travel with the artwork.
             Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
+                val currentPage = PlayerPage.entries[pager.currentPage]
                 PlayerTopBar(
                     hasEpisode = episode != null,
                     onMinimize = { closeThen() },
-                    page = PlayerPage.entries[pager.currentPage],
+                    page = currentPage,
                     onPage = { target -> scope.launch { pager.animateScrollToPage(target.ordinal) } },
+                    trailing = if (episode != null && currentPage == PlayerPage.Transcript && speech != null) {
+                        {
+                            IconButton(onClick = { showTranscriptSettings = true }) {
+                                Icon(
+                                    XmIcons.Outlined.Tune,
+                                    stringResource(R.string.player_transcript_settings),
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
                 if (episode == null) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -212,7 +253,21 @@ internal fun PlayerSheet(
                     SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
                         when (PlayerPage.entries[index]) {
                             PlayerPage.Transcript -> PlayerPageFrame {
-                                if (transcript != null) TranscriptPanel(episode.track.id, transcript, Modifier.fillMaxSize())
+                                if (transcript != null) {
+                                    TranscriptPanel(
+                                        albumId = episode.album.id,
+                                        albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+                                        trackId = episode.track.id,
+                                        positionMs = state.positionMs,
+                                        transcript = transcript,
+                                        speech = speech,
+                                        preferGenerated = preferGeneratedTranscript,
+                                        onOfficialLoaded = { hasOfficialTranscript = it },
+                                        onRequestTranscribe = { startEpisodeTranscription(episode) },
+                                        onSeek = { targetMs -> playback.seekTo(targetMs) },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                             PlayerPage.Comments -> PlayerPageFrame { PlayerComments(episode.track, comments, Modifier.fillMaxSize()) }
                             PlayerPage.Playing -> PlayerLayout(
@@ -303,6 +358,19 @@ internal fun PlayerSheet(
                 onDismiss = { showSleep = false },
             )
         }
+        if (showTranscriptSettings && episode != null && speech != null) {
+            PlayerTranscriptSettingsSheet(
+                albumId = episode.album.id,
+                albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+                trackId = episode.track.id,
+                hasOfficialTranscript = hasOfficialTranscript,
+                preferGenerated = preferGeneratedTranscript,
+                onPreferGenerated = { preferGeneratedTranscript = it },
+                speech = speech,
+                onTranscribe = { startEpisodeTranscription(episode) },
+                onDismiss = { showTranscriptSettings = false },
+            )
+        }
 
     }
     DownloadPromptHost(prompt)
@@ -333,15 +401,28 @@ private class EpisodeDownload(
 
 /** Minimize on the left and the page headings in the middle, styled like 发现's. */
 @Composable
-private fun PlayerTopBar(hasEpisode: Boolean, page: PlayerPage, onMinimize: () -> Unit, onPage: (PlayerPage) -> Unit) =
+private fun PlayerTopBar(
+    hasEpisode: Boolean,
+    page: PlayerPage,
+    onMinimize: () -> Unit,
+    onPage: (PlayerPage) -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) =
     PlayerTopBar(
         pages = if (hasEpisode) PlayerPage.entries else emptyList(), page = page, label = { stringResource(it.label) },
-        onMinimize = onMinimize, onPage = onPage,
+        onMinimize = onMinimize, onPage = onPage, trailing = trailing,
     )
 
 /** Minimize on the left and the page headings in the middle; both players use it. */
 @Composable
-internal fun <T> PlayerTopBar(pages: List<T>, page: T, label: @Composable (T) -> String, onMinimize: () -> Unit, onPage: (T) -> Unit) {
+internal fun <T> PlayerTopBar(
+    pages: List<T>,
+    page: T,
+    label: @Composable (T) -> String,
+    onMinimize: () -> Unit,
+    onPage: (T) -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
         Modifier.fillMaxWidth().height(DetailTopBarHeight).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -360,7 +441,11 @@ internal fun <T> PlayerTopBar(pages: List<T>, page: T, label: @Composable (T) ->
                 )
             }
         }
-        Spacer(Modifier.size(48.dp))
+        if (trailing != null) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { trailing() }
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
     }
 }
 

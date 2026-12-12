@@ -21,6 +21,8 @@ coil = "3.6.3"
 media3 = "1.11.1"
 quickjsKt = "1.0.18"
 jaudiotagger = "3.0.1"
+sherpaOnnx = "2.0.4"
+tinyPinyin = "2.0.3.RELEASE"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -51,6 +53,8 @@ androidx-media3-session = { module = "androidx.media3:media3-session", version.r
 androidx-media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjsKt" }
 jaudiotagger = { module = "net.jthink:jaudiotagger", version.ref = "jaudiotagger" }
+sherpa-onnx = { module = "com.k2fsa.sherpa.onnx:sherpa-onnx", version.ref = "sherpaOnnx" }
+tiny-pinyin = { module = "io.github.biezhi:TinyPinyin", version.ref = "tinyPinyin" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

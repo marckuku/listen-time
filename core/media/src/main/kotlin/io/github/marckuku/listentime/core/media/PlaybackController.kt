@@ -26,6 +26,7 @@ import io.github.marckuku.listentime.core.protocol.XmlyAlbum
 import io.github.marckuku.listentime.core.protocol.XmlyHistory
 import io.github.marckuku.listentime.core.protocol.XmlyPlayback
 import io.github.marckuku.listentime.core.protocol.XmlySkip
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -1291,6 +1292,27 @@ class PlaybackController(
 
     private fun isCurrent(player: Player) = player === engine.value &&
         opened?.let { it.mediaId == player.currentMediaItem?.mediaId } == true
+
+    /**
+     * Returns an already-available audio source for [albumId]/[trackId] without ever resolving a new paid link or
+     * spending listening time: completed download first, then the active playback source, then a fully cached copy.
+     */
+    fun transcriptAudioSource(albumId: String, trackId: String, cache: EpisodeMediaCache): EpisodeAudioSource? {
+        val downloaded = downloads.completedFile(trackId)
+        if (downloaded != null && downloaded.isFile) return EpisodeAudioSource.LocalFile(downloaded)
+        val active = opened
+        if (active != null && active.authorization.track.id == trackId) {
+            val local = active.authorization.localFile
+            if (local != null && local.isFile) return EpisodeAudioSource.LocalFile(local)
+            val url = active.authorization.url?.toString()
+            if (!url.isNullOrBlank()) {
+                return EpisodeAudioSource.CachedStream("episode:$albumId:$trackId", url)
+            }
+        }
+        val key = "episode:$albumId:$trackId"
+        if (cache.isFullyCached(key)) return EpisodeAudioSource.CachedStream(key, null)
+        return null
+    }
 
     /**
      * The cache key of an episode: the album and track, so the same episode heard again plays from disk whatever link
