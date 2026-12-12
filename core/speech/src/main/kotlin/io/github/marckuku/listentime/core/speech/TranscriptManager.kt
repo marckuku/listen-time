@@ -154,6 +154,7 @@ class TranscriptManager(
                         paths = paths,
                         input = inputFactory(),
                         anchorPositionMs = anchorPositionMs,
+                        glossaryProvider = { glossaries.entriesFor(albumId) },
                         onProgress = { partialCues, fraction ->
                             setState(trackId, EpisodeTranscriptionState.Running(partialCues, fraction))
                             if (partialCues.size - lastSavedCount >= PartialSaveBatch) {

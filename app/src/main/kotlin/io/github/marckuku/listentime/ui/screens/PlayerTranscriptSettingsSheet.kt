@@ -1,6 +1,7 @@
 package io.github.marckuku.listentime.ui.screens
 
 import android.text.format.Formatter
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,6 +28,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -43,11 +45,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.speech.AlbumGlossaryStore
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.GlossaryEntry
+import io.github.marckuku.listentime.core.speech.GlossaryPronoun
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.ModelError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
@@ -197,6 +201,7 @@ internal fun AlbumGlossaryEditor(
     modifier: Modifier = Modifier,
 ) {
     var input by remember(albumId) { mutableStateOf("") }
+    var editingEntry by remember(albumId) { mutableStateOf<GlossaryEntry?>(null) }
 
     fun submit() {
         if (input.isBlank()) return
@@ -271,18 +276,21 @@ internal fun AlbumGlossaryEditor(
                 entries.forEach { entry ->
                     val isTwoChar = entry.term.length == 2
                     val strictActive = entry.strict && isTwoChar
-                    val labelText = if (strictActive) {
-                        "${entry.term} · ${stringResource(R.string.transcript_glossary_strict_label)}"
-                    } else {
-                        entry.term
+                    val pronounLabel = pronounShortLabel(entry.pronoun)
+                    val labelText = buildString {
+                        append(entry.term)
+                        if (pronounLabel != null) {
+                            append(" · ")
+                            append(pronounLabel)
+                        }
+                        if (strictActive) {
+                            append(" · ")
+                            append(stringResource(R.string.transcript_glossary_strict_label))
+                        }
                     }
                     InputChip(
-                        selected = strictActive,
-                        onClick = {
-                            if (isTwoChar) {
-                                store.setStrict(albumId, albumTitle, entry.term, !entry.strict)
-                            }
-                        },
+                        selected = strictActive || entry.pronoun != GlossaryPronoun.None,
+                        onClick = { editingEntry = entry },
                         shape = MaterialTheme.shapes.medium,
                         colors = InputChipDefaults.inputChipColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -305,15 +313,114 @@ internal fun AlbumGlossaryEditor(
                     )
                 }
             }
-            if (entries.any { it.term.length == 2 }) {
+            Text(
+                stringResource(R.string.transcript_glossary_strict_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    val selectedEntry = editingEntry
+    if (selectedEntry != null) {
+        GlossaryTermOptionsDialog(
+            entry = selectedEntry,
+            onDismiss = { editingEntry = null },
+            onDelete = {
+                store.removeTerm(albumId, selectedEntry.term)
+                editingEntry = null
+            },
+            onSave = { strict, pronoun ->
+                store.updateEntry(albumId, albumTitle, selectedEntry.term, strict, pronoun)
+                editingEntry = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun GlossaryTermOptionsDialog(
+    entry: GlossaryEntry,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onSave: (strict: Boolean, pronoun: GlossaryPronoun) -> Unit,
+) {
+    var pronoun by remember(entry) { mutableStateOf(entry.pronoun) }
+    var strict by remember(entry) { mutableStateOf(entry.strict) }
+    val isTwoChar = entry.term.length == 2
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(entry.term) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    stringResource(R.string.transcript_glossary_strict_hint),
+                    stringResource(R.string.transcript_glossary_pronoun_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                SheetPresets(
+                    options = GlossaryPronoun.entries,
+                    selected = pronoun,
+                    label = { option -> stringResource(pronounOptionString(option)) },
+                    onSelect = { pronoun = it },
+                )
+                Text(
+                    stringResource(R.string.transcript_glossary_pronoun_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (isTwoChar) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { strict = !strict }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.transcript_glossary_strict_toggle),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                stringResource(R.string.transcript_glossary_strict_toggle_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = strict, onCheckedChange = { strict = it })
+                    }
+                }
             }
-        }
-    }
+        },
+        dismissButton = {
+            TextButton(onClick = onDelete) {
+                Text(stringResource(R.string.downloads_delete))
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(if (isTwoChar) strict else false, pronoun) }) {
+                Text(stringResource(R.string.transcript_glossary_save))
+            }
+        },
+    )
+}
+
+@Composable
+private fun pronounShortLabel(pronoun: GlossaryPronoun): String? = when (pronoun) {
+    GlossaryPronoun.None -> null
+    GlossaryPronoun.He -> stringResource(R.string.transcript_glossary_pronoun_he)
+    GlossaryPronoun.She -> stringResource(R.string.transcript_glossary_pronoun_she)
+    GlossaryPronoun.It -> stringResource(R.string.transcript_glossary_pronoun_it)
+}
+
+private fun pronounOptionString(pronoun: GlossaryPronoun): Int = when (pronoun) {
+    GlossaryPronoun.None -> R.string.transcript_glossary_pronoun_none
+    GlossaryPronoun.He -> R.string.transcript_glossary_pronoun_he
+    GlossaryPronoun.She -> R.string.transcript_glossary_pronoun_she
+    GlossaryPronoun.It -> R.string.transcript_glossary_pronoun_it
 }
 
 @Composable

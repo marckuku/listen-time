@@ -16,15 +16,18 @@ object GlossaryCorrector {
         if (text.isEmpty() || entries.isEmpty()) return text
         var result = applyExplicitAliases(text, entries)
         result = applyPhoneticTerms(result, entries)
+        result = PronounCorrector.apply(result, entries)
         return result
     }
 
     fun applyToCues(cues: List<TranscriptCue>, entries: List<GlossaryEntry>): List<TranscriptCue> {
         if (cues.isEmpty() || entries.isEmpty()) return cues
-        return cues.map { cue ->
-            val corrected = apply(cue.text, entries)
-            if (corrected == cue.text) cue else cue.copy(text = corrected)
+        val nameCorrected = cues.map { cue ->
+            var text = applyExplicitAliases(cue.text, entries)
+            text = applyPhoneticTerms(text, entries)
+            if (text == cue.text) cue else cue.copy(text = text)
         }
+        return PronounCorrector.applyToCues(nameCorrected, entries)
     }
 
     private fun applyExplicitAliases(text: String, entries: List<GlossaryEntry>): String {

@@ -21,25 +21,39 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 data class SpeechModelPaths(
-    val senseVoiceModel: File,
+    val encoder: File,
+    val decoder: File,
+    val joiner: File,
     val tokens: File,
     val sileroVad: File,
 )
 
 /**
- * Manages the on-demand offline speech recognition pack (SenseVoiceSmall int8 + Silero VAD).
+ * Manages the on-demand offline speech recognition pack (X-ASR Zipformer Transducer int8 + Silero VAD).
  *
- * Files are fetched on demand (ModelScope primary, HuggingFace/GitHub fallback), verified by size and SHA-256,
+ * Files are fetched on demand (China mirror primary, HuggingFace/GitHub fallback), verified by size and SHA-256,
  * and stored inside app-private storage so they can be removed cleanly at any time.
  */
 class SpeechModelManager(
     private val directory: File,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val legacyDirectories: List<File> = emptyList(),
 ) {
     constructor(context: Context, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) : this(
-        File(context.applicationContext.filesDir, "speech/models/sense-voice-int8"),
-        scope,
+        directory = File(context.applicationContext.filesDir, "speech/models/x-asr-zipformer-int8"),
+        scope = scope,
+        legacyDirectories = listOf(File(context.applicationContext.filesDir, "speech/models/sense-voice-int8")),
     )
+
+    init {
+        if (legacyDirectories.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                legacyDirectories.forEach { legacy ->
+                    if (legacy.exists()) runCatching { legacy.deleteRecursively() }
+                }
+            }
+        }
+    }
 
     private data class Mirror(
         val url: String,
@@ -74,14 +88,16 @@ class SpeechModelManager(
     fun isInstalled(): Boolean = modelPaths() != null
 
     fun modelPaths(): SpeechModelPaths? {
-        val model = File(directory, SenseVoiceFile)
+        val encoder = File(directory, EncoderFile)
+        val decoder = File(directory, DecoderFile)
+        val joiner = File(directory, JoinerFile)
         val tokens = File(directory, TokensFile)
         val vad = File(directory, VadFile)
         val allReady = Assets.all { spec ->
             val file = File(directory, spec.fileName)
             file.isFile && spec.mirrors.any { it.sizeBytes == file.length() }
         }
-        return if (allReady) SpeechModelPaths(model, tokens, vad) else null
+        return if (allReady) SpeechModelPaths(encoder, decoder, joiner, tokens, vad) else null
     }
 
     fun startDownload() {
@@ -282,27 +298,32 @@ class SpeechModelManager(
     private class DownloadFailure(val reason: ModelError) : IOException()
 
     companion object {
-        private const val SenseVoiceFile = "model.int8.onnx"
+        private const val EncoderFile = "encoder-epoch-99-avg-1.int8.onnx"
+        private const val DecoderFile = "decoder-epoch-99-avg-1.onnx"
+        private const val JoinerFile = "joiner-epoch-99-avg-1.int8.onnx"
         private const val TokensFile = "tokens.txt"
         private const val VadFile = "silero_vad.onnx"
         private const val ProgressStepBytes = 256 * 1024L
         private const val FreeSpaceMarginBytes = 64L * 1024 * 1024
 
+        private const val HfMirrorBase =
+            "https://hf-mirror.com/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/resolve/main"
+        private const val HfOriginBase =
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03/resolve/main"
+
+        private fun xAsrAsset(fileName: String, sizeBytes: Long, sha256: String) = AssetSpec(
+            fileName = fileName,
+            mirrors = listOf(
+                Mirror(url = "$HfMirrorBase/$fileName", sizeBytes = sizeBytes, sha256 = sha256),
+                Mirror(url = "$HfOriginBase/$fileName", sizeBytes = sizeBytes, sha256 = sha256),
+            ),
+        )
+
         private val Assets = listOf(
-            AssetSpec(
+            xAsrAsset(
                 fileName = TokensFile,
-                mirrors = listOf(
-                    Mirror(
-                        url = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master/tokens.txt",
-                        sizeBytes = 315_894L,
-                        sha256 = "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
-                    ),
-                    Mirror(
-                        url = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt",
-                        sizeBytes = 315_894L,
-                        sha256 = "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
-                    ),
-                ),
+                sizeBytes = 58_806L,
+                sha256 = "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c",
             ),
             AssetSpec(
                 fileName = VadFile,
@@ -319,20 +340,20 @@ class SpeechModelManager(
                     ),
                 ),
             ),
-            AssetSpec(
-                fileName = SenseVoiceFile,
-                mirrors = listOf(
-                    Mirror(
-                        url = "https://modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master/model.int8.onnx",
-                        sizeBytes = 239_233_841L,
-                        sha256 = "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
-                    ),
-                    Mirror(
-                        url = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
-                        sizeBytes = 239_233_841L,
-                        sha256 = "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
-                    ),
-                ),
+            xAsrAsset(
+                fileName = JoinerFile,
+                sizeBytes = 2_581_422L,
+                sha256 = "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3",
+            ),
+            xAsrAsset(
+                fileName = DecoderFile,
+                sizeBytes = 11_309_084L,
+                sha256 = "a9fe7c320337e6f510809c028a8accf074d45f42aab852e2d29830babc41a3f9",
+            ),
+            xAsrAsset(
+                fileName = EncoderFile,
+                sizeBytes = 161_744_450L,
+                sha256 = "fe0198b52626f2a1012ebb6d6a7259c5137c4c964f3a524135e353f4687b5d14",
             ),
         )
     }
