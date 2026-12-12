@@ -248,6 +248,22 @@ class AccountRepository(
         it.identity == identity && it.credentials != null
     } ?: throw XmlyException("missing_account", definitive = true)
 
+    suspend fun exportSnapshot(): AccountSnapshot = mutex.withLock {
+        loaded()
+    }
+
+    /** Replaces the entire account snapshot from a validated backup archive, clearing stale expiry markers. */
+    suspend fun restoreSnapshot(incoming: AccountSnapshot) = mutex.withLock {
+        AccountSnapshotCodec.validate(incoming)
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            store.write(incoming)
+            snapshot = incoming
+            expired.clear()
+            publish(incoming)
+        }
+    }
+
     private suspend fun commit(next: AccountSnapshot, clearExpiry: String? = null) {
         AccountSnapshotCodec.validate(next)
         currentCoroutineContext().ensureActive()

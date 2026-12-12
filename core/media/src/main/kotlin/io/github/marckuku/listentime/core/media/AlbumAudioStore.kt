@@ -28,6 +28,25 @@ class AlbumAudioStore(context: Context) {
 
     fun setVolume(albumId: String, volume: Float) = write(albumId, get(albumId).copy(volume = volume))
 
+    fun exportAll(): Map<String, AlbumAudio> = buildMap {
+        for (key in preferences.all.keys) {
+            if (key == LegacyLastSpeed) continue
+            val audio = this@AlbumAudioStore.get(key)
+            if (audio.speed != 1f || audio.volume != 1f) put(key, audio)
+        }
+    }
+
+    fun replaceAll(values: Map<String, AlbumAudio>) {
+        val editor = preferences.edit().clear()
+        values.forEach { (albumId, audio) ->
+            if (albumId.isBlank() || albumId == LegacyLastSpeed) return@forEach
+            val speed = audio.speed.coerceIn(PlaybackMinSpeed, PlaybackMaxSpeed)
+            val volume = audio.volume.coerceIn(0f, 1f)
+            if (speed != 1f || volume != 1f) editor.putString(albumId, "$speed,$volume")
+        }
+        editor.apply()
+    }
+
     private fun write(albumId: String, audio: AlbumAudio) {
         preferences.edit().putString(albumId, "${audio.speed},${audio.volume}").apply()
     }

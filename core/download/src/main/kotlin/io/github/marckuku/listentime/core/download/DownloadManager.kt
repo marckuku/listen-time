@@ -101,6 +101,58 @@ class DownloadManager(
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    /** Directory where completed downloads live on this device (recorded in backups for path remapping). */
+    val downloadDirectory: File get() = folder
+
+    /** Encodes all download tasks for inclusion in a backup archive. */
+    fun exportTasksJson(): kotlinx.serialization.json.JsonArray = store.encodeTasks(published.value)
+
+    /** Decodes download tasks from a backup archive without mutating live state (used for preview). */
+    fun decodeTasksJson(array: kotlinx.serialization.json.JsonArray): List<DownloadTask> = store.decodeTasks(array)
+
+    /**
+     * Replaces the download task list from a backup archive. Active jobs are stopped first; restored unfinished tasks
+     * stay paused so restoring never downloads or charges listening time on its own. Any legacy absolute file path
+     * rooted at [oldRoot] is remapped into [folder].
+     */
+    suspend fun replaceFromBackup(restored: List<DownloadTask>, oldRoot: String?) {
+        pauseAll()
+        lock.withLock {
+            tasks.clear()
+            for (raw in restored) {
+                val remappedFile = remapFile(raw.file, oldRoot)
+                val normalized = raw.copy(file = remappedFile)
+                tasks[normalized.trackId] = when (normalized.state) {
+                    DownloadState.Queued, DownloadState.Running ->
+                        normalized.copy(state = DownloadState.Paused, bytes = partialLength(normalized.taskId))
+                    DownloadState.Completed ->
+                        if (remappedFile != null && target(remappedFile).isFile) normalized
+                        else normalized.copy(state = DownloadState.Failed, error = "file_missing")
+                    else -> normalized
+                }
+            }
+            commitLocked()
+        }
+    }
+
+    private fun remapFile(path: String?, oldRoot: String?): String? {
+        if (path.isNullOrBlank()) return null
+        val normalized = path.replace('\\', '/')
+        val relative = if (normalized.startsWith("/")) {
+            val cleanedOld = oldRoot?.replace('\\', '/')?.trimEnd('/')
+            val cleanedNew = folder.absolutePath.replace('\\', '/').trimEnd('/')
+            when {
+                cleanedOld != null && normalized.startsWith("$cleanedOld/") -> normalized.removePrefix("$cleanedOld/")
+                normalized.startsWith("$cleanedNew/") -> normalized.removePrefix("$cleanedNew/")
+                else -> normalized.trimStart('/')
+            }
+        } else {
+            normalized
+        }
+        val safe = relative.split('/').filter { it.isNotEmpty() && it != "." && it != ".." }.joinToString("/")
+        return safe.ifEmpty { null }
+    }
+
     /** Loads the saved list. Whatever was running is paused, since the process that ran it has gone. */
     suspend fun start() = lock.withLock {
         for (task in store.load()) {

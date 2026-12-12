@@ -147,6 +147,16 @@ class AlbumGlossaryStore(private val file: File) {
         }
     }
 
+    /** Replaces every album glossary atomically from a backup archive. */
+    fun replaceAll(albums: List<AlbumGlossary>) {
+        synchronized(lock) {
+            val next = albums
+                .filter { it.albumId.isNotBlank() && it.entries.isNotEmpty() }
+                .associateBy { it.albumId }
+            commitLocked(next)
+        }
+    }
+
     private fun updateAlbum(albumId: String, albumTitle: String, transform: (List<GlossaryEntry>) -> List<GlossaryEntry>) {
         if (albumId.isBlank()) return
         synchronized(lock) {

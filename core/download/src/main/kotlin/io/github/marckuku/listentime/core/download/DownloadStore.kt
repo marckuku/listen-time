@@ -34,12 +34,18 @@ class DownloadStore(private val file: File) {
             setAside()
             return emptyList()
         }
-        return tasks.mapNotNull { element ->
-            try {
-                (element as JsonObject).toTask()
-            } catch (_: Exception) {
-                null
-            }
+        return decodeTasks(tasks)
+    }
+
+    /** Encodes [tasks] into a JSON array matching the on-disk schema, for backup archives. */
+    fun encodeTasks(tasks: Collection<DownloadTask>): JsonArray = JsonArray(tasks.map { it.toJson() })
+
+    /** Decodes a JSON array produced by [encodeTasks], skipping malformed entries individually. */
+    fun decodeTasks(array: JsonArray): List<DownloadTask> = array.mapNotNull { element ->
+        try {
+            (element as JsonObject).toTask()
+        } catch (_: Exception) {
+            null
         }
     }
 

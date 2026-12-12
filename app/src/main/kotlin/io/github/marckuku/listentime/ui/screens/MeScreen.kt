@@ -41,6 +41,7 @@ fun MeScreen(
     onDownloads: () -> Unit,
     onListen: () -> Unit,
     onMusic: () -> Unit,
+    onBackup: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val state = viewModel?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
@@ -66,6 +67,7 @@ fun MeScreen(
                     onListen = onListen,
                     onMusic = onMusic,
                     onAppearance = onAppearance,
+                    onBackup = onBackup,
                     onAbout = onAbout,
                 )
             }
@@ -111,6 +113,6 @@ private fun MeScreenPreview() = XmPreview {
     MeScreen(
         null, onManage = {}, onLogin = {}, language = AppLanguage.System,
         preference = ContentPreference.Listen, onPreference = {}, onLanguage = {},
-        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onAbout = {},
+        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onBackup = {}, onAbout = {},
     )
 }

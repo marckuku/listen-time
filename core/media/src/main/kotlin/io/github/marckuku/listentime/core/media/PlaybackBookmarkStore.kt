@@ -123,6 +123,34 @@ class PlaybackBookmarkStore(context: Context) {
         }
     }
 
+    /** Replaces every device bookmark atomically from a backup archive. */
+    suspend fun replaceAll(entries: List<BookmarkEntry>) = withContext(Dispatchers.IO) {
+        val db = database.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("bookmarks", null, null)
+            for (entry in entries) {
+                if (entry.albumId.isBlank() || entry.trackId.isBlank()) continue
+                val note = entry.note.dartTrim().takeIf(::isBookmarkNoteValid) ?: continue
+                val values = ContentValues().apply {
+                    put("album", entry.albumId)
+                    put("track", entry.trackId)
+                    put("position_ms", entry.positionMs.coerceAtLeast(0L))
+                    put("created_ms", entry.createdAtMs.coerceAtLeast(0L))
+                    put("note", note)
+                    put("album_title", entry.source.albumTitle)
+                    put("track_title", entry.source.trackTitle)
+                    put("anchor", entry.source.anchor)
+                    if (entry.named) put("cover", entry.source.coverUrl.orEmpty())
+                }
+                db.insert("bookmarks", null, values)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     internal suspend fun add(draft: BookmarkDraft, note: String): PlaybackBookmark = withContext(Dispatchers.IO) {
         val clean = checkedNote(note)
         val values = ContentValues().apply {

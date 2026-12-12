@@ -20,7 +20,10 @@ import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.components.openReleasePage
+import io.github.marckuku.listentime.ui.components.openUrl
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import io.github.marckuku.listentime.update.IssuesPage
+import io.github.marckuku.listentime.update.ProjectPage
 import io.github.marckuku.listentime.update.UpdateResult
 import io.github.marckuku.listentime.update.UpdateService
 
@@ -47,6 +50,18 @@ internal fun AboutPage(updates: UpdateService, onLicenses: () -> Unit, onBack: (
                         stringResource(R.string.settings_licenses),
                         icon = XmIcons.Outlined.FileOpen,
                         onClick = onLicenses,
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.about_project_page),
+                        icon = XmIcons.Outlined.Link,
+                        onClick = { openUrl(context, ProjectPage) },
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.about_feedback),
+                        icon = XmIcons.Outlined.ChatBubbleOutline,
+                        onClick = { openUrl(context, IssuesPage) },
                     )
                 }
             }

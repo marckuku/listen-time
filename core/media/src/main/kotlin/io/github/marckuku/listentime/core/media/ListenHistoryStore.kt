@@ -198,6 +198,32 @@ class ListenHistoryStore internal constructor(
     /** Puts back an album removed by mistake, unless it has been played again since; then the newer row stays. */
     suspend fun restore(record: ListenRecord) = change { store(record, SQLiteDatabase.CONFLICT_IGNORE) }
 
+    /** Reads all device listen history rows for backup export. */
+    suspend fun exportAll(): List<ListenRecord> {
+        flush()
+        return lock.withLock { read() }
+    }
+
+    /** Replaces all device listen history rows atomically from a backup archive. */
+    suspend fun replaceAll(records: List<ListenRecord>) {
+        flush()
+        change {
+            val db = database.writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete(Table, null, null)
+                db.delete(QueueTable, null, null)
+                for (record in records.take(MaxRecords)) {
+                    if (record.albumId.isBlank() || record.trackId.isBlank()) continue
+                    store(record, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
     private suspend fun change(action: () -> Unit) {
         lock.withLock { withContext(Dispatchers.IO) { action() } }
         version.update { it + 1 }

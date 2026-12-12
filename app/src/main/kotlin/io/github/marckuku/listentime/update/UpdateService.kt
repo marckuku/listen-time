@@ -40,7 +40,9 @@ data class UpdateRelease(
 
 internal const val ReleaseOwner = "marckuku"
 internal const val ReleaseRepository = "listen-time"
-internal const val ReleasesPage = "https://github.com/$ReleaseOwner/$ReleaseRepository/releases"
+internal const val ProjectPage = "https://github.com/$ReleaseOwner/$ReleaseRepository"
+internal const val IssuesPage = "$ProjectPage/issues"
+internal const val ReleasesPage = "$ProjectPage/releases"
 internal const val DownloadRoot = "${ReleasesPage}/download"
 
 /** What the last check found. */

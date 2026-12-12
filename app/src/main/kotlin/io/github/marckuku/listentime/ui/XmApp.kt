@@ -389,6 +389,7 @@ internal fun XmAppContent(
                                     onAppearance = { navigator.push(AppRoute.Appearance) },
                                     onListenSettings = { navigator.push(AppRoute.ListenSettings) },
                                     onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
+                                    onBackup = { navigator.push(AppRoute.Backup) },
                                     onAbout = { navigator.push(AppRoute.About) },
                                     contentPreference = contentPreference, onContentPreference = onContentPreference)
                             }
@@ -557,6 +558,12 @@ internal fun XmAppContent(
                                 { navigator.push(AppRoute.Plugins) }) { navigator.pop() }
                         }
                     }
+                    entry<AppRoute.Backup> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            BackupPage(app.backup) { navigator.pop() }
+                        }
+                    }
                     entry<AppRoute.About> {
                         val app = LocalContext.current.applicationContext as XmApplication
                         Surface(Modifier.fillMaxSize()) {
@@ -680,6 +687,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     musicBrowse: MusicBrowseViewModel? = null, onOpenSheet: (MusicSheet, Boolean) -> Unit = { _, _ -> }, onMusicSearch: () -> Unit = {},
     onDownloads: () -> Unit = {},
     onAppearance: () -> Unit = {}, onListenSettings: () -> Unit = {}, onMusicSettings: () -> Unit = {},
+    onBackup: () -> Unit = {},
     onAbout: () -> Unit = {},
     contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
     libraryTab: (@Composable () -> Unit)? = null) {
@@ -697,7 +705,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                 MeScreen(
                     accounts, onAccounts, onLogin, language = language,
                     onLanguage = { showLanguage = true }, onDownloads = onDownloads,
-                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onAbout = onAbout,
+                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onBackup = onBackup, onAbout = onAbout,
                     preference = contentPreference, onPreference = onContentPreference,
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })

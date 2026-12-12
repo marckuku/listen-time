@@ -77,6 +77,9 @@ class XmApplication : Application(), PlaybackOwner {
     /** 应用更新: the published release, its download and the system installer. */
     val updates by lazy { io.github.marckuku.listentime.update.UpdateService(this) }
 
+    /** 备份与恢复: exports and imports settings, library, downloads and optional logins as a ZIP archive. */
+    val backup by lazy { io.github.marckuku.listentime.backup.BackupManager(this) }
+
     private val quotaClient by lazy { XmlyQuotaClient(http) }
 
     val home by lazy { XmlyHome(http) }
@@ -156,11 +159,17 @@ class XmApplication : Application(), PlaybackOwner {
     /** Episodes heard lately, kept on disk so hearing one again is offline. Songs have a cache of their own. */
     override val episodeCache: EpisodeMediaCache by lazy { EpisodeMediaCache(this) }
 
+    /** Per-album intro/outro skip settings, shared by playback and backup. */
+    val albumSkips by lazy { AlbumSkipStore(this) }
+
+    /** Per-album speed and volume settings, shared by playback and backup. */
+    val albumAudio by lazy { AlbumAudioStore(this) }
+
     override val playback by lazy {
         PlaybackController(
             accounts, usage, playbackApi, album, PlaybackProgressStore(this), history,
             HistoryUploader(this, accounts, history), bookmarks,
-            AlbumSkipStore(this), AlbumAudioStore(this), SleepTimerStore(this), XmlySkip(http), PlaybackSessionStore(this), listens, downloads,
+            albumSkips, albumAudio, SleepTimerStore(this), XmlySkip(http), PlaybackSessionStore(this), listens, downloads,
             { usageReady.await() },
         )
     }

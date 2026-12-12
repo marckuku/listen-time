@@ -19,4 +19,22 @@ class AlbumSkipStore(context: Context) {
         if (skip.isOff) editor.remove(albumId) else editor.putString(albumId, "${skip.introSeconds},${skip.outroSeconds}")
         editor.apply()
     }
+
+    fun exportAll(): Map<String, AlbumSkip> = buildMap {
+        for (key in preferences.all.keys) {
+            val skip = this@AlbumSkipStore.get(key)
+            if (!skip.isOff) put(key, skip)
+        }
+    }
+
+    fun replaceAll(values: Map<String, AlbumSkip>) {
+        val editor = preferences.edit().clear()
+        values.forEach { (albumId, skip) ->
+            val coerced = skip.coerced()
+            if (albumId.isNotBlank() && !coerced.isOff) {
+                editor.putString(albumId, "${coerced.introSeconds},${coerced.outroSeconds}")
+            }
+        }
+        editor.apply()
+    }
 }

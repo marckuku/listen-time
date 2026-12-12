@@ -45,6 +45,8 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data object ListenSettings : AppRoute
     @Serializable data object SpeechGlossaries : AppRoute
     @Serializable data object MusicSettings : AppRoute
+    /** 备份与恢复, opened from 应用 settings. */
+    @Serializable data object Backup : AppRoute
     /** 关于, opened from 应用 settings: the version, updates and licences. */
     @Serializable data object About : AppRoute
     /** 开源许可, opened from 关于; [license] is a `License` name, absent for the list itself. */

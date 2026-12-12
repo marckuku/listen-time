@@ -255,6 +255,39 @@ class MusicLibrary internal constructor(private val directory: File, private val
         }
     }
 
+    /** Exports the music library (likes, user sheets, starred sheets) as a JSON object for backup. */
+    fun exportJson(): JsonObject = synchronized(lock) { serialize(data) }
+
+    /** Replaces the entire music library atomically from a validated backup JSON object. */
+    fun replaceFromJson(root: JsonObject) {
+        val restored = parse(root)
+        synchronized(lock) {
+            early.clear()
+            ready = true
+            publish(restored)
+            save()
+        }
+        mutableLoaded.value = true
+    }
+
+    private fun parse(root: JsonObject): Library = Library(
+        liked = songsOf(root["liked"]),
+        sheets = (root["sheets"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val sheet = element as? JsonObject ?: return@mapNotNull null
+            UserSheet(
+                id = sheet.string("id") ?: return@mapNotNull null,
+                name = sheet.string("name").orEmpty(),
+                cover = sheet.string("cover"),
+                createdAtMs = (sheet["createdAt"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                songs = songsOf(sheet["songs"]),
+            )
+        }.distinctBy { it.id },
+        starred = (root["starred"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val raw = element as? JsonObject ?: return@mapNotNull null
+            MusicSheet.from(raw, raw.string("platform") ?: return@mapNotNull null)
+        }.distinctBy { it.platform to it.id },
+    )
+
     private fun read(): Library {
         val text = try {
             file.readFully().decodeToString()
@@ -265,24 +298,7 @@ class MusicLibrary internal constructor(private val directory: File, private val
             return Library()
         }
         return try {
-            val root = Json.parseToJsonElement(text).jsonObject
-            Library(
-                liked = songsOf(root["liked"]),
-                sheets = (root["sheets"] as? JsonArray).orEmpty().mapNotNull { element ->
-                    val sheet = element as? JsonObject ?: return@mapNotNull null
-                    UserSheet(
-                        id = sheet.string("id") ?: return@mapNotNull null,
-                        name = sheet.string("name").orEmpty(),
-                        cover = sheet.string("cover"),
-                        createdAtMs = (sheet["createdAt"] as? JsonPrimitive)?.longOrNull ?: 0L,
-                        songs = songsOf(sheet["songs"]),
-                    )
-                }.distinctBy { it.id },
-                starred = (root["starred"] as? JsonArray).orEmpty().mapNotNull { element ->
-                    val raw = element as? JsonObject ?: return@mapNotNull null
-                    MusicSheet.from(raw, raw.string("platform") ?: return@mapNotNull null)
-                }.distinctBy { it.platform to it.id },
-            )
+            parse(Json.parseToJsonElement(text).jsonObject)
         } catch (_: Exception) {
             // A damaged file is kept aside rather than overwritten, so nothing is lost for good. When it cannot be
             // moved, the store stops writing instead of replacing the only copy.
@@ -318,25 +334,27 @@ class MusicLibrary internal constructor(private val directory: File, private val
         return Library(liked = songs)
     }
 
+    private fun serialize(library: Library): JsonObject = buildJsonObject {
+        put("version", 1)
+        put("liked", JsonArray(library.liked.map { it.raw }))
+        put("sheets", JsonArray(library.sheets.map { sheet ->
+            buildJsonObject {
+                put("id", sheet.id)
+                put("name", sheet.name)
+                sheet.cover?.let { put("cover", it) }
+                put("createdAt", sheet.createdAtMs)
+                put("songs", JsonArray(sheet.songs.map { it.raw }))
+            }
+        }))
+        put("starred", JsonArray(library.starred.map { it.raw }))
+    }
+
     private fun write(library: Library) {
         if (damaged) {
             Log.w(Tag, "The music library is damaged and is left as it is")
             return
         }
-        val text = buildJsonObject {
-            put("version", 1)
-            put("liked", JsonArray(library.liked.map { it.raw }))
-            put("sheets", JsonArray(library.sheets.map { sheet ->
-                buildJsonObject {
-                    put("id", sheet.id)
-                    put("name", sheet.name)
-                    sheet.cover?.let { put("cover", it) }
-                    put("createdAt", sheet.createdAtMs)
-                    put("songs", JsonArray(sheet.songs.map { it.raw }))
-                }
-            }))
-            put("starred", JsonArray(library.starred.map { it.raw }))
-        }.toString()
+        val text = serialize(library).toString()
         val stream = try {
             file.startWrite()
         } catch (_: Exception) {
