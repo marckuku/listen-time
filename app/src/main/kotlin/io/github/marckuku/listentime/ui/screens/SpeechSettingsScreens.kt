@@ -204,7 +204,10 @@ internal fun SpeechGlossariesPage(
     val selectedId = editingAlbumId
     val selectedAlbum: AlbumGlossary? = selectedId?.let { glossaries[it] }
     if (selectedId != null && selectedAlbum != null) {
-        val sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded)
+        val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
         val title = selectedAlbum.albumTitle.ifBlank {
             stringResource(R.string.settings_speech_glossary_album_fallback, selectedAlbum.albumId)
         }

@@ -175,7 +175,10 @@ fun ImportSheetSheet(
         }
         XmSheet(
             onDismissRequest = onDismiss,
-            sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
+            sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            ),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.safeDrawing },
         ) {
@@ -194,7 +197,10 @@ fun ImportSheetSheet(
     if (capable.isEmpty()) {
         XmSheet(
             onDismissRequest = onDismiss,
-            sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
+            sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            ),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.safeDrawing },
         ) {
@@ -221,7 +227,10 @@ fun ImportSheetSheet(
 
     XmSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {

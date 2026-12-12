@@ -81,7 +81,10 @@ internal fun PlayerTranscriptSettingsSheet(
     onTranscribe: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val glossaries by speech.glossaries.glossaries.collectAsStateWithLifecycle()
     val modelState by speech.models.state.collectAsStateWithLifecycle()
     val autoTranscribe by speech.autoTranscribe.collectAsStateWithLifecycle()
