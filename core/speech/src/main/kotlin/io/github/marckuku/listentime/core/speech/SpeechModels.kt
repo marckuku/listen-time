@@ -20,17 +20,28 @@ data class GeneratedTranscript(
     val complete: Boolean = true,
 )
 
+/** Preferred third-person pronoun for a glossary term when resolving ambiguous Chinese "ta" (他/她/它). */
+@Serializable
+enum class GlossaryPronoun {
+    None,
+    He,
+    She,
+    It,
+}
+
 /**
  * One proper noun (character name, cultivation art, place name) configured for an album.
  *
  * [term] is the preferred spelling. [aliases] holds explicit misrecognitions mapped directly to [term].
  * When [strict] is true, 2-character terms also replace homophones that collide with common words.
+ * [pronoun] optionally hints whether references to this term should use 他 / 她 / 它.
  */
 @Serializable
 data class GlossaryEntry(
     val term: String,
     val aliases: List<String> = emptyList(),
     val strict: Boolean = false,
+    val pronoun: GlossaryPronoun = GlossaryPronoun.None,
 )
 
 /** All custom proper-noun rules saved for one album. */

@@ -99,6 +99,24 @@ class AlbumGlossaryStore(private val file: File) {
         }
     }
 
+    fun setPronoun(albumId: String, albumTitle: String, term: String, pronoun: GlossaryPronoun) {
+        updateAlbum(albumId, albumTitle) { existing ->
+            existing.map { if (it.term == term) it.copy(pronoun = pronoun) else it }
+        }
+    }
+
+    fun updateEntry(
+        albumId: String,
+        albumTitle: String,
+        term: String,
+        strict: Boolean,
+        pronoun: GlossaryPronoun,
+    ) {
+        updateAlbum(albumId, albumTitle) { existing ->
+            existing.map { if (it.term == term) it.copy(strict = strict, pronoun = pronoun) else it }
+        }
+    }
+
     fun removeTerm(albumId: String, term: String) {
         synchronized(lock) {
             val current = mutable.value[albumId] ?: return

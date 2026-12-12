@@ -665,8 +665,16 @@
     <string name="transcript_glossary_input_placeholder">如：萧炎 药老 美杜莎 加玛帝国</string>
     <string name="transcript_glossary_add">添加</string>
     <string name="transcript_glossary_empty">本专辑暂未添加词条</string>
-    <string name="transcript_glossary_strict_hint">点击二字词条可切换严格纠错</string>
+    <string name="transcript_glossary_strict_hint">点击词条可设置他 / 她 / 它指代或严格纠错</string>
     <string name="transcript_glossary_strict_label">严格</string>
+    <string name="transcript_glossary_strict_toggle">严格纠错</string>
+    <string name="transcript_glossary_strict_toggle_hint">也会替换与常见词同音的字</string>
+    <string name="transcript_glossary_pronoun_title">指代代词</string>
+    <string name="transcript_glossary_pronoun_hint">上下文无歧义时自动修正他 / 她 / 它</string>
+    <string name="transcript_glossary_pronoun_none">不指定</string>
+    <string name="transcript_glossary_pronoun_he">他</string>
+    <string name="transcript_glossary_pronoun_she">她</string>
+    <string name="transcript_glossary_pronoun_it">它</string>
     <string name="transcript_glossary_clear_album">清空本专辑词表</string>
     <string name="transcript_glossary_remove_term">删除 %1$s</string>
     <string name="transcript_glossary_quick_fix_title">纠正识别词</string>

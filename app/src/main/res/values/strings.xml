@@ -700,8 +700,16 @@
     <string name="transcript_glossary_input_placeholder">e.g. Xiao Yan, Yao Lao</string>
     <string name="transcript_glossary_add">Add</string>
     <string name="transcript_glossary_empty">No terms added for this album yet.</string>
-    <string name="transcript_glossary_strict_hint">Tap a 2-character term to toggle strict replacement</string>
+    <string name="transcript_glossary_strict_hint">Tap a term to set he / she / it or strict matching</string>
     <string name="transcript_glossary_strict_label">Strict</string>
+    <string name="transcript_glossary_strict_toggle">Strict matching</string>
+    <string name="transcript_glossary_strict_toggle_hint">Also replace homophones that collide with common words</string>
+    <string name="transcript_glossary_pronoun_title">Pronoun</string>
+    <string name="transcript_glossary_pronoun_hint">Corrects he / she / it in context when unambiguous</string>
+    <string name="transcript_glossary_pronoun_none">Auto</string>
+    <string name="transcript_glossary_pronoun_he">He</string>
+    <string name="transcript_glossary_pronoun_she">She</string>
+    <string name="transcript_glossary_pronoun_it">It</string>
     <string name="transcript_glossary_clear_album">Clear album glossary</string>
     <string name="transcript_glossary_remove_term">Remove %1$s</string>
     <string name="transcript_glossary_quick_fix_title">Fix recognized name</string>
