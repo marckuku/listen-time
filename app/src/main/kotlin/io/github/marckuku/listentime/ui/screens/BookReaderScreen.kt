@@ -98,7 +98,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -160,6 +159,8 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
@@ -1158,11 +1159,12 @@ fun BookReaderScreen(
             Surface(
                 shape = CircleShape,
                 color = palette.chromeBackground.copy(alpha = 0.92f),
-                shadowElevation = 4.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 16.dp, bottom = 36.dp),
+                    .padding(end = 16.dp, bottom = 36.dp)
+                    .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = palette.isDark),
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.padding(8.dp).size(16.dp),
@@ -2573,7 +2575,7 @@ internal fun ReaderGlassCapsule(
     val specularColor = Color.White.copy(alpha = if (palette.isDark) 0.15f else 0.65f)
     Box(
         modifier = modifier
-            .shadow(8.dp, shape, clip = false)
+            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = palette.isDark)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
             .border(0.5.dp, borderColor, shape)
@@ -2619,7 +2621,7 @@ private fun ReaderTopMenuBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 12.dp)
-            .padding(top = 6.dp),
+            .padding(top = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -2817,20 +2819,22 @@ private fun ReaderBottomBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 12.dp)
-            .padding(bottom = 10.dp),
+            .padding(bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (dragging && previewChapter != null) {
             val previewNum = sliderPos.roundToInt().coerceIn(0, chapters.lastIndex) + 1
             val previewPct = ((previewNum.toFloat() / chapters.size) * 100f).coerceIn(0f, 100f)
+            val previewShape = RoundedCornerShape(18.dp)
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = previewShape,
                 color = palette.chromeBackground.copy(alpha = 0.94f),
                 border = cardBorder,
-                shadowElevation = 6.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .widthIn(max = 560.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 10.dp)
+                    .xmShadow(XmShadowLevel.Subtle, previewShape, darkOverride = palette.isDark),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -3057,14 +3061,24 @@ private fun ReaderTocDrawer(
                 },
             ),
     ) {
+    val drawerShape = if (isTabletSideDrawer) RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) else RectangleShape
     Surface(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = if (isTabletSideDrawer) RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) else RectangleShape,
-        shadowElevation = if (isTabletSideDrawer) 12.dp else 0.dp,
+        shape = drawerShape,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .align(Alignment.CenterStart)
-            .then(if (isTabletSideDrawer) Modifier.width(380.dp).fillMaxHeight() else Modifier.fillMaxSize())
+            .then(
+                if (isTabletSideDrawer) {
+                    Modifier
+                        .width(380.dp)
+                        .fillMaxHeight()
+                        .xmShadow(XmShadowLevel.Modal, drawerShape)
+                } else {
+                    Modifier.fillMaxSize()
+                },
+            )
             .pointerInput(Unit) {},
     ) {
         Box(
@@ -3249,12 +3263,14 @@ private fun ReaderTocDrawer(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 4.dp,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(end = 16.dp, bottom = 16.dp),
+                        .padding(end = 16.dp, bottom = 16.dp)
+                        .xmShadow(XmShadowLevel.Floating, CircleShape),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),

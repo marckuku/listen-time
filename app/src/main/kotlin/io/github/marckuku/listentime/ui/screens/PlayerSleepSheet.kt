@@ -38,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -221,13 +220,11 @@ internal fun PlayerSleepSheet(
                                     "sleepUnitFg",
                                 )
                                 val endFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurfaceVariant, "sleepEndFg")
-                                val tileElev = animateUiDp(if (active) 2.dp else 0.dp, "sleepTileElev")
                                 val shape = RoundedCornerShape(16.dp)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 56.dp)
-                                        .shadow(tileElev, shape)
                                         .clip(shape)
                                         .background(tileBg)
                                         .pressable(

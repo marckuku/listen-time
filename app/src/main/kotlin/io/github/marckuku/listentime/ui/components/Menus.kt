@@ -1,7 +1,9 @@
 package io.github.marckuku.listentime.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -22,23 +24,43 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /** The app's menu: the expressive popup with its items in one rounded group, scrolling when it outgrows the screen. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun XmMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val border = BorderStroke(
+        0.5.dp,
+        if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
+    )
     DropdownMenuPopup(expanded, onDismissRequest) {
-        DropdownMenuGroup(
-            shapes = MenuDefaults.groupShape(0, 1),
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-            content = content,
-        )
+        val shapes = MenuDefaults.groupShape(0, 1)
+        Box(
+            modifier = Modifier
+                .padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 14.dp)
+                .xmShadow(XmShadowLevel.Floating, shapes.shape, darkOverride = isDark),
+        ) {
+            DropdownMenuGroup(
+                shapes = shapes,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                border = border,
+                content = content,
+            )
+        }
     }
 }
 

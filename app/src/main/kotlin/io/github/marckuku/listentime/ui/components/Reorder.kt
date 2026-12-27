@@ -121,9 +121,8 @@ fun <T> Modifier.reorderItem(scope: LazyItemScope, state: ReorderState<T>, item:
     state.isDragging(item) -> Modifier.zIndex(1f)
         .graphicsLayer {
             translationY = state.offset
-            shadowElevation = 6.dp.toPx()
         }
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
     animated -> with(scope) { Modifier.animateItem() }
     else -> Modifier
 }

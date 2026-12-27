@@ -37,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -267,10 +266,11 @@ private fun ThemeMiniScene(mode: ThemeMode, accent: Color, modifier: Modifier = 
     val darkCard = Color(0xFF232C32)
     val lightBar = Color(0xFFE6EDED)
     val darkBar = Color(0xFF1E262B)
+    val sceneShape = RoundedCornerShape(11.dp)
     Box(
         modifier = modifier
-            .shadow(1.dp, RoundedCornerShape(11.dp))
-            .clip(RoundedCornerShape(11.dp)),
+            .clip(sceneShape)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), sceneShape),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width

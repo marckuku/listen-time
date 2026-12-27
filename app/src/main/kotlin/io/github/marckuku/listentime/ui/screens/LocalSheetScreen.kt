@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -59,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.media.MusicPlaySource
 import io.github.marckuku.listentime.core.model.MusicItem
@@ -324,7 +325,7 @@ private fun SheetHero(name: String, songs: List<MusicItem>) {
                 .padding(top = 4.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SheetMosaic(songs, Modifier.size(MosaicSize).shadow(elevation = 10.dp, shape = shape), shape)
+            SheetMosaic(songs, Modifier.size(MosaicSize).xmShadow(XmShadowLevel.Hero, shape), shape)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(

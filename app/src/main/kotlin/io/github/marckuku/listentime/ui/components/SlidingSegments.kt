@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -84,7 +85,7 @@ internal fun SlidingSegments(
                 }.width(width).height(height),
                 color = sheetRaisedSurfaceColor(),
                 shape = thumbShape,
-                shadowElevation = 1.dp,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
             ) {}
             Column(Modifier.fillMaxWidth().selectableGroup()) {
                 rows.forEachIndexed { r, options ->

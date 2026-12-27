@@ -234,7 +234,6 @@ private fun QueueRow(
             Surface(
                 Modifier.fillMaxWidth(),
                 color = rowBg,
-                shadowElevation = if (dragging) 4.dp else 0.dp,
             ) {
                 Row(
                     Modifier

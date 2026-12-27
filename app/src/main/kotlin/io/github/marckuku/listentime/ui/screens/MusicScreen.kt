@@ -38,7 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -207,12 +208,7 @@ internal fun SourcePicker(
         Row(
             modifier = Modifier
                 .heightIn(min = 34.dp)
-                .shadow(
-                    elevation = if (glass.isDark) 5.dp else 3.dp,
-                    shape = CircleShape,
-                    ambientColor = glass.shadowAmbient,
-                    spotColor = glass.shadowSpot,
-                )
+                .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = glass.isDark)
                 .clip(CircleShape)
                 .background(glass.fill)
                 .border(0.6.dp, glass.border, CircleShape)

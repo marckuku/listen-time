@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.settings.MaxTextScale
 import io.github.marckuku.listentime.settings.MinTextScale
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
@@ -202,7 +203,7 @@ internal fun AppearanceTextSizeSheet(scale: Float, onScale: (Float) -> Unit, onD
                     onValueChange = { raw -> shown = snapTextSize(raw) },
                     onValueChangeFinished = { commit(shown) },
                     thumb = {
-                        Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(scheme.primary, CircleShape))
+                        Box(Modifier.size(20.dp).xmShadow(XmShadowLevel.Subtle, CircleShape).background(scheme.primary, CircleShape))
                     },
                     track = { state ->
                         val span = (sliderRange.endInclusive - sliderRange.start).takeIf { it > 0f } ?: 1f
@@ -246,7 +247,6 @@ internal fun AppearanceTextSizeSheet(scale: Float, onScale: (Float) -> Unit, onD
                             val active = preset == shown
                             val tileBg = animateUiColor(if (active) scheme.primary else scheme.surfaceContainerHigh, "textSizeBg")
                             val tileFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurface, "textSizeFg")
-                            val tileElev = animateUiDp(if (active) 2.dp else 0.dp, "textSizeElev")
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
@@ -263,7 +263,6 @@ internal fun AppearanceTextSizeSheet(scale: Float, onScale: (Float) -> Unit, onD
                                 shape = RoundedCornerShape(15.dp),
                                 color = tileBg,
                                 contentColor = tileFg,
-                                shadowElevation = tileElev,
                             ) {
                                 Row(
                                     Modifier.padding(horizontal = 8.dp, vertical = 10.dp),

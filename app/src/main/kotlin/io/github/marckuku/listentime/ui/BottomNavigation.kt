@@ -40,14 +40,14 @@ internal fun BottomNavigation(
     val animate = rememberAnimationsEnabled()
     AnimatedVisibility(
         visible = visible,
-        enter = if (animate) expandVertically(motion.fastSpatialSpec(), expandFrom = Alignment.Top) else EnterTransition.None,
-        exit = if (animate) shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Top) else ExitTransition.None,
+        enter = if (animate) expandVertically(motion.fastSpatialSpec(), expandFrom = Alignment.Top, clip = false) else EnterTransition.None,
+        exit = if (animate) shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Top, clip = false) else ExitTransition.None,
     ) {
         // The mini player already provides the gap above the bar. Let larger labels grow the whole row.
         Row(
             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = DockMargin)
-                .padding(top = if (hasItem) 0.dp else DockGap, bottom = DockGap)
+                .padding(top = if (hasItem) 0.dp else DockGap, bottom = DockGap + 2.dp)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
                 .heightIn(min = DockHeight)

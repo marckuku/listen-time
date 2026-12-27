@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -61,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
@@ -395,7 +396,7 @@ private fun ArtistHero(artist: MusicArtist) {
                 artist.avatar,
                 Modifier
                     .size(ArtistAvatar)
-                    .shadow(elevation = 6.dp, shape = CircleShape)
+                    .xmShadow(XmShadowLevel.Subtle, CircleShape)
                     .border(2.dp, scheme.surface.copy(alpha = 0.85f), CircleShape),
                 CircleShape,
             )
@@ -482,7 +483,7 @@ private fun MusicHero(item: PluginMedia) {
                 .padding(top = 4.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MusicCover(item.cover(), Modifier.size(HeroCover).shadow(elevation = 10.dp, shape = shape), shape)
+            MusicCover(item.cover(), Modifier.size(HeroCover).xmShadow(XmShadowLevel.Hero, shape), shape)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(

@@ -70,7 +70,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Shape
@@ -95,6 +94,8 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -716,13 +717,14 @@ private fun SortList(plugins: List<InstalledPlugin>, dockHeight: androidx.compos
         plugins.forEachIndexed { index, plugin ->
             key(plugin.platform) {
                 val active = dragging == plugin.platform
+                val itemShape = splicedItemShape(index, plugins.size)
                 Surface(
                     color = if (active) palette.raisedSurface else palette.cardSurface,
-                    shape = splicedItemShape(index, plugins.size),
+                    shape = itemShape,
                     modifier = Modifier
                         .zIndex(if (active) 1f else 0f)
                         .graphicsLayer { translationY = if (active) offset else 0f }
-                        .then(if (active) Modifier.shadow(6.dp, splicedItemShape(index, plugins.size)) else Modifier),
+                        .then(if (active) Modifier.xmShadow(XmShadowLevel.Subtle, itemShape) else Modifier),
                 ) {
                     Row(
                         Modifier.fillMaxWidth().height(PluginRowHeight).padding(start = 14.dp, end = 6.dp),

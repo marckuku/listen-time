@@ -173,10 +173,11 @@ fun MiniPlayer(
     } else {
         Modifier
     }
+    val bottomGap = if (windowSpec.useSideNav) 14.dp else DockGap
     Row(
         modifier = modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = DockMargin, vertical = DockGap)
+            .padding(start = DockMargin, end = DockMargin, top = DockGap, bottom = bottomGap)
             .then(widthConstraint)
             .fillMaxWidth()
             .heightIn(min = DockHeight)

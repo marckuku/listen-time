@@ -81,17 +81,25 @@ fun XmSheet(
     floating: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val windowSpec = LocalWindowSpec.current
+    val isCompact = windowSpec.widthTier == WindowWidthTier.Compact
     val resolvedMaxWidth = if (floating && sheetMaxWidth == BottomSheetDefaults.SheetMaxWidth) {
         FloatingSheetMaxWidth
     } else {
         sheetMaxWidth
+    }
+    val horizontalGutter = if (isCompact) 8.dp else XmShadowTokens.ModalGutter
+    val modalSheetMaxWidth = if (floating && !isCompact && resolvedMaxWidth != Dp.Unspecified) {
+        resolvedMaxWidth + horizontalGutter * 2
+    } else {
+        resolvedMaxWidth
     }
     XmSheetWindow {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier,
             sheetState = sheetState,
-            sheetMaxWidth = resolvedMaxWidth,
+            sheetMaxWidth = modalSheetMaxWidth,
             sheetGesturesEnabled = sheetGesturesEnabled,
             shape = if (floating) RectangleShape else shape,
             containerColor = if (floating) Color.Transparent else containerColor,
@@ -109,7 +117,7 @@ fun XmSheet(
                     val topRim = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.94f)
                     val borderStroke = BorderStroke(
                         0.5.dp,
-                        if (isDark) Color.Black.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                        if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
                     )
                     Surface(
                         modifier = Modifier
@@ -117,13 +125,14 @@ fun XmSheet(
                             .windowInsetsPadding(
                                 contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical),
                             )
-                            .padding(horizontal = 8.dp)
-                            .padding(top = 8.dp, bottom = 10.dp),
+                            .padding(horizontal = horizontalGutter)
+                            .padding(top = 16.dp, bottom = if (isCompact) 12.dp else 16.dp)
+                            .xmShadow(XmShadowLevel.Modal, FloatingSheetShape, darkOverride = isDark),
                         shape = FloatingSheetShape,
                         color = containerColor,
                         contentColor = contentColor,
                         tonalElevation = tonalElevation,
-                        shadowElevation = 16.dp,
+                        shadowElevation = 0.dp,
                         border = borderStroke,
                     ) {
                         Column(
@@ -170,7 +179,7 @@ fun XmSideSheet(
     val topRim = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.94f)
     val borderStroke = BorderStroke(
         0.5.dp,
-        if (isDark) Color.Black.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.45f),
+        if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
     )
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -191,13 +200,14 @@ fun XmSideSheet(
                         onClick = onDismissRequest,
                     )
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(12.dp),
+                    .padding(16.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Surface(
                     modifier = modifier
                         .width(width)
                         .fillMaxHeight()
+                        .xmShadow(XmShadowLevel.Modal, FloatingSheetShape, darkOverride = isDark)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -207,7 +217,7 @@ fun XmSideSheet(
                     color = containerColor,
                     contentColor = contentColor,
                     tonalElevation = 0.dp,
-                    shadowElevation = 18.dp,
+                    shadowElevation = 0.dp,
                     border = borderStroke,
                 ) {
                     Column(
@@ -268,7 +278,7 @@ fun XmAlertDialog(
     val topRim = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.94f)
     val borderStroke = BorderStroke(
         0.5.dp,
-        if (isDark) Color.White.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.45f),
+        if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
     )
 
     Dialog(
@@ -282,18 +292,39 @@ fun XmAlertDialog(
         ),
     ) {
         XmSheetTextScale {
-            Surface(
-                modifier = modifier
-                    .padding(horizontal = 24.dp)
-                    .widthIn(min = 280.dp, max = 380.dp)
-                    .fillMaxWidth(),
-                shape = resolvedShape,
-                color = resolvedContainer,
-                contentColor = contentColorFor(resolvedContainer),
-                tonalElevation = if (containerColor == defaultContainer) 0.dp else tonalElevation,
-                shadowElevation = 16.dp,
-                border = borderStroke,
+            Box(
+                modifier = Modifier
+                    .then(
+                        if (properties.dismissOnClickOutside) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismissRequest,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
             ) {
+                Surface(
+                    modifier = modifier
+                        .widthIn(min = 280.dp, max = 380.dp)
+                        .fillMaxWidth()
+                        .xmShadow(XmShadowLevel.Modal, resolvedShape, darkOverride = isDark)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    shape = resolvedShape,
+                    color = resolvedContainer,
+                    contentColor = contentColorFor(resolvedContainer),
+                    tonalElevation = if (containerColor == defaultContainer) 0.dp else tonalElevation,
+                    shadowElevation = 0.dp,
+                    border = borderStroke,
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -368,6 +399,7 @@ fun XmAlertDialog(
                         confirmButton()
                     }
                 }
+            }
             }
         }
     }

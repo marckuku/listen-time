@@ -64,7 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -96,6 +95,8 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.book.model.BookJson
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.ui.components.FloatingSheet
@@ -267,11 +268,10 @@ internal fun BookCover(
         modifier = modifier
             .then(
                 if (elevation > 0.dp) {
-                    Modifier.shadow(
-                        elevation = elevation,
+                    Modifier.xmShadow(
+                        level = if (elevation >= 4.dp) XmShadowLevel.Hero else XmShadowLevel.Subtle,
                         shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.16f),
+                        darkOverride = isDark,
                     )
                 } else {
                     Modifier
@@ -776,7 +776,6 @@ internal fun BookActionTile(
         shape = RoundedCornerShape(15.dp),
         color = bg,
         contentColor = fg,
-        shadowElevation = if (highlighted) 2.dp else 0.dp,
     ) {
         Column(
             modifier = Modifier

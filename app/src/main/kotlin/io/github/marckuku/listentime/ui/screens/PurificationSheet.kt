@@ -41,6 +41,8 @@ import io.github.marckuku.listentime.core.book.store.Purification
 import io.github.marckuku.listentime.core.book.store.ReplaceRule
 import io.github.marckuku.listentime.core.book.store.ReplaceRuleStore
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.ui.components.*
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
@@ -564,23 +566,24 @@ internal fun PurificationSheet(
                     if (count != null) add(stringResource(R.string.purify_hits, count))
                     add(rule.replacement.ifEmpty { stringResource(R.string.purify_deleted) })
                 }
+                val cardShape = RoundedCornerShape(16.dp)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 3.dp)
                         .zIndex(if (active) 1f else 0f)
                         .graphicsLayer { translationY = if (active) distance else 0f }
-                        .clip(RoundedCornerShape(16.dp))
+                        .then(if (active) Modifier.xmShadow(XmShadowLevel.Subtle, cardShape) else Modifier)
+                        .clip(cardShape)
                         .quietClickable(role = if (batch) Role.Checkbox else Role.Button) {
                             if (batch) toggle(rule.id) else editor = rule
                         },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = cardShape,
                     color = when {
                         active -> scheme.surfaceContainerHighest
                         batch && isChosen -> scheme.primaryContainer.copy(alpha = 0.45f)
                         else -> scheme.surfaceContainerHigh
                     },
-                    shadowElevation = if (active) 6.dp else 0.dp,
                 ) {
                     Row(
                         modifier = Modifier
