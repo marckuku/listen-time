@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -98,7 +99,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -160,6 +160,8 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
@@ -1158,11 +1160,12 @@ fun BookReaderScreen(
             Surface(
                 shape = CircleShape,
                 color = palette.chromeBackground.copy(alpha = 0.92f),
-                shadowElevation = 4.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 16.dp, bottom = 36.dp),
+                    .padding(end = 16.dp, bottom = 36.dp)
+                    .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = palette.isDark),
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.padding(8.dp).size(16.dp),
@@ -1476,6 +1479,51 @@ private fun PagedChapterSurface(
         val paraGapPx = with(density) { settings.paragraphSpacingDp.dp.toPx() }
         val contentTopPx = with(density) { (statusTopDp + topBarH + topPad).toPx() }
 
+        val hasPrev = prevChapterIndex >= 0
+        val hasNext = nextChapterIndex >= 0
+        val prevOffset = if (hasPrev) 1 else 0
+
+        // Keep a layout-independent character anchor across portrait/landscape, two-page, and font reflows
+        // so rotating or resizing never corrupts reading position or triggers double jumps.
+        var anchorCharOffset by remember(chapterIndex, body, title) {
+            mutableIntStateOf(if (startAtLastPage) -1 else initialCharPos)
+        }
+        var anchorFromLastPage by remember(chapterIndex, body, title) {
+            mutableStateOf(startAtLastPage)
+        }
+
+        val paginationGeometryKey = remember(
+            availWidthPx,
+            availHeightPx,
+            isTwoPage,
+            settings.fontSizeSp,
+            settings.titleSizeOffsetSp,
+            settings.fontWeight,
+            settings.letterSpacingEm,
+            settings.lineHeightMultiplier,
+            settings.paragraphSpacingDp,
+            settings.paragraphIndent,
+            settings.justifyText,
+            settings.titleCenter,
+        ) {
+            listOf(
+                availWidthPx,
+                availHeightPx,
+                isTwoPage,
+                settings.fontSizeSp,
+                settings.titleSizeOffsetSp,
+                settings.fontWeight,
+                settings.letterSpacingEm,
+                settings.lineHeightMultiplier,
+                settings.paragraphSpacingDp,
+                settings.paragraphIndent,
+                settings.justifyText,
+                settings.titleCenter,
+            )
+        }
+
+        // Standard full-chapter pagination from char 0 (matching Kindle / Apple Books / WeChat Read / Legado):
+        // every page and two-page spread stays completely filled with zero artificial blank gaps.
         val rawPages = remember(
             title,
             body,
@@ -1574,36 +1622,64 @@ private fun PagedChapterSurface(
         val prevPages = remember(prevRawPages, isTwoPage) { buildReaderSpreads(prevRawPages, isTwoPage) }
         val nextPages = remember(nextRawPages, isTwoPage) { buildReaderSpreads(nextRawPages, isTwoPage) }
 
-        val hasPrev = prevChapterIndex >= 0
-        val hasNext = nextChapterIndex >= 0
-        val prevOffset = if (hasPrev) 1 else 0
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
-        val targetRealPage = remember(chapterIndex, rawPages, pages, isTwoPage, initialCharPos, startAtLastPage) {
-            when {
-                startAtLastPage -> pages.lastIndex
-                (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null -> {
-                    val rawIdx = findSpeakingPageIndex(rawPages, speakingParaIndex, speakingCharOffset)
-                    if (rawIdx >= 0) (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
-                    else {
-                        val posRaw = rawPages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, rawPages.lastIndex)
-                        (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
-                    }
-                }
-                else -> {
-                    val posRaw = rawPages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, rawPages.lastIndex)
+        // Subtle 1.2s auto-fading focus wash on the exact previous first line after rotation / layout reflow
+        // so the reader's eyes immediately lock onto where they left off inside standard full-page spreads.
+        val animationsEnabled = rememberAnimationsEnabled()
+        var lastGeometryKey by remember(chapterIndex, body, title) { mutableStateOf<Any?>(null) }
+        var focusHighlightOffset by remember(chapterIndex, body, title) { mutableIntStateOf(-1) }
+        var focusHighlightNonce by remember(chapterIndex, body, title) { mutableIntStateOf(0) }
+        val focusHighlightAlpha = remember(chapterIndex, body, title) { Animatable(0f) }
+
+        LaunchedEffect(paginationGeometryKey) {
+            val prev = lastGeometryKey
+            lastGeometryKey = paginationGeometryKey
+            if (prev != null && prev != paginationGeometryKey && !anchorFromLastPage && anchorCharOffset > 0) {
+                focusHighlightOffset = anchorCharOffset
+                focusHighlightNonce++
+            }
+        }
+        LaunchedEffect(focusHighlightNonce) {
+            if (focusHighlightNonce <= 0 || focusHighlightOffset <= 0) return@LaunchedEffect
+            if (animationsEnabled) {
+                focusHighlightAlpha.snapTo(1f)
+                delay(450L)
+                focusHighlightAlpha.animateTo(0f, tween(durationMillis = 750, easing = EaseOutCubic))
+            } else {
+                focusHighlightAlpha.snapTo(0.85f)
+                delay(900L)
+                focusHighlightAlpha.snapTo(0f)
+            }
+            focusHighlightOffset = -1
+        }
+
+        val targetRealPage = when {
+            anchorFromLastPage -> pages.lastIndex
+            (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null -> {
+                val rawIdx = findSpeakingPageIndex(rawPages, speakingParaIndex, speakingCharOffset)
+                if (rawIdx >= 0) (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
+                else {
+                    val posRaw = rawPages.indexOfLast { it.startCharOffset <= anchorCharOffset }.coerceIn(0, rawPages.lastIndex)
                     (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
                 }
             }
+            else -> {
+                val posRaw = rawPages.indexOfLast { it.startCharOffset <= anchorCharOffset }.coerceIn(0, rawPages.lastIndex)
+                (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
+            }
         }
 
-        // Key PagerState on chapterIndex so crossing a chapter sentinel swaps directly onto frame 0 of the
-        // pixel-identical target page (first page of next chapter or last page of previous chapter) with zero flash.
-        key(chapterIndex, body, title) {
+        // Key PagerState on chapter content AND pagination geometry so crossing a chapter sentinel or
+        // rotating portrait <-> landscape lands directly on frame 0 of the target spread with zero flash
+        // and never runs stale page indices against the new page array.
+        key(chapterIndex, body, title, paginationGeometryKey, prevOffset, hasNext) {
+        val initialPagerPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
         val pagerState = rememberPagerState(
-            initialPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0)),
+            initialPage = initialPagerPage,
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
+        var hasTurnedInLayout by remember { mutableStateOf(false) }
 
         // Track target page with a monotonic turnToken so rapid consecutive taps never deadlock turnAnimating,
         // never snap backward, and animate seamlessly across chapter boundaries.
@@ -1732,15 +1808,6 @@ private fun PagedChapterSurface(
             onBindVolumeKeys({ latestTurnPrev() }, { latestTurnNext() })
         }
 
-        // Re-align page index only when typography/layout settings change pages.size within the same chapter.
-        LaunchedEffect(pages.size) {
-            val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
-            if (pagerState.currentPage != dest && !turnAnimating) {
-                targetPage = dest
-                pagerState.scrollToPage(dest)
-            }
-        }
-
         LaunchedEffect(pagerState.settledPage, hasPrev, hasNext, pages.size) {
             val p = pagerState.settledPage
             val wasAutoFollow = autoFollowTargetPage == p || latestPendingReturn
@@ -1760,7 +1827,21 @@ private fun PagedChapterSurface(
                     val realIdx = (p - prevOffset).coerceIn(0, pages.lastIndex)
                     val spread = pages[realIdx]
                     val slice = spread.left
-                    onPageChanged(slice.startCharOffset)
+                    val initialMount = !hasTurnedInLayout && p == initialPagerPage
+                    if (!initialMount) {
+                        hasTurnedInLayout = true
+                        anchorFromLastPage = false
+                        anchorCharOffset = slice.startCharOffset
+                        if (focusHighlightOffset > 0) {
+                            focusHighlightOffset = -1
+                            focusHighlightAlpha.snapTo(0f)
+                        }
+                        onPageChanged(slice.startCharOffset)
+                    } else if (anchorFromLastPage) {
+                        anchorFromLastPage = false
+                        anchorCharOffset = slice.startCharOffset
+                        onPageChanged(slice.startCharOffset)
+                    }
                     val firstPara = slice.lines.firstOrNull()?.paraIndex ?: -1
                     val startTtsOffset = if (slice.isTitlePage) -1 else slice.ttsStartCharOffset
                     onVisiblePositionChanged(firstPara, startTtsOffset)
@@ -2094,6 +2175,37 @@ private fun PagedChapterSurface(
                         val emphasis = settings.narrationEmphasis()
                         val activePara = speakingParaIndex.takeIf { renderChapterIndex == chapterIndex }
                         val spineLineColor = palette.muted.copy(alpha = if (palette.isDark) 0.14f else 0.12f)
+                        val singleLineHeightPx = remember(bodyLineStyle) {
+                            measurer.measure("Ag", bodyLineStyle).size.height.toFloat() // ui-text: data
+                        }
+                        val focusRect = remember(
+                            renderSpread,
+                            isPrevSentinel,
+                            isNextSentinel,
+                            realIdx,
+                            targetRealPage,
+                            focusHighlightOffset,
+                            leftPadPx,
+                            rightPadPx,
+                            contentTopPx,
+                            availWidthPx,
+                            singleLineHeightPx,
+                        ) {
+                            if (!isPrevSentinel && !isNextSentinel && realIdx == targetRealPage && focusHighlightOffset > 0) {
+                                findFocusLineRect(
+                                    spread = renderSpread,
+                                    charOffset = focusHighlightOffset,
+                                    leftPadPx = leftPadPx,
+                                    rightPadPx = rightPadPx,
+                                    contentTopPx = contentTopPx,
+                                    availWidthPx = availWidthPx,
+                                    lineHeightPx = singleLineHeightPx,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                        val focusTint = MaterialTheme.colorScheme.primary
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             if (isTwoPage) {
                                 val topY = contentTopPx
@@ -2104,6 +2216,24 @@ private fun PagedChapterSurface(
                                     start = Offset(spineCenterPx, topY),
                                     end = Offset(spineCenterPx, bottomY),
                                     strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                            val hlAlpha = focusHighlightAlpha.value
+                            if (focusRect != null && hlAlpha > 0.005f) {
+                                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                val washAlpha = (if (palette.isDark) 0.22f else 0.14f) * hlAlpha
+                                drawRoundRect(
+                                    color = focusTint.copy(alpha = washAlpha),
+                                    topLeft = Offset(focusRect.x, focusRect.y),
+                                    size = Size(focusRect.width, focusRect.height),
+                                    cornerRadius = corner,
+                                )
+                                val barW = 2.5.dp.toPx()
+                                drawRoundRect(
+                                    color = focusTint.copy(alpha = (if (palette.isDark) 0.72f else 0.55f) * hlAlpha),
+                                    topLeft = Offset(focusRect.x, focusRect.y + 2.dp.toPx()),
+                                    size = Size(barW, (focusRect.height - 4.dp.toPx()).coerceAtLeast(2f)),
+                                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
                                 )
                             }
                             for (run in pageRuns) {
@@ -2573,7 +2703,7 @@ internal fun ReaderGlassCapsule(
     val specularColor = Color.White.copy(alpha = if (palette.isDark) 0.15f else 0.65f)
     Box(
         modifier = modifier
-            .shadow(8.dp, shape, clip = false)
+            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = palette.isDark)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
             .border(0.5.dp, borderColor, shape)
@@ -2619,7 +2749,7 @@ private fun ReaderTopMenuBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 12.dp)
-            .padding(top = 6.dp),
+            .padding(top = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -2817,20 +2947,22 @@ private fun ReaderBottomBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 12.dp)
-            .padding(bottom = 10.dp),
+            .padding(bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (dragging && previewChapter != null) {
             val previewNum = sliderPos.roundToInt().coerceIn(0, chapters.lastIndex) + 1
             val previewPct = ((previewNum.toFloat() / chapters.size) * 100f).coerceIn(0f, 100f)
+            val previewShape = RoundedCornerShape(18.dp)
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = previewShape,
                 color = palette.chromeBackground.copy(alpha = 0.94f),
                 border = cardBorder,
-                shadowElevation = 6.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .widthIn(max = 560.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 10.dp)
+                    .xmShadow(XmShadowLevel.Subtle, previewShape, darkOverride = palette.isDark),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -3057,14 +3189,24 @@ private fun ReaderTocDrawer(
                 },
             ),
     ) {
+    val drawerShape = if (isTabletSideDrawer) RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) else RectangleShape
     Surface(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = if (isTabletSideDrawer) RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) else RectangleShape,
-        shadowElevation = if (isTabletSideDrawer) 12.dp else 0.dp,
+        shape = drawerShape,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .align(Alignment.CenterStart)
-            .then(if (isTabletSideDrawer) Modifier.width(380.dp).fillMaxHeight() else Modifier.fillMaxSize())
+            .then(
+                if (isTabletSideDrawer) {
+                    Modifier
+                        .width(380.dp)
+                        .fillMaxHeight()
+                        .xmShadow(XmShadowLevel.Modal, drawerShape)
+                } else {
+                    Modifier.fillMaxSize()
+                },
+            )
             .pointerInput(Unit) {},
     ) {
         Box(
@@ -3249,12 +3391,14 @@ private fun ReaderTocDrawer(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 4.dp,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(end = 16.dp, bottom = 16.dp),
+                        .padding(end = 16.dp, bottom = 16.dp)
+                        .xmShadow(XmShadowLevel.Floating, CircleShape),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -3308,6 +3452,42 @@ private data class ReaderSpread(
     val startPageIndex: Int,
     val endPageIndex: Int,
 )
+
+private data class FocusLineRect(
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+)
+
+private fun findFocusLineRect(
+    spread: ReaderSpread,
+    charOffset: Int,
+    leftPadPx: Float,
+    rightPadPx: Float,
+    contentTopPx: Float,
+    availWidthPx: Int,
+    lineHeightPx: Float,
+): FocusLineRect? {
+    if (charOffset <= 0) return null
+    fun findInSlice(slice: ReaderPageSlice, padX: Float): FocusLineRect? {
+        val line = slice.lines.firstOrNull { !it.isTitle && charOffset in it.ttsStartChar until it.ttsEndChar }
+            ?: slice.lines.firstOrNull { !it.isTitle && it.ttsStartChar >= charOffset }
+            ?: slice.lines.lastOrNull { !it.isTitle && it.ttsStartChar <= charOffset }
+            ?: return null
+        return FocusLineRect(
+            x = padX - 6f,
+            y = contentTopPx + line.yPx - 3f,
+            width = availWidthPx.toFloat() + 12f,
+            height = lineHeightPx + 6f,
+        )
+    }
+    val right = spread.right
+    if (right != null && charOffset >= right.startCharOffset) {
+        findInSlice(right, rightPadPx)?.let { return it }
+    }
+    return findInSlice(spread.left, leftPadPx)
+}
 
 private fun buildReaderSpreads(pages: List<ReaderPageSlice>, twoPage: Boolean): List<ReaderSpread> {
     if (pages.isEmpty()) return emptyList()

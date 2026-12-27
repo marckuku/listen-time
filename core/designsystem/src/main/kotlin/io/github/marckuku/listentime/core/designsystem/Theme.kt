@@ -1,6 +1,11 @@
 package io.github.marckuku.listentime.core.designsystem
 
 import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -193,6 +198,37 @@ private fun wallpaperScheme(darkTheme: Boolean): ColorScheme? =
     }
 
 /**
+ * Calm, critically-damped motion scheme: preserves gesture velocity continuity on spatial transitions
+ * while completely eliminating underdamped spring overshoot and visual wobble across phones and tablets.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Suppress("UNCHECKED_CAST")
+object XmMotionScheme : MotionScheme {
+    private val fastSpatial = spring<Any>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 900f,
+    )
+    private val defaultSpatial = spring<Any>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 520f,
+    )
+    private val slowSpatial = spring<Any>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 320f,
+    )
+    private val fastEffects = tween<Any>(durationMillis = 150, easing = FastOutSlowInEasing)
+    private val defaultEffects = tween<Any>(durationMillis = 220, easing = FastOutSlowInEasing)
+    private val slowEffects = tween<Any>(durationMillis = 300, easing = FastOutSlowInEasing)
+
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = defaultSpatial as FiniteAnimationSpec<T>
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = fastSpatial as FiniteAnimationSpec<T>
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = slowSpatial as FiniteAnimationSpec<T>
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = defaultEffects as FiniteAnimationSpec<T>
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = fastEffects as FiniteAnimationSpec<T>
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = slowEffects as FiniteAnimationSpec<T>
+}
+
+/**
  * The app theme. The wallpaper decides the accent when [dynamicColor] is on and the system offers them; otherwise a
  * [seedColor] does, and without one the neutral scheme above is used. Either way the pages keep the neutral
  * backgrounds: an accent never tints the white of the light theme. [oledBlack] makes the dark theme's surfaces pure
@@ -224,7 +260,7 @@ fun XmTheme(
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = XmMotionScheme,
             shapes = Shapes(
                 extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
                 medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp),

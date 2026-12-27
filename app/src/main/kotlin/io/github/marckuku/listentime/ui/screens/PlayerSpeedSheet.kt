@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.media.PlaybackMaxSpeed
 import io.github.marckuku.listentime.core.media.PlaybackMinSpeed
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
@@ -255,7 +256,7 @@ internal fun PlayerSpeedSheet(
                         onValueChange = { raw -> shown = snapSpeedHundredths(raw, SliderMinHundredths, SliderMaxHundredths, step) },
                         onValueChangeFinished = { commit(shown) },
                         thumb = {
-                            Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(scheme.primary, CircleShape))
+                            Box(Modifier.size(20.dp).xmShadow(XmShadowLevel.Subtle, CircleShape).background(scheme.primary, CircleShape))
                         },
                         track = { state ->
                             val span = (sliderRangeF.endInclusive - sliderRangeF.start).takeIf { it > 0f } ?: 1f
@@ -299,13 +300,11 @@ internal fun PlayerSpeedSheet(
                                 val active = preset == shown
                                 val tileBg = animateUiColor(if (active) scheme.primary else scheme.surfaceContainerHigh, "speedTileBg")
                                 val tileFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurface, "speedTileFg")
-                                val tileElev = animateUiDp(if (active) 2.dp else 0.dp, "speedTileElev")
                                 val shape = RoundedCornerShape(15.dp)
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 44.dp)
-                                        .shadow(tileElev, shape)
                                         .clip(shape)
                                         .background(tileBg)
                                         .pressable(

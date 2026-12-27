@@ -13,7 +13,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -96,7 +95,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicPlayback
@@ -1135,12 +1136,7 @@ private fun LyricLines(
                     Row(
                         modifier = Modifier
                             .heightIn(min = 32.dp)
-                            .shadow(
-                                elevation = if (glass.isDark) 6.dp else 4.dp,
-                                shape = CircleShape,
-                                ambientColor = glass.shadowAmbient,
-                                spotColor = glass.shadowSpot,
-                            )
+                            .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = glass.isDark)
                             .clip(CircleShape)
                             .background(glass.fill)
                             .border(0.6.dp, glass.border, CircleShape)

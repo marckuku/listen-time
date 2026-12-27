@@ -23,7 +23,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,6 +34,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 
 /** Applies tabular numerals (`tnum`) so counts, ranks, durations, and scores align cleanly. */
 internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
@@ -97,12 +98,7 @@ internal fun TopGlassIconButton(
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .shadow(
-                    elevation = if (palette.isDark) 6.dp else 4.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.12f),
-                )
+                .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = palette.isDark)
                 .clip(CircleShape)
                 .background(glassBrush)
                 .border(0.6.dp, edgeBrush, CircleShape),
@@ -148,12 +144,7 @@ internal fun TopGlassActionCapsule(
         Row(
             modifier = Modifier
                 .height(38.dp)
-                .shadow(
-                    elevation = if (palette.isDark) 6.dp else 4.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.12f),
-                )
+                .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = palette.isDark)
                 .clip(CircleShape)
                 .background(glassBrush)
                 .border(0.6.dp, edgeBrush, CircleShape)

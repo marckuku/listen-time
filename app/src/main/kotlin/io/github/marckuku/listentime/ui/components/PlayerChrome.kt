@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -75,6 +74,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.roundToInt
@@ -151,12 +152,7 @@ internal fun PlayerGlassIconButton(
         Box(
             modifier = Modifier
                 .size(discSize)
-                .shadow(
-                    elevation = if (glass.isDark) 6.dp else 4.dp,
-                    shape = CircleShape,
-                    ambientColor = glass.shadowAmbient,
-                    spotColor = glass.shadowSpot,
-                )
+                .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = glass.isDark)
                 .clip(CircleShape)
                 .background(glass.fill)
                 .border(0.6.dp, glass.border, CircleShape),
@@ -187,12 +183,7 @@ internal fun PlayerGlassPill(
         Row(
             modifier = Modifier
                 .height(34.dp)
-                .shadow(
-                    elevation = if (glass.isDark) 6.dp else 4.dp,
-                    shape = CircleShape,
-                    ambientColor = glass.shadowAmbient,
-                    spotColor = glass.shadowSpot,
-                )
+                .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = glass.isDark)
                 .clip(CircleShape)
                 .background(glass.fill)
                 .border(0.6.dp, glass.border, CircleShape)
@@ -246,12 +237,8 @@ internal fun Modifier.frostedDock(radius: Dp): Modifier {
 @Composable
 internal fun Modifier.glassDock(radius: Dp, glass: PlayerGlassStyle = rememberPlayerGlassStyle()): Modifier {
     val shape = RoundedCornerShape(radius)
-    return shadow(
-        elevation = if (glass.isDark) 10.dp else 8.dp,
-        shape = shape,
-        ambientColor = glass.shadowAmbient,
-        spotColor = glass.shadowSpot,
-    ).clip(shape)
+    return xmShadow(XmShadowLevel.Floating, shape, darkOverride = glass.isDark)
+        .clip(shape)
         .background(glass.fill)
         .border(0.6.dp, glass.border, shape)
 }
@@ -630,10 +617,8 @@ internal fun UnifiedPlayerCover(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                shadowElevation = UnifiedPlayerCoverElevation.toPx()
-                this.shape = shape
-                clip = true
-            },
+            }
+            .xmShadow(XmShadowLevel.Hero, shape),
         shape,
     )
 }
@@ -906,12 +891,7 @@ internal fun UnifiedPlayButton(
     Box(
         modifier = modifier
             .size(size)
-            .shadow(
-                elevation = 8.dp,
-                shape = CircleShape,
-                ambientColor = scheme.primary.copy(alpha = 0.28f),
-                spotColor = scheme.primary.copy(alpha = 0.34f),
-            )
+            .xmShadow(XmShadowLevel.Floating, CircleShape, tint = scheme.primary)
             .clip(CircleShape)
             .background(scheme.primary)
             .pressable(onClick = onClick, role = Role.Button, onClickLabel = label),

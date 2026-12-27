@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -44,6 +43,8 @@ import io.github.marckuku.listentime.browse.AnchorListing
 import io.github.marckuku.listentime.browse.AnchorListingState
 import io.github.marckuku.listentime.browse.AnchorViewModel
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.model.AnchorProfile
 import io.github.marckuku.listentime.library.LibraryToggle
 import io.github.marckuku.listentime.ui.components.*
@@ -146,7 +147,7 @@ private fun AnchorHero(profile: AnchorProfile, follow: LibraryToggle, onFollow: 
                     profile.avatarUrl,
                     Modifier
                         .size(74.dp)
-                        .shadow(6.dp, CircleShape)
+                        .xmShadow(XmShadowLevel.Subtle, CircleShape)
                         .border(2.dp, scheme.surface.copy(alpha = 0.85f), CircleShape),
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

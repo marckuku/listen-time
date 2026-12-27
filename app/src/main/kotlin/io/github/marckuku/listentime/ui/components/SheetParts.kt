@@ -253,7 +253,6 @@ internal fun HoldStepPill(
         color = pillBg,
         contentColor = pillFg,
         border = BorderStroke(0.5.dp, pillBorder),
-        shadowElevation = animateUiDp(if (enabled) 1.dp else 0.dp, "stepPillElev"),
         modifier = modifier.semantics {
             role = Role.Button
             contentDescription = description

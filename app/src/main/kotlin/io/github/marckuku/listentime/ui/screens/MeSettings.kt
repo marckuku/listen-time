@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +35,6 @@ import io.github.marckuku.listentime.ui.components.XmSwitch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -280,8 +280,10 @@ private fun PreferenceChoice(modules: ContentModules, onSelect: (ContentPreferen
             .selectableGroup().padding(3.dp),
     ) {
         Box(
-            Modifier.offset(x = x).shadow(1.dp, CircleShape).clip(CircleShape)
-                .background(palette.raisedSurface).size(PreferenceCell),
+            Modifier.offset(x = x).clip(CircleShape)
+                .background(palette.raisedSurface)
+                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), CircleShape)
+                .size(PreferenceCell),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(PreferenceCellGap)) {
             cells.forEach { option ->

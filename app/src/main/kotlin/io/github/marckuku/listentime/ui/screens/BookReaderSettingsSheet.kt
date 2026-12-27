@@ -60,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -79,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.book.model.DefaultReaderPresets
 import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
@@ -1379,7 +1380,7 @@ internal fun ReaderSlider(
         onValueChangeFinished = onValueChangeFinished,
         modifier = modifier.semantics { contentDescription = label },
         thumb = {
-            Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(tint, CircleShape))
+            Box(Modifier.size(20.dp).xmShadow(XmShadowLevel.Subtle, CircleShape).background(tint, CircleShape))
         },
         track = { state ->
             val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f

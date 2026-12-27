@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 fun <S> XmSwap(
     target: S,
     modifier: Modifier = Modifier,
-    scale: Float = 0.8f,
+    scale: Float = 0.94f,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable (S) -> Unit,
 ) {
@@ -29,8 +29,8 @@ fun <S> XmSwap(
         targetState = target,
         modifier = modifier,
         transitionSpec = {
-            (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = scale)) togetherWith
-                (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = scale)) using
+            (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultEffectsSpec(), initialScale = scale)) togetherWith
+                (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastEffectsSpec(), targetScale = scale)) using
                 SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec() }
         },
         contentAlignment = contentAlignment,
