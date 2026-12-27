@@ -1,5 +1,9 @@
 package io.github.marckuku.listentime.core.designsystem
 
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +25,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,16 +54,30 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 
 private val FloatingSheetMaxWidth = 480.dp
 private val FloatingSheetShape = RoundedCornerShape(28.dp)
+
+@Composable
+private fun rememberSheetAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+}
 
 /**
  * A modal bottom sheet whose text follows the size picked in 设置.
@@ -181,8 +205,40 @@ fun XmSideSheet(
         0.5.dp,
         if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
     )
+    val animated = rememberSheetAnimationsEnabled()
+    val slideOffsetPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val progress = remember { Animatable(if (animated) 0f else 1f) }
+    val scope = rememberCoroutineScope()
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    var dismissing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (animated) {
+            progress.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+
+    val dismissWithAnimation: () -> Unit = {
+        if (!dismissing) {
+            dismissing = true
+            if (animated) {
+                scope.launch {
+                    try {
+                        progress.animateTo(0f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                    } finally {
+                        latestDismiss()
+                    }
+                }
+            } else {
+                latestDismiss()
+            }
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = dismissWithAnimation,
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
@@ -191,13 +247,14 @@ fun XmSideSheet(
         ),
     ) {
         XmSheetTextScale {
+            val p = progress.value.coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismissRequest,
+                        onClick = dismissWithAnimation,
                     )
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(16.dp),
@@ -207,6 +264,10 @@ fun XmSideSheet(
                     modifier = modifier
                         .width(width)
                         .fillMaxHeight()
+                        .graphicsLayer {
+                            alpha = p
+                            translationX = (1f - p) * slideOffsetPx
+                        }
                         .xmShadow(XmShadowLevel.Modal, FloatingSheetShape, darkOverride = isDark)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -281,6 +342,16 @@ fun XmAlertDialog(
         if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
     )
 
+    val animated = rememberSheetAnimationsEnabled()
+    val progress = remember { Animatable(if (animated) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (animated) {
+            progress.animateTo(1f, tween(durationMillis = 180, easing = FastOutSlowInEasing))
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -292,6 +363,7 @@ fun XmAlertDialog(
         ),
     ) {
         XmSheetTextScale {
+            val p = progress.value.coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .then(
@@ -312,6 +384,12 @@ fun XmAlertDialog(
                     modifier = modifier
                         .widthIn(min = 280.dp, max = 380.dp)
                         .fillMaxWidth()
+                        .graphicsLayer {
+                            val s = 0.96f + 0.04f * p
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                        }
                         .xmShadow(XmShadowLevel.Modal, resolvedShape, darkOverride = isDark)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },

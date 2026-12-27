@@ -95,6 +95,7 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.book.model.BookJson
@@ -970,12 +971,14 @@ internal fun BookReaderOverlayHost(
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    // Lock the opening anchor only when opened directly from the bookshelf so non-shelf entries never jump to a corner.
-    val openAnchor = remember(book.bookUrl, fallbackRect, useShelfAnchor) {
-        if (!useShelfAnchor) null
+    // On large screens, use a calm scale-fade instead of stretching a small bookshelf cover across 12 inches.
+    val allow3dCover = useShelfAnchor && !LocalWindowSpec.current.isDualPane
+    // Lock the opening anchor only when opened directly from the bookshelf on compact/medium screens.
+    val openAnchor = remember(book.bookUrl, fallbackRect, allow3dCover) {
+        if (!allow3dCover) null
         else (fallbackRect ?: coverRegistry[book.bookUrl])?.takeIf { it.width > 1f && it.height > 1f }
     }
-    val hasCoverAnchor = useShelfAnchor && openAnchor != null
+    val hasCoverAnchor = allow3dCover && openAnchor != null
     val progress = remember(book.bookUrl, useShelfAnchor) {
         Animatable(if (animationsEnabled) 0f else 1f)
     }
@@ -987,7 +990,7 @@ internal fun BookReaderOverlayHost(
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = if (hasCoverAnchor) 520 else 260,
+                    durationMillis = if (hasCoverAnchor) 380 else 220,
                     easing = FastOutSlowInEasing,
                 ),
             )
@@ -997,7 +1000,7 @@ internal fun BookReaderOverlayHost(
 
     LaunchedEffect(closing) {
         if (!closing) return@LaunchedEffect
-        val closeAnchor = if (useShelfAnchor) {
+        val closeAnchor = if (allow3dCover) {
             (coverRegistry[book.bookUrl] ?: openAnchor)?.takeIf { it.width > 1f && it.height > 1f }
         } else {
             null
@@ -1006,7 +1009,7 @@ internal fun BookReaderOverlayHost(
             progress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(
-                    durationMillis = if (closeAnchor != null) 440 else 210,
+                    durationMillis = if (closeAnchor != null) 320 else 180,
                     easing = FastOutSlowInEasing,
                 ),
             )
@@ -1018,7 +1021,7 @@ internal fun BookReaderOverlayHost(
         val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         // Opening uses the locked original shelf slot; closing follows the book's updated shelf slot only when anchored.
-        val anchor = if (!useShelfAnchor) null else {
+        val anchor = if (!allow3dCover) null else {
             (if (closing) coverRegistry[book.bookUrl] ?: openAnchor else openAnchor)
                 ?.takeIf { it.width > 1f && it.height > 1f }
         }

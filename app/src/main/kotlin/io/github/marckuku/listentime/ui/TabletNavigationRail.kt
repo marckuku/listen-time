@@ -1,7 +1,12 @@
 package io.github.marckuku.listentime.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
@@ -66,7 +71,7 @@ internal fun TabletNavigationRail(
     val effectiveExpanded = expanded && canExpand
     val width by animateDpAsState(
         targetValue = if (effectiveExpanded) ExpandedRailWidth else CollapsedRailWidth,
-        animationSpec = if (animate) motion.fastSpatialSpec() else snap(),
+        animationSpec = if (animate) motion.defaultSpatialSpec() else snap(),
         label = "railWidth",
     )
 
@@ -106,7 +111,11 @@ internal fun TabletNavigationRail(
                         tint = colors.onSurfaceVariant,
                     )
                 }
-                if (effectiveExpanded) {
+                AnimatedVisibility(
+                    visible = effectiveExpanded,
+                    enter = if (animate) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
+                    exit = if (animate) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
+                ) {
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleMedium,
@@ -129,7 +138,15 @@ internal fun TabletNavigationRail(
                     if (active) colors.primary.copy(alpha = if (isDark) 0.16f else 0.11f) else Color.Transparent,
                     "railBg",
                 )
-                if (effectiveExpanded) {
+                AnimatedContent(
+                    targetState = effectiveExpanded,
+                    transitionSpec = {
+                        val spec = if (animate) motion.fastEffectsSpec<Float>() else snap()
+                        fadeIn(spec) togetherWith fadeOut(spec)
+                    },
+                    label = "railItemLayout",
+                ) { isExpanded ->
+                if (isExpanded) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -184,6 +201,7 @@ internal fun TabletNavigationRail(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
                 }
             }
         }

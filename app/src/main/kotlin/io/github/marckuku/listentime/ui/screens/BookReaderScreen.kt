@@ -1581,31 +1581,78 @@ private fun PagedChapterSurface(
         val prevOffset = if (hasPrev) 1 else 0
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
-        val targetRealPage = remember(chapterIndex, rawPages, pages, isTwoPage, initialCharPos, startAtLastPage) {
-            when {
-                startAtLastPage -> pages.lastIndex
-                (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null -> {
-                    val rawIdx = findSpeakingPageIndex(rawPages, speakingParaIndex, speakingCharOffset)
-                    if (rawIdx >= 0) (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
-                    else {
-                        val posRaw = rawPages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, rawPages.lastIndex)
-                        (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
-                    }
-                }
-                else -> {
-                    val posRaw = rawPages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, rawPages.lastIndex)
+        // Keep a layout-independent character anchor across portrait/landscape, two-page, and font reflows
+        // so rotating or resizing never corrupts reading position or triggers double jumps.
+        var anchorCharOffset by remember(chapterIndex, body, title) {
+            mutableIntStateOf(
+                if (startAtLastPage) rawPages.lastOrNull()?.startCharOffset ?: initialCharPos
+                else initialCharPos,
+            )
+        }
+        var anchorFromLastPage by remember(chapterIndex, body, title) {
+            mutableStateOf(startAtLastPage)
+        }
+
+        val targetRealPage = when {
+            anchorFromLastPage -> pages.lastIndex
+            (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null -> {
+                val rawIdx = findSpeakingPageIndex(rawPages, speakingParaIndex, speakingCharOffset)
+                if (rawIdx >= 0) (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
+                else {
+                    val posRaw = rawPages.indexOfLast { it.startCharOffset <= anchorCharOffset }.coerceIn(0, rawPages.lastIndex)
                     (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
                 }
             }
+            else -> {
+                val posRaw = rawPages.indexOfLast { it.startCharOffset <= anchorCharOffset }.coerceIn(0, rawPages.lastIndex)
+                (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
+            }
         }
 
-        // Key PagerState on chapterIndex so crossing a chapter sentinel swaps directly onto frame 0 of the
-        // pixel-identical target page (first page of next chapter or last page of previous chapter) with zero flash.
-        key(chapterIndex, body, title) {
+        val paginationLayoutKey = remember(
+            availWidthPx,
+            availHeightPx,
+            isTwoPage,
+            settings.fontSizeSp,
+            settings.titleSizeOffsetSp,
+            settings.fontWeight,
+            settings.letterSpacingEm,
+            settings.lineHeightMultiplier,
+            settings.paragraphSpacingDp,
+            settings.paragraphIndent,
+            settings.justifyText,
+            settings.titleCenter,
+            prevOffset,
+            hasNext,
+        ) {
+            listOf(
+                availWidthPx,
+                availHeightPx,
+                isTwoPage,
+                settings.fontSizeSp,
+                settings.titleSizeOffsetSp,
+                settings.fontWeight,
+                settings.letterSpacingEm,
+                settings.lineHeightMultiplier,
+                settings.paragraphSpacingDp,
+                settings.paragraphIndent,
+                settings.justifyText,
+                settings.titleCenter,
+                prevOffset,
+                hasNext,
+            )
+        }
+
+        // Key PagerState on chapter content AND pagination geometry so crossing a chapter sentinel or
+        // rotating portrait <-> landscape lands directly on frame 0 of the exact target spread with zero flash
+        // and never runs stale page indices against the new page array.
+        key(chapterIndex, body, title, paginationLayoutKey) {
+        val initialPagerPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
         val pagerState = rememberPagerState(
-            initialPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0)),
+            initialPage = initialPagerPage,
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
+        var hasTurnedInLayout by remember { mutableStateOf(false) }
 
         // Track target page with a monotonic turnToken so rapid consecutive taps never deadlock turnAnimating,
         // never snap backward, and animate seamlessly across chapter boundaries.
@@ -1734,15 +1781,6 @@ private fun PagedChapterSurface(
             onBindVolumeKeys({ latestTurnPrev() }, { latestTurnNext() })
         }
 
-        // Re-align page index only when typography/layout settings change pages.size within the same chapter.
-        LaunchedEffect(pages.size) {
-            val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
-            if (pagerState.currentPage != dest && !turnAnimating) {
-                targetPage = dest
-                pagerState.scrollToPage(dest)
-            }
-        }
-
         LaunchedEffect(pagerState.settledPage, hasPrev, hasNext, pages.size) {
             val p = pagerState.settledPage
             val wasAutoFollow = autoFollowTargetPage == p || latestPendingReturn
@@ -1762,7 +1800,17 @@ private fun PagedChapterSurface(
                     val realIdx = (p - prevOffset).coerceIn(0, pages.lastIndex)
                     val spread = pages[realIdx]
                     val slice = spread.left
-                    onPageChanged(slice.startCharOffset)
+                    val initialMount = !hasTurnedInLayout && p == initialPagerPage
+                    if (!initialMount) {
+                        hasTurnedInLayout = true
+                        anchorFromLastPage = false
+                        anchorCharOffset = slice.startCharOffset
+                        onPageChanged(slice.startCharOffset)
+                    } else if (anchorFromLastPage) {
+                        anchorFromLastPage = false
+                        anchorCharOffset = slice.startCharOffset
+                        onPageChanged(slice.startCharOffset)
+                    }
                     val firstPara = slice.lines.firstOrNull()?.paraIndex ?: -1
                     val startTtsOffset = if (slice.isTitlePage) -1 else slice.ttsStartCharOffset
                     onVisiblePositionChanged(firstPara, startTtsOffset)

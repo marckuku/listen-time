@@ -16,10 +16,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 
 /** How far a card shrinks while it is held. */
-private const val PressedScale = 0.96f
+private const val PressedScale = 0.975f
 
 /**
- * The press effect for cards and tiles: no ripple, the element shrinks a little while held and springs back on release.
+ * The press effect for cards and tiles: no ripple, the element settles subtly while held and glides back on release.
  * Without animations it stays still. List rows stay flat without ripple via [quietClickable]. A 48dp touch target is the caller's job.
  */
 fun Modifier.pressable(
@@ -36,7 +36,7 @@ fun Modifier.pressable(
     val guardedClick = if (debounceMs > 0L) rememberSingleClick(debounceMs, onClick) else onClick
     val scale by animateFloatAsState(
         targetValue = if (pressed && animated) PressedScale else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "press",
     )
     this
