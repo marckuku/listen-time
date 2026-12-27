@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -1521,19 +1522,9 @@ private fun PagedChapterSurface(
             )
         }
 
-        // Snapshot the current reading anchor ONLY on chapter entry or when pagination geometry changes
-        // (portrait <-> landscape, single <-> two-page, font/margin changes). Normal page turns never re-paginate.
-        val paginationSplitAnchor = remember(chapterIndex, body, title, paginationGeometryKey) {
-            when {
-                anchorFromLastPage -> 0
-                (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null && speakingCharOffset > 0 ->
-                    speakingCharOffset
-                anchorCharOffset > 0 -> anchorCharOffset
-                else -> 0
-            }
-        }
-
-        val paginated = remember(
+        // Standard full-chapter pagination from char 0 (matching Kindle / Apple Books / WeChat Read / Legado):
+        // every page and two-page spread stays completely filled with zero artificial blank gaps.
+        val rawPages = remember(
             title,
             body,
             availWidthPx,
@@ -1545,7 +1536,6 @@ private fun PagedChapterSurface(
             paraGapPx,
             settings.paragraphIndent,
             settings.justifyText,
-            paginationSplitAnchor,
         ) {
             paginateChapter(
                 measurer = measurer,
@@ -1560,10 +1550,8 @@ private fun PagedChapterSurface(
                 widthPx = availWidthPx,
                 heightPx = availHeightPx,
                 paragraphGapPx = paraGapPx,
-                anchorCharOffset = paginationSplitAnchor,
             )
         }
-        val rawPages = paginated.pages
 
         val prevRawPages = remember(
             prevChapterTitle,
@@ -1592,7 +1580,7 @@ private fun PagedChapterSurface(
                     widthPx = availWidthPx,
                     heightPx = availHeightPx,
                     paragraphGapPx = paraGapPx,
-                ).pages
+                )
             } else {
                 emptyList()
             }
@@ -1624,36 +1612,66 @@ private fun PagedChapterSurface(
                     widthPx = availWidthPx,
                     heightPx = availHeightPx,
                     paragraphGapPx = paraGapPx,
-                ).pages
+                )
             } else {
                 emptyList()
             }
         }
 
-        val pages = remember(rawPages, isTwoPage, paginated.anchoredPageIndex) {
-            buildReaderSpreads(rawPages, isTwoPage, paginated.anchoredPageIndex)
-        }
+        val pages = remember(rawPages, isTwoPage) { buildReaderSpreads(rawPages, isTwoPage) }
         val prevPages = remember(prevRawPages, isTwoPage) { buildReaderSpreads(prevRawPages, isTwoPage) }
         val nextPages = remember(nextRawPages, isTwoPage) { buildReaderSpreads(nextRawPages, isTwoPage) }
 
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
+        // Subtle 1.2s auto-fading focus wash on the exact previous first line after rotation / layout reflow
+        // so the reader's eyes immediately lock onto where they left off inside standard full-page spreads.
+        val animationsEnabled = rememberAnimationsEnabled()
+        var lastGeometryKey by remember(chapterIndex, body, title) { mutableStateOf<Any?>(null) }
+        var focusHighlightOffset by remember(chapterIndex, body, title) { mutableIntStateOf(-1) }
+        var focusHighlightNonce by remember(chapterIndex, body, title) { mutableIntStateOf(0) }
+        val focusHighlightAlpha = remember(chapterIndex, body, title) { Animatable(0f) }
+
+        LaunchedEffect(paginationGeometryKey) {
+            val prev = lastGeometryKey
+            lastGeometryKey = paginationGeometryKey
+            if (prev != null && prev != paginationGeometryKey && !anchorFromLastPage && anchorCharOffset > 0) {
+                focusHighlightOffset = anchorCharOffset
+                focusHighlightNonce++
+            }
+        }
+        LaunchedEffect(focusHighlightNonce) {
+            if (focusHighlightNonce <= 0 || focusHighlightOffset <= 0) return@LaunchedEffect
+            if (animationsEnabled) {
+                focusHighlightAlpha.snapTo(1f)
+                delay(450L)
+                focusHighlightAlpha.animateTo(0f, tween(durationMillis = 750, easing = EaseOutCubic))
+            } else {
+                focusHighlightAlpha.snapTo(0.85f)
+                delay(900L)
+                focusHighlightAlpha.snapTo(0f)
+            }
+            focusHighlightOffset = -1
+        }
+
         val targetRealPage = when {
             anchorFromLastPage -> pages.lastIndex
             (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null -> {
                 val rawIdx = findSpeakingPageIndex(rawPages, speakingParaIndex, speakingCharOffset)
-                if (rawIdx >= 0) findSpreadIndexForRawPage(pages, rawIdx)
-                else findSpreadIndexForRawPage(pages, paginated.anchoredPageIndex)
+                if (rawIdx >= 0) (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
+                else {
+                    val posRaw = rawPages.indexOfLast { it.startCharOffset <= anchorCharOffset }.coerceIn(0, rawPages.lastIndex)
+                    (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
+                }
             }
-            paginationSplitAnchor > 0 -> findSpreadIndexForRawPage(pages, paginated.anchoredPageIndex)
             else -> {
                 val posRaw = rawPages.indexOfLast { it.startCharOffset <= anchorCharOffset }.coerceIn(0, rawPages.lastIndex)
-                findSpreadIndexForRawPage(pages, posRaw)
+                (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
             }
         }
 
         // Key PagerState on chapter content AND pagination geometry so crossing a chapter sentinel or
-        // rotating portrait <-> landscape lands directly on frame 0 of the exact anchored spread with zero flash
+        // rotating portrait <-> landscape lands directly on frame 0 of the target spread with zero flash
         // and never runs stale page indices against the new page array.
         key(chapterIndex, body, title, paginationGeometryKey, prevOffset, hasNext) {
         val initialPagerPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
@@ -1719,7 +1737,7 @@ private fun PagedChapterSurface(
         fun findSpeakingSpreadIndex(paraIdx: Int?, charOff: Int): Int {
             val rawIdx = findSpeakingPageIndex(rawPages, paraIdx, charOff)
             if (rawIdx < 0) return -1
-            return findSpreadIndexForRawPage(pages, rawIdx)
+            return (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
         }
 
         fun notifyManualTurn(targetPagerIndex: Int) {
@@ -1814,6 +1832,10 @@ private fun PagedChapterSurface(
                         hasTurnedInLayout = true
                         anchorFromLastPage = false
                         anchorCharOffset = slice.startCharOffset
+                        if (focusHighlightOffset > 0) {
+                            focusHighlightOffset = -1
+                            focusHighlightAlpha.snapTo(0f)
+                        }
                         onPageChanged(slice.startCharOffset)
                     } else if (anchorFromLastPage) {
                         anchorFromLastPage = false
@@ -2153,6 +2175,37 @@ private fun PagedChapterSurface(
                         val emphasis = settings.narrationEmphasis()
                         val activePara = speakingParaIndex.takeIf { renderChapterIndex == chapterIndex }
                         val spineLineColor = palette.muted.copy(alpha = if (palette.isDark) 0.14f else 0.12f)
+                        val singleLineHeightPx = remember(bodyLineStyle) {
+                            measurer.measure("Ag", bodyLineStyle).size.height.toFloat() // ui-text: data
+                        }
+                        val focusRect = remember(
+                            renderSpread,
+                            isPrevSentinel,
+                            isNextSentinel,
+                            realIdx,
+                            targetRealPage,
+                            focusHighlightOffset,
+                            leftPadPx,
+                            rightPadPx,
+                            contentTopPx,
+                            availWidthPx,
+                            singleLineHeightPx,
+                        ) {
+                            if (!isPrevSentinel && !isNextSentinel && realIdx == targetRealPage && focusHighlightOffset > 0) {
+                                findFocusLineRect(
+                                    spread = renderSpread,
+                                    charOffset = focusHighlightOffset,
+                                    leftPadPx = leftPadPx,
+                                    rightPadPx = rightPadPx,
+                                    contentTopPx = contentTopPx,
+                                    availWidthPx = availWidthPx,
+                                    lineHeightPx = singleLineHeightPx,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                        val focusTint = MaterialTheme.colorScheme.primary
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             if (isTwoPage) {
                                 val topY = contentTopPx
@@ -2163,6 +2216,24 @@ private fun PagedChapterSurface(
                                     start = Offset(spineCenterPx, topY),
                                     end = Offset(spineCenterPx, bottomY),
                                     strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                            val hlAlpha = focusHighlightAlpha.value
+                            if (focusRect != null && hlAlpha > 0.005f) {
+                                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                val washAlpha = (if (palette.isDark) 0.22f else 0.14f) * hlAlpha
+                                drawRoundRect(
+                                    color = focusTint.copy(alpha = washAlpha),
+                                    topLeft = Offset(focusRect.x, focusRect.y),
+                                    size = Size(focusRect.width, focusRect.height),
+                                    cornerRadius = corner,
+                                )
+                                val barW = 2.5.dp.toPx()
+                                drawRoundRect(
+                                    color = focusTint.copy(alpha = (if (palette.isDark) 0.72f else 0.55f) * hlAlpha),
+                                    topLeft = Offset(focusRect.x, focusRect.y + 2.dp.toPx()),
+                                    size = Size(barW, (focusRect.height - 4.dp.toPx()).coerceAtLeast(2f)),
+                                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
                                 )
                             }
                             for (run in pageRuns) {
@@ -3382,44 +3453,56 @@ private data class ReaderSpread(
     val endPageIndex: Int,
 )
 
-private data class PaginatedChapter(
-    val pages: List<ReaderPageSlice>,
-    val anchoredPageIndex: Int,
+private data class FocusLineRect(
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
 )
 
-private fun buildReaderSpreads(
-    pages: List<ReaderPageSlice>,
-    twoPage: Boolean,
-    anchorPageIndex: Int = 0,
-): List<ReaderSpread> {
+private fun findFocusLineRect(
+    spread: ReaderSpread,
+    charOffset: Int,
+    leftPadPx: Float,
+    rightPadPx: Float,
+    contentTopPx: Float,
+    availWidthPx: Int,
+    lineHeightPx: Float,
+): FocusLineRect? {
+    if (charOffset <= 0) return null
+    fun findInSlice(slice: ReaderPageSlice, padX: Float): FocusLineRect? {
+        val line = slice.lines.firstOrNull { !it.isTitle && charOffset in it.ttsStartChar until it.ttsEndChar }
+            ?: slice.lines.firstOrNull { !it.isTitle && it.ttsStartChar >= charOffset }
+            ?: slice.lines.lastOrNull { !it.isTitle && it.ttsStartChar <= charOffset }
+            ?: return null
+        return FocusLineRect(
+            x = padX - 6f,
+            y = contentTopPx + line.yPx - 3f,
+            width = availWidthPx.toFloat() + 12f,
+            height = lineHeightPx + 6f,
+        )
+    }
+    val right = spread.right
+    if (right != null && charOffset >= right.startCharOffset) {
+        findInSlice(right, rightPadPx)?.let { return it }
+    }
+    return findInSlice(spread.left, leftPadPx)
+}
+
+private fun buildReaderSpreads(pages: List<ReaderPageSlice>, twoPage: Boolean): List<ReaderSpread> {
     if (pages.isEmpty()) return emptyList()
     if (!twoPage) {
         return pages.mapIndexed { idx, slice -> ReaderSpread(slice, null, idx, idx) }
     }
-    val split = anchorPageIndex.coerceIn(0, pages.lastIndex)
-    val out = ArrayList<ReaderSpread>((pages.size + 2) / 2)
-    var i = 0
-    while (i < split) {
-        val left = pages[i]
-        val right = if (i + 1 < split) pages[i + 1] else null
-        out.add(ReaderSpread(left, right, i, if (right != null) i + 1 else i))
-        i += if (right != null) 2 else 1
+    return pages.chunked(2).mapIndexed { spreadIdx, pair ->
+        val start = spreadIdx * 2
+        ReaderSpread(
+            left = pair[0],
+            right = pair.getOrNull(1),
+            startPageIndex = start,
+            endPageIndex = start + pair.lastIndex,
+        )
     }
-    i = split
-    while (i < pages.size) {
-        val left = pages[i]
-        val right = pages.getOrNull(i + 1)
-        out.add(ReaderSpread(left, right, i, if (right != null) i + 1 else i))
-        i += if (right != null) 2 else 1
-    }
-    return out
-}
-
-private fun findSpreadIndexForRawPage(spreads: List<ReaderSpread>, rawPageIndex: Int): Int {
-    if (spreads.isEmpty() || rawPageIndex < 0) return 0
-    return spreads.indexOfFirst { rawPageIndex in it.startPageIndex..it.endPageIndex }
-        .takeIf { it >= 0 }
-        ?: spreads.lastIndex
 }
 
 /**
@@ -3580,8 +3663,7 @@ private fun paginateChapter(
     widthPx: Int,
     heightPx: Int,
     paragraphGapPx: Float,
-    anchorCharOffset: Int = 0,
-): PaginatedChapter {
+): List<ReaderPageSlice> {
     val constraints = Constraints(maxWidth = widthPx)
     val prefixLen = indentSpaces.coerceIn(0, 2)
     val rawParagraphs = formatParagraphs(body, indentSpaces)
@@ -3622,7 +3704,7 @@ private fun paginateChapter(
     }
 
     if (rawParagraphs.isEmpty()) {
-        return PaginatedChapter(listOf(finalizeSlice(curLines, 0)), anchoredPageIndex = 0)
+        return listOf(finalizeSlice(curLines, 0))
     }
 
     fun flushPage(nextStartOffset: Int) {
@@ -3634,41 +3716,33 @@ private fun paginateChapter(
         curPageStartOffset = nextStartOffset
     }
 
-    fun layoutTextChunk(
-        chunkText: String,
-        paraIdx: Int,
-        baseOffset: Int,
-        stripPrefix: Int,
-        cleanLen: Int,
-        isFirstChunkOfPara: Boolean,
-        isLastChunkOfPara: Boolean,
-    ) {
-        if (chunkText.isEmpty()) return
-        val layout = measurer.measure(chunkText, bodyStyle, constraints = constraints)
+    var runningTtsOffset = 0
+    for ((paraIdx, para) in rawParagraphs.withIndex()) {
+        val cleanParaLen = (para.length - prefixLen).coerceAtLeast(0)
+        val layout = measurer.measure(para, bodyStyle, constraints = constraints)
         val lineCount = layout.lineCount
         for (lineIdx in 0 until lineCount) {
-            val isFirstLineOfPara = isFirstChunkOfPara && lineIdx == 0
-            val isLastLineOfPara = isLastChunkOfPara && lineIdx == lineCount - 1
+            val isFirstLineOfPara = lineIdx == 0
+            val isLastLineOfPara = lineIdx == lineCount - 1
             val gapBefore = if (isFirstLineOfPara && curLines.isNotEmpty() && !curLines.last().isTitle) {
                 paragraphGapPx
             } else {
                 0f
             }
 
-            val s = layout.getLineStart(lineIdx)
-            val e = layout.getLineEnd(lineIdx, visibleEnd = true).coerceIn(s, chunkText.length)
-            val lineStartOffset = baseOffset + (s - stripPrefix).coerceIn(0, cleanLen)
-
             if (curY + gapBefore + singleBodyH > heightPx && curLines.isNotEmpty()) {
-                flushPage(lineStartOffset)
+                val sliceStart = layout.getLineStart(lineIdx)
+                flushPage(runningTtsOffset + (sliceStart - prefixLen).coerceAtLeast(0))
             } else {
                 curY += gapBefore
             }
 
-            val lineText = chunkText.substring(s, e)
+            val s = layout.getLineStart(lineIdx)
+            val e = layout.getLineEnd(lineIdx, visibleEnd = true).coerceIn(s, para.length)
+            val lineText = para.substring(s, e)
             if (lineText.isNotEmpty()) {
-                val ttsStart = baseOffset + (s - stripPrefix).coerceIn(0, cleanLen)
-                val ttsEnd = baseOffset + (e - stripPrefix).coerceIn(0, cleanLen)
+                val ttsStart = runningTtsOffset + (s - prefixLen).coerceIn(0, cleanParaLen)
+                val ttsEnd = runningTtsOffset + (e - prefixLen).coerceIn(0, cleanParaLen)
                 curLines.add(
                     RenderedLine(
                         text = lineText,
@@ -3683,79 +3757,13 @@ private fun paginateChapter(
             }
             curY += bodyStep
         }
-    }
-
-    val wantAnchor = anchorCharOffset > 0
-    var anchorApplied = !wantAnchor
-    var anchoredPageIndex = 0
-    var runningTtsOffset = 0
-    for ((paraIdx, para) in rawParagraphs.withIndex()) {
-        val cleanParaLen = (para.length - prefixLen).coerceAtLeast(0)
-        if (!anchorApplied && anchorCharOffset <= runningTtsOffset) {
-            if (curLines.isNotEmpty()) {
-                flushPage(runningTtsOffset)
-            } else {
-                curPageStartOffset = runningTtsOffset
-            }
-            anchoredPageIndex = pages.size
-            anchorApplied = true
-            layoutTextChunk(
-                chunkText = para,
-                paraIdx = paraIdx,
-                baseOffset = runningTtsOffset,
-                stripPrefix = prefixLen,
-                cleanLen = cleanParaLen,
-                isFirstChunkOfPara = true,
-                isLastChunkOfPara = true,
-            )
-        } else if (!anchorApplied && anchorCharOffset < runningTtsOffset + cleanParaLen) {
-            val localSplit = (anchorCharOffset - runningTtsOffset).coerceIn(1, cleanParaLen - 1)
-            val beforeText = para.substring(0, prefixLen + localSplit)
-            val afterText = para.substring(prefixLen + localSplit)
-            layoutTextChunk(
-                chunkText = beforeText,
-                paraIdx = paraIdx,
-                baseOffset = runningTtsOffset,
-                stripPrefix = prefixLen,
-                cleanLen = localSplit,
-                isFirstChunkOfPara = true,
-                isLastChunkOfPara = false,
-            )
-            if (curLines.isNotEmpty()) {
-                flushPage(anchorCharOffset)
-            } else {
-                curPageStartOffset = anchorCharOffset
-            }
-            anchoredPageIndex = pages.size
-            anchorApplied = true
-            layoutTextChunk(
-                chunkText = afterText,
-                paraIdx = paraIdx,
-                baseOffset = anchorCharOffset,
-                stripPrefix = 0,
-                cleanLen = cleanParaLen - localSplit,
-                isFirstChunkOfPara = false,
-                isLastChunkOfPara = true,
-            )
-        } else {
-            layoutTextChunk(
-                chunkText = para,
-                paraIdx = paraIdx,
-                baseOffset = runningTtsOffset,
-                stripPrefix = prefixLen,
-                cleanLen = cleanParaLen,
-                isFirstChunkOfPara = true,
-                isLastChunkOfPara = true,
-            )
-        }
         runningTtsOffset += cleanParaLen + 1
     }
 
     if (curLines.isNotEmpty() || pages.isEmpty()) {
         pages.add(finalizeSlice(curLines, curPageStartOffset))
     }
-    val resolvedAnchorPage = if (anchorApplied) anchoredPageIndex.coerceIn(0, pages.lastIndex) else pages.lastIndex
-    return PaginatedChapter(pages = pages, anchoredPageIndex = resolvedAnchorPage)
+    return pages
 }
 
 @Composable
