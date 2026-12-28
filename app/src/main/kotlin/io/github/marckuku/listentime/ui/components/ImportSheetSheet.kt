@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.MusicLibrary
+import io.github.marckuku.listentime.core.media.SheetImportSource
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.plugin.ImportedSheet
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
@@ -138,7 +139,14 @@ fun ImportSheetSheet(
                         val name = sheet.title
                             ?: sheet.songs.firstOrNull { it.album.isNotBlank() }?.album
                             ?: platform
-                        val id = library.createSheet(name)
+                        val id = library.createSheet(
+                            name = name,
+                            importSource = SheetImportSource(
+                                platform = platform,
+                                url = value,
+                                syncedAtMs = System.currentTimeMillis(),
+                            ),
+                        )
                         library.addSongs(id, sheet.songs)
                         onCreated(id)
                     }
@@ -332,5 +340,145 @@ private fun PickedRow(icon: ImageVector, @StringRes label: Int, onClick: () -> U
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
             fontWeight = FontWeight.Medium,
         )
+    }
+}
+
+/**
+ * Configures or updates the remote sync source (plugin + link) for an existing user playlist,
+ * allowing both newly imported and legacy playlists to sync manually on demand.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SheetSyncSourceSheet(
+    plugins: List<InstalledPlugin>,
+    current: SheetImportSource?,
+    onDismiss: () -> Unit,
+    onSaveAndSync: (SheetImportSource) -> Unit,
+    onUnlink: () -> Unit,
+) {
+    val capable = remember(plugins) { plugins.filter { it.enabled && ImportMode.Sheet.method in it.info.methods } }
+    var url by rememberSaveable(current?.url) { mutableStateOf(current?.url.orEmpty()) }
+    var chosen by rememberSaveable(current?.platform) { mutableStateOf(current?.platform) }
+    val context = LocalContext.current
+    val plugin = capable.firstOrNull { it.platform == chosen } ?: capable.firstOrNull()
+    val link = url.trim()
+    val found = remember(link, capable) { linkIn(link) }
+    val value = found ?: link
+    LaunchedEffect(found, capable) {
+        if (found != null) pluginFor(found, capable, chosen)?.let { chosen = it.platform }
+    }
+
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.music_sheet_sync_link),
+            onDismiss = dismiss,
+        )
+        if (capable.isEmpty()) {
+            Text(
+                text = stringResource(R.string.music_import_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            if (current != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    SettingsPillButton(
+                        label = stringResource(R.string.music_sheet_sync_unlink),
+                        danger = true,
+                        onClick = { onUnlink(); dismiss() },
+                    )
+                }
+            }
+            return@FloatingSheet
+        }
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = sheetRaisedSurfaceColor(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    XmTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        modifier = Modifier.weight(1f),
+                        label = stringResource(R.string.music_import_link),
+                        supportingText = found?.takeIf { it != link },
+                        imeAction = ImeAction.Done,
+                        onImeAction = {
+                            val platform = plugin?.platform
+                            if (platform != null && value.isNotEmpty()) {
+                                onSaveAndSync(SheetImportSource(platform, value, current?.syncedAtMs))
+                            }
+                        },
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                            if (!text.isNullOrBlank()) url = text.trim()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.heightIn(min = 50.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                    ) { Text(stringResource(R.string.music_import_paste)) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    capable.forEach { candidate ->
+                        BrowsePillChip(
+                            label = candidate.platform,
+                            selected = candidate.platform == plugin?.platform,
+                            onClick = { chosen = candidate.platform },
+                            role = Role.RadioButton,
+                        )
+                    }
+                }
+                val hints = plugin?.hints(ImportMode.Sheet.method).orEmpty()
+                if (hints.isNotEmpty()) {
+                    Text(
+                        hints.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        ) {
+            if (current != null) {
+                SettingsPillButton(
+                    label = stringResource(R.string.music_sheet_sync_unlink),
+                    danger = true,
+                    onClick = { onUnlink(); dismiss() },
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = {
+                    val platform = plugin?.platform ?: return@Button
+                    if (value.isNotEmpty()) {
+                        onSaveAndSync(SheetImportSource(platform, value, current?.syncedAtMs))
+                    }
+                },
+                enabled = value.isNotEmpty() && plugin != null,
+                shape = RoundedCornerShape(14.dp),
+            ) { Text(stringResource(R.string.music_sheet_sync_save)) }
+        }
     }
 }

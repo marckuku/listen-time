@@ -33,6 +33,21 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
+/** Recorded remote source for an imported playlist so the user can manually re-sync it later. */
+data class SheetImportSource(
+    val platform: String,
+    val url: String,
+    val syncedAtMs: Long? = null,
+)
+
+/** Diff and snapshot returned by [MusicLibrary.syncImportedSheet] so callers can display feedback and undo. */
+data class SheetSyncResult(
+    val added: Int,
+    val removed: Int,
+    val previousSongs: List<MusicItem>,
+    val previousSource: SheetImportSource?,
+)
+
 /** A sheet the user made. [cover] is one the user chose; without it the first song's cover shows, as in MusicFree. */
 data class UserSheet(
     val id: String,
@@ -40,6 +55,7 @@ data class UserSheet(
     val cover: String?,
     val createdAtMs: Long,
     val songs: List<MusicItem>,
+    val importSource: SheetImportSource? = null,
 ) {
     val coverUrl: String? get() = cover ?: songs.firstOrNull()?.artwork
 }
@@ -175,10 +191,56 @@ class MusicLibrary internal constructor(private val directory: File, private val
     fun sheetFlow(id: String): Flow<UserSheet?> = sheets.map { list -> list.firstOrNull { it.id == id } }.distinctUntilChanged()
 
     /** Creates an empty sheet at the top of the list and returns its id. */
-    fun createSheet(name: String): String {
-        val sheet = UserSheet(UUID.randomUUID().toString(), name.trim(), null, clock(), emptyList())
+    fun createSheet(name: String, importSource: SheetImportSource? = null): String {
+        val sheet = UserSheet(UUID.randomUUID().toString(), name.trim(), null, clock(), emptyList(), importSource)
         mutate { library -> library.copy(sheets = listOf(sheet) + library.sheets) }
         return sheet.id
+    }
+
+    /** Associates, updates, or clears the remote sync source of a user sheet. */
+    fun setSheetImportSource(id: String, source: SheetImportSource?) {
+        mutate { library -> library.withSheet(id) { if (it.importSource == source) it else it.copy(importSource = source) } }
+    }
+
+    /**
+     * Syncs a user sheet against [remoteSongs] fetched from [sourcePlatform]:
+     * adds new songs, removes songs from [sourcePlatform] that are no longer in [remoteSongs],
+     * and preserves songs the user manually added from other platforms.
+     */
+    fun syncImportedSheet(id: String, remoteSongs: List<MusicItem>, sourcePlatform: String): SheetSyncResult? {
+        var result: SheetSyncResult? = null
+        val syncedAt = clock()
+        val remoteUnique = remoteSongs.distinctBy { it.key }
+        val remoteKeys = remoteUnique.mapTo(HashSet()) { it.key }
+        mutate { library ->
+            library.withSheet(id) { sheet ->
+                val existing = sheet.songs
+                val existingKeys = existing.mapTo(HashSet()) { it.key }
+                val extras = existing.filter { it.platform != sourcePlatform && it.key !in remoteKeys }
+                val nextSongs = remoteUnique + extras
+                val added = remoteUnique.count { it.key !in existingKeys }
+                val removed = existing.count { it.platform == sourcePlatform && it.key !in remoteKeys }
+                val prevSource = sheet.importSource
+                val nextSource = prevSource?.copy(platform = sourcePlatform, syncedAtMs = syncedAt)
+                result = SheetSyncResult(
+                    added = added,
+                    removed = removed,
+                    previousSongs = existing,
+                    previousSource = prevSource,
+                )
+                sheet.copy(songs = nextSongs, importSource = nextSource)
+            }
+        }
+        return result
+    }
+
+    /** Restores a sheet's songs and sync source snapshot (used to undo a sync). */
+    fun restoreSyncedSheet(id: String, songs: List<MusicItem>, source: SheetImportSource?) {
+        mutate { library ->
+            library.withSheet(id) { sheet ->
+                sheet.copy(songs = songs, importSource = source)
+            }
+        }
     }
 
     fun renameSheet(id: String, name: String) {
@@ -274,12 +336,24 @@ class MusicLibrary internal constructor(private val directory: File, private val
         liked = songsOf(root["liked"]),
         sheets = (root["sheets"] as? JsonArray).orEmpty().mapNotNull { element ->
             val sheet = element as? JsonObject ?: return@mapNotNull null
+            val importPlatform = sheet.string("importPlatform")?.takeIf { it.isNotBlank() }
+            val importUrl = sheet.string("importUrl")?.takeIf { it.isNotBlank() }
+            val importSource = if (importPlatform != null && importUrl != null) {
+                SheetImportSource(
+                    platform = importPlatform,
+                    url = importUrl,
+                    syncedAtMs = (sheet["importSyncedAt"] as? JsonPrimitive)?.longOrNull,
+                )
+            } else {
+                null
+            }
             UserSheet(
                 id = sheet.string("id") ?: return@mapNotNull null,
                 name = sheet.string("name").orEmpty(),
                 cover = sheet.string("cover"),
                 createdAtMs = (sheet["createdAt"] as? JsonPrimitive)?.longOrNull ?: 0L,
                 songs = songsOf(sheet["songs"]),
+                importSource = importSource,
             )
         }.distinctBy { it.id },
         starred = (root["starred"] as? JsonArray).orEmpty().mapNotNull { element ->
@@ -343,6 +417,11 @@ class MusicLibrary internal constructor(private val directory: File, private val
                 put("name", sheet.name)
                 sheet.cover?.let { put("cover", it) }
                 put("createdAt", sheet.createdAtMs)
+                sheet.importSource?.let { src ->
+                    put("importPlatform", src.platform)
+                    put("importUrl", src.url)
+                    src.syncedAtMs?.let { put("importSyncedAt", it) }
+                }
                 put("songs", JsonArray(sheet.songs.map { it.raw }))
             }
         }))

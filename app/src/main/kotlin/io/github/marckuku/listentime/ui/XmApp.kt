@@ -734,6 +734,8 @@ internal fun XmAppContent(
                                     onPlay = { songs, index, source -> music.playback.playList(songs, index, source = source) },
                                     onPlayNext = { music.playback.addNext(it) },
                                     playingKey = playingSong?.key,
+                                    plugins = installedPlugins,
+                                    onImportSheet = music.catalog::importSheet,
                                 )
                             }
                         }
