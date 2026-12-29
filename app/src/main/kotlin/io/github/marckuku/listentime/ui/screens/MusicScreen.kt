@@ -150,7 +150,11 @@ fun MusicScreen(
                 val pageCurrent = pageSupporting.firstOrNull { it.platform == source } ?: pageSupporting.firstOrNull()
                 Column(Modifier.fillMaxSize()) {
                     if (pageCurrent == null) {
-                        MusicMessage(R.string.music_unsupported, R.string.plugins_title, onPlugins, filled = false)
+                        if (hasSearchable && onSearch != null) {
+                            MusicMessage(R.string.music_search_only_empty, R.string.music_go_search, onSearch, filled = true)
+                        } else {
+                            MusicMessage(R.string.music_unsupported, R.string.plugins_title, onPlugins, filled = false)
+                        }
                     } else {
                         when (pageMode) {
                             MusicMode.Recommend -> RecommendPane(pageCurrent.platform, browse) { onOpenSheet(it, false) }

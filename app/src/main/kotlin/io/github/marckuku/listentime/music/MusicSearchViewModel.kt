@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.music
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -55,9 +56,12 @@ fun InstalledPlugin.searchTypes(): List<SearchType> {
     return if (first != null && first in declared) listOf(first) + (declared - first) else declared
 }
 
-/** Resolves the active aggregate platforms: user's saved selection if set, otherwise the first 5 enabled sources. */
+/** Resolves the active aggregate platforms: user's saved selection if still active, otherwise the first 5 enabled sources. */
 fun resolveAggregatePlatforms(sources: List<InstalledPlugin>, savedScope: Set<String>?): List<InstalledPlugin> {
-    if (savedScope != null) return sources.filter { it.platform in savedScope }
+    if (savedScope != null) {
+        val matched = sources.filter { it.platform in savedScope }
+        if (matched.isNotEmpty()) return matched
+    }
     return sources.take(DefaultAggregateLimit)
 }
 
@@ -163,6 +167,7 @@ class MusicSearchViewModel(private val catalog: MusicCatalog, private val histor
             val buckets = LinkedHashMap<String, List<PluginMedia>>()
             platforms.forEach { buckets[it] = emptyList() }
             var anySucceeded = false
+            var anyNetworkError = false
             val bucketLock = Any()
 
             try {
@@ -174,7 +179,9 @@ class MusicSearchViewModel(private val catalog: MusicCatalog, private val histor
                                     catalog.search(platform, keyword, 1, type)
                                 } catch (cancel: CancellationException) {
                                     throw cancel
-                                } catch (_: Exception) {
+                                } catch (e: Exception) {
+                                    Log.w("MusicSearch", "Aggregate search failed for $platform: ${e.message}")
+                                    if (classifySearchError(e) == "network") synchronized(bucketLock) { anyNetworkError = true }
                                     null
                                 }
                             }
@@ -186,7 +193,7 @@ class MusicSearchViewModel(private val catalog: MusicCatalog, private val histor
                                     interleave(platforms, buckets)
                                 }
                                 edit(key) {
-                                    it.copy(items = merged, page = 1, loading = false, failed = false, isEnd = true)
+                                    it.copy(items = merged, page = 1, loading = false, failed = false, errorCode = null, isEnd = true)
                                 }
                             }
                         }
@@ -198,6 +205,7 @@ class MusicSearchViewModel(private val catalog: MusicCatalog, private val histor
                         page = if (anySucceeded) 1 else 0,
                         loading = false,
                         failed = !anySucceeded,
+                        errorCode = if (anySucceeded) null else if (anyNetworkError) "network" else "plugin_source",
                         isEnd = true,
                     )
                 }
@@ -241,7 +249,7 @@ class MusicSearchViewModel(private val catalog: MusicCatalog, private val histor
     private fun load(key: Pair<String, SearchType>) {
         val keyword = mutable.value.keyword ?: return
         val page = (mutable.value.results[key]?.page ?: 0) + 1
-        edit(key) { it.copy(loading = true, failed = false) }
+        edit(key) { it.copy(loading = true, failed = false, errorCode = null) }
         jobs[key] = viewModelScope.launch {
             try {
                 val result = catalog.search(key.first, keyword, page, key.second)
@@ -249,13 +257,24 @@ class MusicSearchViewModel(private val catalog: MusicCatalog, private val histor
                 edit(key) {
                     val items = (it.items + result.items).distinctBy { item -> item.id }
                     val added = items.size > it.items.size
-                    it.copy(items = items, page = page, loading = false, isEnd = result.isEnd || !added)
+                    it.copy(items = items, page = page, loading = false, errorCode = null, isEnd = result.isEnd || !added)
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                if (mutable.value.keyword == keyword) edit(key) { it.copy(loading = false, failed = true) }
+            } catch (e: Exception) {
+                Log.w("MusicSearch", "Search failed for ${key.first} (${key.second.key}): ${e.message}")
+                val code = classifySearchError(e)
+                if (mutable.value.keyword == keyword) edit(key) { it.copy(loading = false, failed = true, errorCode = code) }
             }
+        }
+    }
+
+    private fun classifySearchError(e: Exception): String {
+        val msg = e.message.orEmpty().lowercase()
+        return if ("timeout" in msg || "network" in msg || "econnaborted" in msg || "err_network" in msg) {
+            "network"
+        } else {
+            "plugin_source"
         }
     }
 

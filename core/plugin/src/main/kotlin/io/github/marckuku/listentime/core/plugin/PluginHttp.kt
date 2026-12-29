@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.core.plugin
 
+import android.util.Log
 import java.io.InterruptedIOException
 import java.util.Base64
 import kotlin.coroutines.resumeWithException
@@ -41,14 +42,17 @@ class PluginHttp(base: OkHttpClient) {
         val request = Json.parseToJsonElement(requestJson).jsonObject
         val call = try {
             newCall(request)
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            Log.w(LogTag, "Invalid plugin request URL: ${e.message}")
             return error("network")
         }
         return try {
             call.await().use { reply(it, request.flag("binary") == true) }
-        } catch (_: InterruptedIOException) {
+        } catch (e: InterruptedIOException) {
+            Log.w(LogTag, "Timeout ${call.request().method} ${call.request().url.host}: ${e.message}")
             error("timeout")
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            Log.w(LogTag, "Network error ${call.request().method} ${call.request().url.host}: ${e.message}")
             error("network")
         }
     }
@@ -64,7 +68,9 @@ class PluginHttp(base: OkHttpClient) {
         if (contentType == null && body != null && method !in BodylessMethods) builder.header("Content-Type", "text/plain;charset=UTF-8")
         builder.method(method, if (method in BodylessMethods) null else body ?: ByteArray(0).toRequestBody(null))
 
-        val timeout = request.long("timeout")?.takeIf { it > 0 } ?: DefaultTimeoutMs
+        // MusicFree's bundled axios defaults to 2000ms, which kills whole OkHttp calls (DNS + TLS + read) on mobile/VPN.
+        val requestedTimeout = request.long("timeout")?.takeIf { it > 0 }
+        val timeout = requestedTimeout?.coerceAtLeast(MinTimeoutMs) ?: DefaultTimeoutMs
         val ownCookie = headers.keys.any { it.equals("cookie", true) }
         val redirects = (request.int("maxRedirects") ?: 5) > 0
         val tuned = client.newBuilder()
@@ -109,8 +115,11 @@ class PluginHttp(base: OkHttpClient) {
     private fun JsonObject.flag(name: String) = (this[name] as? JsonPrimitive)?.booleanOrNull
 
     private companion object {
+        const val LogTag = "PluginHttp"
         val BodylessMethods = setOf("GET", "HEAD")
 
+        /** Floor timeout so plugins inheriting MusicFree's 2s default do not falsely fail on mobile networks. */
+        const val MinTimeoutMs = 8_000L
         /** Used when a plugin asks for no timeout; a request must not stay open forever. */
         const val DefaultTimeoutMs = 60_000L
         const val MaxBodyBytes = 32 * 1024 * 1024

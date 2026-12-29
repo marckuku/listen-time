@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.music
 
 import android.content.res.Resources
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,20 +19,44 @@ import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.core.plugin.PluginManager
 import io.github.marckuku.listentime.core.plugin.PluginProtocol
+import io.github.marckuku.listentime.core.plugin.PluginRole
 import io.github.marckuku.listentime.core.plugin.PluginSubscription
 import io.github.marckuku.listentime.core.plugin.ProtocolSettings
 import io.github.marckuku.listentime.core.plugin.ResolverConfig
+import io.github.marckuku.listentime.core.plugin.SearchType
+import io.github.marckuku.listentime.core.plugin.linkName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Sentinel source key representing aggregate search across multiple enabled catalog plugins. */
 const val AggregateSearchSource = "__all__"
+
+/** Live availability check result for one installed plugin. */
+sealed interface PluginProbeStatus {
+    data object Checking : PluginProbeStatus
+    data class Ok(val latencyMs: Long) : PluginProbeStatus
+    data object Ready : PluginProbeStatus
+    data object Empty : PluginProbeStatus
+    data object Timeout : PluginProbeStatus
+    data object NetworkError : PluginProbeStatus
+    data object SourceError : PluginProbeStatus
+}
 
 /** What the 插件 page reports once an action finishes. */
 sealed interface PluginEvent {
@@ -70,6 +95,13 @@ class PluginsViewModel(private val app: XmApplication, private val manager: Plug
     private val mutableEvents = Channel<PluginEvent>(Channel.BUFFERED)
     val events: Flow<PluginEvent> = mutableEvents.receiveAsFlow()
 
+    private val mutableProbeResults = MutableStateFlow<Map<String, PluginProbeStatus>>(emptyMap())
+    val probeResults: StateFlow<Map<String, PluginProbeStatus>> = mutableProbeResults.asStateFlow()
+
+    private val mutableProbing = MutableStateFlow(false)
+    val probing: StateFlow<Boolean> = mutableProbing.asStateFlow()
+    private var probeJob: Job? = null
+
     private val browsePrefs = app.musicBrowsePrefs
 
     /** The plugin 推荐 and 榜单 were last shown from (decoupled from search). */
@@ -102,7 +134,101 @@ class PluginsViewModel(private val app: XmApplication, private val manager: Plug
         manager.installFiles(files.mapNotNull { (name, code) -> code?.let { name to it } }, progress) + unreadable
     }
 
-    fun installLink(url: String) = work(update = false) { manager.installLink(url, it) }
+    fun installLink(url: String, saveSubscription: Boolean = false) = work(update = false) { progress ->
+        val clean = url.trim()
+        if (saveSubscription && clean.substringBefore('?').substringBefore('#').lowercase().endsWith(".json")) {
+            val existing = subscriptions.value
+            if (existing.none { it.url == clean }) {
+                manager.setSubscriptions(existing + PluginSubscription(linkName(clean), clean))
+            }
+        }
+        manager.installLink(clean, progress)
+    }
+
+    /** Adds [subscription] to the saved subscription list and immediately installs its plugins. */
+    fun addSubscriptionAndInstall(subscription: PluginSubscription) {
+        val cleanUrl = subscription.url.trim()
+        if (cleanUrl.isEmpty()) return
+        val sub = PluginSubscription(subscription.name.trim(), cleanUrl)
+        viewModelScope.launch {
+            val current = subscriptions.value
+            if (current.none { it.url == cleanUrl }) {
+                manager.setSubscriptions(current + sub)
+            }
+            installLink(cleanUrl, saveSubscription = false)
+        }
+    }
+
+    /** Checks availability of all enabled plugins concurrently. */
+    fun checkAll() {
+        val targets = plugins.value.orEmpty().filter { it.enabled }
+        if (targets.isEmpty()) return
+        runProbe(targets)
+    }
+
+    /** Checks availability of a single installed plugin. */
+    fun checkPlugin(platform: String) {
+        val target = plugins.value.orEmpty().firstOrNull { it.platform == platform && it.enabled } ?: return
+        runProbe(listOf(target))
+    }
+
+    private fun runProbe(targets: List<InstalledPlugin>) {
+        probeJob?.cancel()
+        mutableProbing.value = true
+        mutableProbeResults.update { current ->
+            current + targets.associate { it.platform to PluginProbeStatus.Checking }
+        }
+        probeJob = viewModelScope.launch {
+            try {
+                val sem = Semaphore(ProbeConcurrency)
+                coroutineScope {
+                    targets.map { plugin ->
+                        async {
+                            val result = sem.withPermit { probeOne(plugin) }
+                            mutableProbeResults.update { it + (plugin.platform to result) }
+                        }
+                    }.awaitAll()
+                }
+            } finally {
+                mutableProbing.value = false
+            }
+        }
+    }
+
+    private suspend fun probeOne(plugin: InstalledPlugin): PluginProbeStatus {
+        val start = SystemClock.elapsedRealtime()
+        return try {
+            val status = withTimeoutOrNull(ProbeTimeoutMs) {
+                when {
+                    "search" in plugin.info.methods -> {
+                        val page = app.musicCatalog.search(plugin.platform, ProbeQuery, 1, SearchType.Music)
+                        if (page.items.isNotEmpty()) PluginProbeStatus.Ok(SystemClock.elapsedRealtime() - start)
+                        else PluginProbeStatus.Empty
+                    }
+                    "getTopLists" in plugin.info.methods -> {
+                        val lists = app.musicCatalog.topLists(plugin.platform)
+                        if (lists.isNotEmpty()) PluginProbeStatus.Ok(SystemClock.elapsedRealtime() - start)
+                        else PluginProbeStatus.Empty
+                    }
+                    plugin.role == PluginRole.Resolver -> {
+                        val loaded = manager.host(plugin.platform)?.load()
+                        if (loaded?.usable == true) PluginProbeStatus.Ready else PluginProbeStatus.SourceError
+                    }
+                    else -> PluginProbeStatus.Ready
+                }
+            }
+            status ?: PluginProbeStatus.Timeout
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty().lowercase()
+            when {
+                "timeout" in msg || "econnaborted" in msg -> PluginProbeStatus.Timeout
+                "network" in msg || "err_network" in msg -> PluginProbeStatus.NetworkError
+                else -> PluginProbeStatus.SourceError
+            }
+        }
+    }
 
     fun update(platform: String) = work(update = true) { listOf(manager.update(platform)) }
 
@@ -194,6 +320,10 @@ class PluginsViewModel(private val app: XmApplication, private val manager: Plug
     } ?: uri.lastPathSegment.orEmpty()
 
     companion object {
+        private const val ProbeConcurrency = 4
+        private const val ProbeTimeoutMs = 10_000L
+        private const val ProbeQuery = "a"
+
         fun factory(app: XmApplication) = viewModelFactory { initializer { PluginsViewModel(app, app.plugins) } }
     }
 }

@@ -60,13 +60,41 @@ fun interface SongBestSourceResolver {
     suspend fun resolveBest(song: MusicItem, qualities: List<MusicQuality>): Pair<MusicQuality, ResolvedSong>?
 }
 
-/** Attempt-aware source resolver that skips previously failed URLs/scopes for stream-level failover. */
+/** Outcome of one source resolution or playback attempt for the current song. */
+enum class ResolveOutcome {
+    Success,
+    NoLink,
+    PreviewClip,
+    Timeout,
+    NetworkError,
+    PlaybackFailed,
+    Error,
+}
+
+/** Live status while resolving a song's playback source. */
+data class ResolveProgress(
+    val sourceName: String,
+    val isCrossSource: Boolean = false,
+)
+
+/** One candidate source tried while opening the current song. */
+data class ResolveAttemptRecord(
+    val sourceName: String,
+    val sourcePlatform: String? = null,
+    val outcome: ResolveOutcome,
+    val quality: MusicQuality? = null,
+    val isCrossSource: Boolean = false,
+)
+
+/** Attempt-aware source resolver that skips previously failed URLs/scopes and reports live progress/trace. */
 fun interface SongAttemptResolver {
     suspend fun resolveAttempt(
         song: MusicItem,
         qualities: List<MusicQuality>,
         failedUrls: Set<String>,
         failedScopes: Set<String>,
+        onProgress: (ResolveProgress) -> Unit,
+        onAttempt: (ResolveAttemptRecord) -> Unit,
     ): Pair<MusicQuality, ResolvedSong>?
 }
 
@@ -94,6 +122,12 @@ data class MusicPlaybackState(
     val resolverPlatform: String? = null,
     val resolverName: String? = null,
     val isCrossSource: Boolean = false,
+    /** Non-null while resolving a playback URL, naming the source currently being tried. */
+    val resolveProgress: ResolveProgress? = null,
+    /** Ordered trace of sources tried for the current song. */
+    val resolveTrace: List<ResolveAttemptRecord> = emptyList(),
+    /** True during the brief grace period before auto-skipping a failed song in continuous playback. */
+    val autoSkipping: Boolean = false,
 )
 
 /**

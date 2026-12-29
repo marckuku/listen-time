@@ -555,15 +555,11 @@ internal fun XmAppContent(
                                                     )
                                                 }
                                                 MeSettingSection.Music -> if (app != null) {
-                                                    val protocolSettings = plugins?.protocolSettings?.collectAsStateWithLifecycle()?.value
-                                                        ?: io.github.marckuku.listentime.core.plugin.ProtocolSettings()
                                                     MusicSettingsPage(
                                                         pluginCount = installedPlugins.count { it.enabled },
                                                         quality = app.musicQuality,
                                                         cache = app.musicMediaCache,
                                                         onPlugins = { navigator.push(AppRoute.Plugins) },
-                                                        protocols = protocolSettings,
-                                                        onProtocolToggle = plugins?.let { vm -> { protocol, enabled -> vm.setProtocolEnabled(protocol, enabled) } },
                                                         onBack = {},
                                                     )
                                                 }
@@ -837,16 +833,12 @@ internal fun XmAppContent(
                     }
                     entry<AppRoute.MusicSettings> {
                         val app = LocalContext.current.applicationContext as XmApplication
-                        val protocolSettings = plugins?.protocolSettings?.collectAsStateWithLifecycle()?.value
-                            ?: io.github.marckuku.listentime.core.plugin.ProtocolSettings()
                         Surface(Modifier.fillMaxSize()) {
                             MusicSettingsPage(
                                 pluginCount = installedPlugins.count { it.enabled },
                                 quality = app.musicQuality,
                                 cache = app.musicMediaCache,
                                 onPlugins = { navigator.push(AppRoute.Plugins) },
-                                protocols = protocolSettings,
-                                onProtocolToggle = plugins?.let { vm -> { protocol, enabled -> vm.setProtocolEnabled(protocol, enabled) } },
                                 onBack = { navigator.pop() },
                             )
                         }
