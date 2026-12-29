@@ -598,18 +598,25 @@ class MusicPlayback(
             val player = withTimeoutOrNull(5_000) { engine.filterNotNull().first() }
             if (request != revision) return@launch
             if (player == null) return@launch fail(request, PlayerUnavailable)
-            var found: Pair<MusicQuality, ResolvedSong>? = cachedCopy(song) ?: takePrefetched(song)
+            val cached = cachedCopy(song)
+            val prefetchedHit = if (cached == null) takePrefetched(song) else null
+            var found: Pair<MusicQuality, ResolvedSong>? = cached ?: prefetchedHit?.let { it.quality to it.source }
             if (found != null) {
-                recordAttempt(
-                    request,
-                    ResolveAttemptRecord(
-                        sourceName = found.second.resolverName.orEmpty(),
-                        sourcePlatform = found.second.resolverPlatform,
-                        outcome = ResolveOutcome.Success,
-                        quality = found.first,
-                        isCrossSource = found.second.isCrossSource,
-                    ),
-                )
+                val trace = prefetchedHit?.trace.orEmpty()
+                if (trace.isNotEmpty()) {
+                    recordAttempts(request, trace)
+                } else {
+                    recordAttempt(
+                        request,
+                        ResolveAttemptRecord(
+                            sourceName = found.second.resolverName.orEmpty(),
+                            sourcePlatform = found.second.resolverPlatform,
+                            outcome = ResolveOutcome.Success,
+                            quality = found.first,
+                            isCrossSource = found.second.isCrossSource,
+                        ),
+                    )
+                }
             } else {
                 found = resolveAttempt(request, song, qualityOrder(preferredQuality()))
                 if (request != revision) return@launch
@@ -675,6 +682,15 @@ class MusicPlayback(
         scope.launch(Dispatchers.Main.immediate) {
             if (request != revision) return@launch
             resolveTraceBuffer += record
+            mutableState.value = mutableState.value.copy(resolveTrace = resolveTraceBuffer.toList())
+        }
+    }
+
+    private fun recordAttempts(request: Long, records: List<ResolveAttemptRecord>) {
+        if (records.isEmpty()) return
+        scope.launch(Dispatchers.Main.immediate) {
+            if (request != revision) return@launch
+            resolveTraceBuffer += records
             mutableState.value = mutableState.value.copy(resolveTrace = resolveTraceBuffer.toList())
         }
     }
@@ -1000,10 +1016,14 @@ class MusicPlayback(
             val qualities = qualityOrder(preferredQuality())
             val expectedScope = cacheScope(next)
             if (withContext(Dispatchers.IO) { qualities.any { mediaCache.isCached(cacheKey(next, it, expectedScope)) } }) return@launch
-            val found = resolveBest(next, qualities) ?: return@launch
+            val trace = mutableListOf<ResolveAttemptRecord>()
+            val found = resolveForPrefetch(next, qualities) { record ->
+                synchronized(trace) { trace += record }
+            } ?: return@launch
             if (request != revision) return@launch
             val (candidate, source) = found
-            prefetched = Prefetched(next.key, candidate, source, source.resolverScope(), SystemClock.elapsedRealtime())
+            val traceSnapshot = synchronized(trace) { trace.toList() }
+            prefetched = Prefetched(next.key, candidate, source, expectedScope, traceSnapshot, SystemClock.elapsedRealtime())
             val key = cacheKey(next, candidate, source) ?: return@launch
             mediaCache.rememberSource(key, source.url)
             prefetchKey = key
@@ -1011,20 +1031,44 @@ class MusicPlayback(
         }
     }
 
+    private suspend fun resolveForPrefetch(
+        song: MusicItem,
+        qualities: List<MusicQuality>,
+        onAttempt: (ResolveAttemptRecord) -> Unit,
+    ): Pair<MusicQuality, ResolvedSong>? {
+        attemptResolver?.let { ar ->
+            return try {
+                ar.resolveAttempt(
+                    song = song,
+                    qualities = qualities,
+                    failedUrls = emptySet(),
+                    failedScopes = emptySet(),
+                    onProgress = {},
+                    onAttempt = onAttempt,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return resolveBest(song, qualities)
+    }
+
     /**
      * The link found for [song] while it was cached as the next song: kept while the whole song is on disk, since then
      * the link is not read, or for [PrefetchLinkMs] otherwise, as plugin links expire.
      */
-    private suspend fun takePrefetched(song: MusicItem): Pair<MusicQuality, ResolvedSong>? {
+    private suspend fun takePrefetched(song: MusicItem): Prefetched? {
         val expectedScope = cacheScope(song)
-        val saved = prefetched?.takeIf { it.songKey == song.key && it.scope == expectedScope } ?: return null
+        val saved = prefetched?.takeIf { it.songKey == song.key && it.expectedScope == expectedScope } ?: return null
         prefetched = null
         val recent = SystemClock.elapsedRealtime() - saved.foundAt < PrefetchLinkMs
         // Reading the disk, which on first use opens the cache and scans it.
         val onDisk = !recent && withContext(Dispatchers.IO) {
             cacheKey(song, saved.quality, saved.source)?.let(mediaCache::isCached) == true
         }
-        return if (recent || onDisk) saved.quality to saved.source else null
+        return if (recent || onDisk) saved else null
     }
 
     private fun unload() {
@@ -1174,7 +1218,8 @@ private class Prefetched(
     val songKey: String,
     val quality: MusicQuality,
     val source: ResolvedSong,
-    val scope: String,
+    val expectedScope: String,
+    val trace: List<ResolveAttemptRecord>,
     val foundAt: Long,
 )
 
