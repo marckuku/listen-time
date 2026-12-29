@@ -115,6 +115,7 @@ internal object Endpoints {
     val FollowAnchor = Endpoint(Host.Mobile, "POST", "/fans/follow", playbackTicket = true, resultRequired = true)
     val AnchorFollowings = web("/revision/user/following")
     val TrackComments = read(Host.Mobile, "/comment-mobile/v1/track/comment/{ts}", Login.Optional)
+    val TrackCommentReplies = web("/revision/comment/queryReplies")
     val CommentCreate = Endpoint(Host.Mobile, "POST", "/comment-mobile/v1/create")
     val CommentLike = Endpoint(Host.Mobile, "POST", "/comment-mobile/like")
     val CommentDelete = Endpoint(Host.Mobile, "POST", "/mobile/comment/delete/{ts}")

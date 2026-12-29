@@ -5,6 +5,8 @@ import io.github.marckuku.listentime.core.model.AlbumDetail
 import io.github.marckuku.listentime.core.model.AlbumReplies
 import io.github.marckuku.listentime.core.model.AlbumReply
 import io.github.marckuku.listentime.core.model.AlbumReview
+import io.github.marckuku.listentime.core.model.AlbumReviewBadge
+import io.github.marckuku.listentime.core.model.AlbumReviewBadgeKind
 import io.github.marckuku.listentime.core.model.AlbumReviews
 import io.github.marckuku.listentime.core.model.AlbumScore
 import io.github.marckuku.listentime.core.model.AlbumSimilar
@@ -152,15 +154,16 @@ class XmlyAlbum(private val http: XmlyHttp) {
         val data = reviewReader.obj(http.call(Endpoints.AlbumReviews, null, System.currentTimeMillis(), query = query)["data"])
         val pagination = reviewReader.obj(data["comments"])
         val lastPage = checkedPagination(pagination, page, ReviewPageSize)
+        val total = reviewReader.countInt(pagination["totalCount"])
         val items = mutableListOf<AlbumReview>()
         val seen = HashSet<String>()
-        fun add(row: JsonObject) {
-            val review = review(row)
+        fun add(row: JsonObject, pinned: Boolean = false) {
+            val review = review(row, pinned)
             if (seen.add(review.id)) items += review
         }
-        if (page == 1 && present(data["ToppedComment"])) add(reviewReader.obj(data["ToppedComment"]))
+        if (page == 1 && present(data["ToppedComment"])) add(reviewReader.obj(data["ToppedComment"]), pinned = true)
         for (row in reviewReader.rows(pagination["list"], ReviewPageSize)) add(row)
-        return AlbumReviews(score(data), items, page, hasMore = page < lastPage)
+        return AlbumReviews(score(data), items, page, hasMore = page < lastPage, total = total)
     }
 
     /** One page of replies under the review [commentId]. */
@@ -173,17 +176,18 @@ class XmlyAlbum(private val http: XmlyHttp) {
         if (present(data["RootComment"]) && review(reviewReader.obj(data["RootComment"])).id != root) reviewReader.invalid()
         val pagination = reviewReader.obj(data["commentReplys"])
         val lastPage = checkedPagination(pagination, page, ReviewPageSize)
+        val total = reviewReader.countInt(pagination["totalCount"])
         val items = mutableListOf<AlbumReply>()
         val seen = HashSet<String>()
         for (row in reviewReader.rows(pagination["list"], ReviewPageSize)) {
             val reply = reply(row, root)
             if (seen.add(reply.id)) items += reply
         }
-        return AlbumReplies(items, page, hasMore = page < lastPage)
+        return AlbumReplies(items, page, hasMore = page < lastPage, total = total)
     }
 
     /** One review. A reply reference without text is accepted and dropped, as the original app drops it. */
-    private fun review(row: JsonObject): AlbumReview {
+    private fun review(row: JsonObject, pinned: Boolean = false): AlbumReview {
         val id = xmlyIdentifier(reviewReader.anyText(row["commentId"]))
         val content = stringOf(row["content"]) ?: reviewReader.invalid()
         val replies = row["replies"]
@@ -210,6 +214,9 @@ class XmlyAlbum(private val http: XmlyHttp) {
             avatarUrl = avatar(row["smallHeader"]),
             highQuality = reviewReader.boolean(row["isHighQuality"]) == true,
             preview = preview,
+            region = reviewReader.text(row["region"]),
+            badges = reviewBadges(row["userTags"]),
+            pinned = pinned,
         )
     }
 
@@ -225,7 +232,37 @@ class XmlyAlbum(private val http: XmlyHttp) {
             avatarUrl = avatar(row["smallHeader"]),
             parentNickname = reviewReader.text(row["parentReplyNickName"]),
             likes = row["likes"]?.takeIf { present(it) }?.let { reviewReader.count(it) },
+            region = reviewReader.text(row["region"]),
+            badges = reviewBadges(row["userTags"]),
         )
+    }
+
+    private fun reviewBadges(value: JsonElement?): List<AlbumReviewBadge> {
+        val list = value as? JsonArray ?: return emptyList()
+        val badges = mutableListOf<AlbumReviewBadge>()
+        for (element in list) {
+            val row = element as? JsonObject ?: continue
+            val icon = avatar(row["icon"]) ?: continue
+            val width = reviewReader.score(row["width"])
+            val height = reviewReader.score(row["height"])
+            if (width == null || height == null || width <= 0.0 || height <= 0.0) continue
+            val businessName = reviewReader.text(row["businessName"])
+            val extra = row["extra"] as? JsonObject
+            val level = extra?.get("level")?.let { reviewReader.integer(it) }?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+            val kind = when {
+                businessName == "grade" && level != null -> AlbumReviewBadgeKind.Grade
+                businessName == "vip" -> AlbumReviewBadgeKind.Vip
+                else -> AlbumReviewBadgeKind.Other
+            }
+            badges += AlbumReviewBadge(
+                iconUrl = icon,
+                darkIconUrl = avatar(row["darkIcon"]),
+                aspectRatio = (width / height).coerceIn(0.5, 5.0).toFloat(),
+                kind = kind,
+                level = if (kind == AlbumReviewBadgeKind.Grade) level else null,
+            )
+        }
+        return badges
     }
 
     private fun score(data: JsonObject): AlbumScore {

@@ -17,6 +17,9 @@ class CommentActions(private val accounts: AccountRepository, private val commen
     suspend fun load(trackId: String, page: Int): TrackCommentPage =
         comments.load(trackId, page, accounts.primaryCredentials())
 
+    suspend fun loadReplies(trackId: String, commentId: String, page: Int): TrackCommentPage =
+        comments.load(trackId, page, credentials = null, commentId = commentId)
+
     suspend fun post(trackId: String, content: String) = comments.create(credentials(), trackId, content)
 
     suspend fun setLiked(trackId: String, comment: TrackComment, liked: Boolean) =

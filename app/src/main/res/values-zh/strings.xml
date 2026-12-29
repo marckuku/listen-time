@@ -367,9 +367,20 @@
     <string name="album_reviews_empty">暂无评价</string>
     <string name="album_review_top">综合</string>
     <string name="album_review_newest">最新</string>
+    <string name="album_review_all_count">全部 %1$d</string>
     <string name="album_review_replies">共%1$d条回复</string>
     <string name="album_review_copied">已复制</string>
     <string name="album_review_featured">精选</string>
+    <string name="album_review_pinned">置顶</string>
+    <string name="album_review_expand">展开全文</string>
+    <string name="album_review_collapse">收起</string>
+    <string name="album_review_reply_to">回复 %1$s</string>
+    <string name="album_review_original">原评价</string>
+    <string name="album_replies_empty">暂无回复</string>
+    <string name="album_review_badge_grade">等级 %1$d</string>
+    <string name="album_review_badge_vip">会员标识</string>
+    <string name="album_review_badge_user">用户标识</string>
+    <string name="album_review_author_fallback">听友</string>
     <string name="album_rating_count">%1$d人评分</string>
     <string name="album_recommend_count">%1$d人点评</string>
     <string name="album_recommend_score">推荐值 %1$s</string>
@@ -406,6 +417,13 @@
     <string name="comment_delete_title">删除这条评论？</string>
     <string name="comment_delete_confirm">删除</string>
     <string name="comment_failed">评论操作失败，请重试</string>
+    <string name="comment_refresh">刷新</string>
+    <string name="comment_replies_title">评论回复</string>
+    <string name="comment_replies_empty">还没有回复</string>
+    <string name="comment_original">原评论</string>
+    <string name="comment_reply_to">回复 %1$s</string>
+    <string name="comment_copied">已复制</string>
+    <string name="comment_repeated_page">评论分页未前进，请刷新后重试</string>
     <plurals name="comment_count">
         <item quantity="other">%1$d 条评论</item>
     </plurals>
