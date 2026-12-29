@@ -447,8 +447,13 @@ class AlbumViewModel(
                 val read = withContext(Dispatchers.Default) { album.replies(albumId, root, page) }
                 mutable.update { now ->
                     val known = if (page == 1) HashSet() else now.replies.mapTo(HashSet()) { it.id }
+                    val pinnedPreview = if (page == 1) {
+                        now.replyTo?.preview?.takeIf { known.add(it.id) }?.let(::listOf).orEmpty()
+                    } else {
+                        emptyList()
+                    }
                     now.copy(
-                        replies = (if (page == 1) emptyList() else now.replies) + read.items.filter { known.add(it.id) },
+                        replies = (if (page == 1) pinnedPreview else now.replies) + read.items.filter { known.add(it.id) },
                         replyTotal = if (page == 1) read.total ?: now.replyTotal else now.replyTotal,
                         replyPage = page,
                         repliesHasMore = read.hasMore,

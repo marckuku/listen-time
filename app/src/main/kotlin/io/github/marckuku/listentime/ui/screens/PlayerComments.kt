@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -109,12 +110,14 @@ private data class CommentFeedState(
 
 private class TrackCommentFeed(
     private val scope: CoroutineScope,
+    private val pinnedItems: () -> List<TrackComment> = { emptyList() },
     private val fetchPage: suspend (page: Int) -> TrackCommentPage,
 ) {
     private val mutable = MutableStateFlow(CommentFeedState())
     val flow: StateFlow<CommentFeedState> = mutable.asStateFlow()
     private var job: Job? = null
     private val likesDuringLoad = HashMap<String, Boolean>()
+    private val removedIds = HashSet<String>()
 
     fun ensureLoaded() {
         if (!mutable.value.loaded && job?.isActive != true) refresh()
@@ -144,12 +147,38 @@ private class TrackCommentFeed(
         }
     }
 
+    fun setPreviewLiked(parentId: String, replyId: String, liked: Boolean) {
+        mutable.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.id != parentId) item
+                    else item.copy(previewReplies = item.previewReplies.map { r -> if (r.id == replyId) r.withLike(liked) else r })
+                },
+            )
+        }
+    }
+
     fun remove(commentId: String) {
+        removedIds.add(commentId)
         mutable.update { state ->
             val removed = state.items.any { it.id == commentId }
             state.copy(
                 items = state.items.filterNot { it.id == commentId },
                 total = if (removed) state.total?.let { (it - 1).coerceAtLeast(0) } else state.total,
+            )
+        }
+    }
+
+    fun removePreview(parentId: String, replyId: String) {
+        mutable.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.id != parentId) item
+                    else item.copy(
+                        replyCount = (item.replyCount - 1).coerceAtLeast(0),
+                        previewReplies = item.previewReplies.filterNot { it.id == replyId },
+                    )
+                },
             )
         }
     }
@@ -171,15 +200,24 @@ private class TrackCommentFeed(
             val result = fetchPage(nextPage)
             mutable.update { current ->
                 val known = if (reset) HashSet() else current.items.mapTo(HashSet()) { it.id }
-                val added = result.items.filter { known.add(it.id) }.map { row ->
-                    val pendingLike = likesDuringLoad[row.id]
-                    if (pendingLike != null) row.withLike(pendingLike) else row
+                val pinned = if (reset) {
+                    pinnedItems()
+                        .filterNot { it.id in removedIds }
+                        .filter { known.add(it.id) }
+                        .map { row -> likesDuringLoad[row.id]?.let(row::withLike) ?: row }
+                } else {
+                    emptyList()
                 }
-                if (!reset && result.hasMore && added.isEmpty()) {
+                val pinnedIds = pinnedItems().mapTo(HashSet()) { it.id }
+                val added = result.items
+                    .filterNot { it.id in removedIds }
+                    .filter { known.add(it.id) }
+                    .map { row -> likesDuringLoad[row.id]?.let(row::withLike) ?: row }
+                if (!reset && result.hasMore && added.isEmpty() && result.items.none { it.id in pinnedIds }) {
                     throw XmlyException("repeated_comments")
                 }
                 current.copy(
-                    items = if (reset) added else current.items + added,
+                    items = if (reset) pinned + added else current.items + added,
                     page = nextPage,
                     total = result.total,
                     loaded = true,
@@ -407,8 +445,18 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
             locale = locale,
             onDismiss = { activeReplyParentId = null },
             onLikeParent = { toggleLike(activeReplyParent) { liked -> feed.setLiked(activeReplyParent.id, liked) } },
-            onLikeReply = { reply, onConfirmed -> toggleLike(reply, onConfirmed) },
-            onRequestDeleteReply = { reply, onDeleted -> pendingDelete = DeleteTarget(reply, onDeleted) },
+            onLikeReply = { reply, onConfirmed ->
+                toggleLike(reply) { liked ->
+                    onConfirmed(liked)
+                    feed.setPreviewLiked(activeReplyParent.id, reply.id, liked)
+                }
+            },
+            onRequestDeleteReply = { reply, onDeleted ->
+                pendingDelete = DeleteTarget(reply) {
+                    onDeleted()
+                    feed.removePreview(activeReplyParent.id, reply.id)
+                }
+            },
             onReplyTotalChanged = { total -> feed.updateReplyCount(activeReplyParent.id, total) },
         )
     }
@@ -442,8 +490,12 @@ private fun TrackCommentRepliesSheet(
     onReplyTotalChanged: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val latestParent by rememberUpdatedState(parent)
     val repliesFeed = remember(trackId, parent.id, actions) {
-        TrackCommentFeed(scope) { page -> actions.loadReplies(trackId, parent.id, page) }
+        TrackCommentFeed(
+            scope = scope,
+            pinnedItems = { latestParent.previewReplies },
+        ) { page -> actions.loadReplies(trackId, parent.id, page) }
     }
     val state by repliesFeed.flow.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
