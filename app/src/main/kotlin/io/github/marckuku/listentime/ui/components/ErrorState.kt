@@ -28,6 +28,7 @@ import io.github.marckuku.listentime.core.designsystem.XmPreviews
 @StringRes
 fun browseErrorMessage(code: String): Int = when (code) {
     "network", "network_error", "http_error" -> R.string.error_network
+    "plugin_source" -> R.string.error_plugin_source
     "rate_limited" -> R.string.error_rate_limited
     "content_removed" -> R.string.album_unavailable
     "repeated_comments" -> R.string.comment_repeated_page

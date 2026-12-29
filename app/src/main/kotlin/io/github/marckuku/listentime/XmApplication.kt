@@ -258,8 +258,39 @@ class XmApplication : Application(), PlaybackOwner {
                 matched to ResolvedSong(src.url, src.headers, src.localFile, resolverPlatform = src.resolverPlatform, resolverName = src.resolverName, isCrossSource = src.isCrossSource)
             }
         }
-        val attemptResolver = io.github.marckuku.listentime.core.media.SongAttemptResolver { song, qualities, failedUrls, failedScopes ->
-            musicSources.resolveAttempt(song, qualities.map { it.key }, failedUrls, failedScopes)?.let { (qKey, src) ->
+        val attemptResolver = io.github.marckuku.listentime.core.media.SongAttemptResolver { song, qualities, failedUrls, failedScopes, onProgress, onAttempt ->
+            musicSources.resolveAttempt(
+                song = song,
+                qualities = qualities.map { it.key },
+                failedUrls = failedUrls,
+                failedScopes = failedScopes,
+                onProgress = { p ->
+                    onProgress(io.github.marckuku.listentime.core.media.ResolveProgress(p.sourceName, p.isCrossSource))
+                },
+                onAttempt = { trace ->
+                    val mapped = when (trace.outcome) {
+                        io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome.Success ->
+                            io.github.marckuku.listentime.core.media.ResolveOutcome.Success
+                        io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome.NoLink ->
+                            io.github.marckuku.listentime.core.media.ResolveOutcome.NoLink
+                        io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome.Timeout ->
+                            io.github.marckuku.listentime.core.media.ResolveOutcome.Timeout
+                        io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome.NetworkError ->
+                            io.github.marckuku.listentime.core.media.ResolveOutcome.NetworkError
+                        io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome.Error ->
+                            io.github.marckuku.listentime.core.media.ResolveOutcome.Error
+                    }
+                    onAttempt(
+                        io.github.marckuku.listentime.core.media.ResolveAttemptRecord(
+                            sourceName = trace.sourceName,
+                            sourcePlatform = trace.sourcePlatform,
+                            outcome = mapped,
+                            quality = MusicQuality.fromKey(trace.quality),
+                            isCrossSource = trace.isCrossSource,
+                        ),
+                    )
+                },
+            )?.let { (qKey, src) ->
                 val matched = MusicQuality.fromKey(qKey) ?: qualities.first()
                 matched to ResolvedSong(src.url, src.headers, src.localFile, resolverPlatform = src.resolverPlatform, resolverName = src.resolverName, isCrossSource = src.isCrossSource)
             }
@@ -297,6 +328,7 @@ class XmApplication : Application(), PlaybackOwner {
                 musicSources.invalidateCachedUrl(song, q.key, src.resolverPlatform)
             },
             isPreviewClip = musicSources::shouldRejectPreviewClip,
+            autoSkipOnFail = { plugins.resolverConfig.value.autoSkipOnFail },
         )
     }
 

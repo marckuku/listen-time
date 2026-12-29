@@ -70,6 +70,8 @@ data class ResolverConfig(
     val crossSourceFallback: Boolean = true,
     /** Reject short preview clips (<= 45s for >= 60s songs) and continue to the next candidate source. */
     val rejectPreviewClips: Boolean = true,
+    /** During continuous auto-advance, skip to the next track after a short notice when playback fails. Manual taps stay on the song. */
+    val autoSkipOnFail: Boolean = true,
     /** Per-source key (`wy`, `tx`, `kg`, `bili`, or any custom provider ID) -> [RouteDefault], [RouteAuto], [RouteOwn], or a resolver's `platform` ID. */
     val platformRoutes: Map<String, String> = emptyMap(),
 ) {
@@ -80,6 +82,7 @@ data class ResolverConfig(
         const val RouteDefault = "default"
         const val RouteAuto = "auto"
         const val RouteOwn = "own"
+        const val RouteCrossSource = "cross_source"
     }
 }
 
@@ -523,6 +526,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
             put("fallbackOwn", routing.fallbackOwn)
             put("crossSourceFallback", routing.crossSourceFallback)
             put("rejectPreviewClips", routing.rejectPreviewClips)
+            put("autoSkipOnFail", routing.autoSkipOnFail)
             put("platformRoutes", JsonObject(routing.platformRoutes.mapValues { JsonPrimitive(it.value) }))
         })
     }.toString()
@@ -628,13 +632,8 @@ class PluginManager(context: Context, client: OkHttpClient) {
             val row = it as? JsonObject ?: return@mapNotNull null
             PluginSubscription(row.text("name").orEmpty(), row.text("url") ?: return@mapNotNull null)
         }
-        (root?.get("protocols") as? JsonObject)?.let { p ->
-            protocols = ProtocolSettings(
-                musicFree = (p["musicFree"] as? JsonPrimitive)?.booleanOrNull ?: true,
-                lx = (p["lx"] as? JsonPrimitive)?.booleanOrNull ?: true,
-                ceru = (p["ceru"] as? JsonPrimitive)?.booleanOrNull ?: true,
-            )
-        }
+        // All three plugin formats are auto-detected and always enabled; per-plugin toggles control availability.
+        protocols = ProtocolSettings(musicFree = true, lx = true, ceru = true)
         savedRuntimeVersion = (root?.get("runtimeVersion") as? JsonPrimitive)?.intOrNull ?: 0
         (root?.get("resolverConfig") as? JsonObject)?.let { r ->
             val auto = (r["autoResolve"] as? JsonPrimitive)?.booleanOrNull ?: true
@@ -645,6 +644,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
                 fallbackOwn = (r["fallbackOwn"] as? JsonPrimitive)?.booleanOrNull ?: true,
                 crossSourceFallback = (r["crossSourceFallback"] as? JsonPrimitive)?.booleanOrNull ?: true,
                 rejectPreviewClips = (r["rejectPreviewClips"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                autoSkipOnFail = (r["autoSkipOnFail"] as? JsonPrimitive)?.booleanOrNull ?: true,
                 platformRoutes = (r["platformRoutes"] as? JsonObject).orEmpty()
                     .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
                     .toMap(),

@@ -317,7 +317,7 @@ internal fun <T> ColumnScope.PagedList(
     content: LazyListScope.() -> Unit,
 ) {
     when {
-        paged.page == 0 && paged.failed -> ErrorState("generic", onRetry, Modifier.weight(1f))
+        paged.page == 0 && paged.failed -> ErrorState(paged.errorCode ?: "generic", onRetry, Modifier.weight(1f))
         paged.page == 0 -> ListSkeleton(Modifier.weight(1f))
         paged.items.isEmpty() -> MusicNothing(Modifier.weight(1f))
         else -> {

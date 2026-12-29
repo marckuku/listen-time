@@ -114,6 +114,7 @@ import io.github.marckuku.listentime.core.plugin.linkName
 import io.github.marckuku.listentime.core.plugin.normalizePlatformKey
 import io.github.marckuku.listentime.music.InstallJob
 import io.github.marckuku.listentime.music.PluginEvent
+import io.github.marckuku.listentime.music.PluginProbeStatus
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.music.failureText
 import io.github.marckuku.listentime.music.installMessage
@@ -157,6 +158,8 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     val plugins by viewModel.plugins.collectAsStateWithLifecycle()
     val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
     val resolverConfig by viewModel.resolverConfig.collectAsStateWithLifecycle()
+    val probeResults by viewModel.probeResults.collectAsStateWithLifecycle()
+    val probing by viewModel.probing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = remember { SnackbarHostState() }
@@ -194,7 +197,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     val catalogList = remember(list) { list.filter { it.isCatalog } }
     val resolverList = remember(list) { list.filter { it.role == PluginRole.Resolver } }
     val hasBothRoles = catalogList.isNotEmpty() && resolverList.isNotEmpty()
-    val showRoutingEntry = resolverList.isNotEmpty() || catalogList.size > 1
+    val showRoutingEntry = list.isNotEmpty()
     fun find(platform: String?) = list.firstOrNull { it.platform == platform }
     val job = viewModel.job
     val jobSheet = job != null && !viewModel.hidden && (!job.running || job.total > 1)
@@ -245,7 +248,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                 BarMode.Normal -> {
                                     if (showRoutingEntry) {
                                         SettingsPillButton(
-                                            label = stringResource(R.string.plugin_resolver_routing),
+                                            label = stringResource(R.string.plugin_policy_title),
                                             neutral = true,
                                             onClick = { showRouting = true },
                                         )
@@ -257,21 +260,23 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                     Box {
                                         IconButton(onClick = { showMore = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.plugin_more)) }
                                         XmMenu(showMore, onDismissRequest = { showMore = false }) {
-                                            val moreCount = if (showRoutingEntry) 4 else 3
+                                            val moreCount = 4
+                                            XmMenuItem(
+                                                stringResource(R.string.plugin_check_all),
+                                                { showMore = false; viewModel.checkAll() },
+                                                0, moreCount, enabled = !probing && list.any { it.enabled },
+                                            )
                                             XmMenuItem(
                                                 stringResource(R.string.plugin_update_all),
                                                 { showMore = false; viewModel.updateAll() },
-                                                0, moreCount, enabled = !viewModel.busy && list.any { it.info.srcUrl != null },
+                                                1, moreCount, enabled = !viewModel.busy && list.any { it.info.srcUrl != null },
                                             )
                                             XmMenuItem(
                                                 stringResource(R.string.plugin_sort),
                                                 { showMore = false; order = list.map { it.platform }; sorting = true },
-                                                1, moreCount, enabled = list.size > 1,
+                                                2, moreCount, enabled = list.size > 1,
                                             )
-                                            XmMenuItem(stringResource(R.string.plugin_subscriptions), { showMore = false; showSubscriptions = true }, 2, moreCount)
-                                            if (showRoutingEntry) {
-                                                XmMenuItem(stringResource(R.string.plugin_resolver_routing), { showMore = false; showRouting = true }, 3, moreCount)
-                                            }
+                                            XmMenuItem(stringResource(R.string.plugin_subscriptions), { showMore = false; showSubscriptions = true }, 3, moreCount)
                                         }
                                     }
                                 }
@@ -286,7 +291,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize()) {
-                if (viewModel.busy && !jobSheet) {
+                if ((viewModel.busy && !jobSheet) || probing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 } else {
                     Spacer(Modifier.height(2.dp))
@@ -341,6 +346,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                         selecting = selecting,
                                         selected = plugin.platform in selected,
                                         showProtocolBadge = hasMixedProtocols,
+                                        probeStatus = probeResults[plugin.platform],
                                         onOpen = { menuFor = plugin.platform },
                                         onSelect = { batch.toggle(plugin.platform) },
                                         onLongClick = if (sorting || selecting) null else ({ batch.toggle(plugin.platform) }),
@@ -358,6 +364,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                         selecting = selecting,
                                         selected = plugin.platform in selected,
                                         showProtocolBadge = hasMixedProtocols,
+                                        probeStatus = probeResults[plugin.platform],
                                         onOpen = { menuFor = plugin.platform },
                                         onSelect = { batch.toggle(plugin.platform) },
                                         onLongClick = if (sorting || selecting) null else ({ batch.toggle(plugin.platform) }),
@@ -379,6 +386,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                         selecting = selecting,
                                         selected = plugin.platform in selected,
                                         showProtocolBadge = hasMixedProtocols,
+                                        probeStatus = probeResults[plugin.platform],
                                         onOpen = { menuFor = plugin.platform },
                                         onSelect = { batch.toggle(plugin.platform) },
                                         onLongClick = if (sorting || selecting) null else ({ batch.toggle(plugin.platform) }),
@@ -423,14 +431,15 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         onFile = { showInstall = false; pickFiles.launch(arrayOf("*/*")) },
         onLink = { showInstall = false; showLink = true },
     )
-    if (showLink) LinkDialog(R.string.plugin_from_link, R.string.plugin_install, { showLink = false }) {
+    if (showLink) LinkDialog(R.string.plugin_from_link, R.string.plugin_install, { showLink = false }) { url, saveSub ->
         showLink = false
-        viewModel.installLink(it)
+        viewModel.installLink(url, saveSubscription = saveSub)
     }
     find(menuFor)?.let { plugin ->
         PluginMenu(
             plugin,
             onDismiss = { menuFor = null },
+            onCheck = { menuFor = null; viewModel.checkPlugin(plugin.platform) },
             onSettings = { menuFor = null; variablesFor = plugin.platform },
             onUpdate = { menuFor = null; viewModel.update(plugin.platform) },
             onAbout = { menuFor = null; aboutFor = plugin.platform },
@@ -442,7 +451,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                 }
             },
             onUninstall = { menuFor = null; uninstallFor = plugin.platform },
-            busy = viewModel.busy,
+            busy = viewModel.busy || probing,
         )
     }
     find(variablesFor)?.let { plugin ->
@@ -496,6 +505,10 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         busy = viewModel.busy,
         onDismiss = { showSubscriptions = false },
         onChange = viewModel::setSubscriptions,
+        onAddAndInstall = { sub ->
+            showSubscriptions = false
+            viewModel.addSubscriptionAndInstall(sub)
+        },
         onUpdate = { showSubscriptions = false; viewModel.updateSubscriptions() },
     )
     if (showRouting) ResolverRoutingSheet(
@@ -547,7 +560,7 @@ private fun PluginRoleChip(label: String, selected: Boolean, onClick: () -> Unit
     )
 }
 
-/** A plugin spliced card row: neutral surface, 36dp tone badge, clean metadata, and [XmSwitch] or selection check box. */
+/** A plugin spliced card row: neutral surface, 36dp tone badge, clean capability/probe metadata, and [XmSwitch]. */
 @Composable
 private fun PluginRow(
     plugin: InstalledPlugin,
@@ -555,6 +568,7 @@ private fun PluginRow(
     selecting: Boolean,
     selected: Boolean,
     showProtocolBadge: Boolean = false,
+    probeStatus: PluginProbeStatus? = null,
     onOpen: () -> Unit,
     onSelect: (Boolean) -> Unit,
     onLongClick: (() -> Unit)?,
@@ -638,6 +652,9 @@ private fun PluginRow(
                             maxLines = 1,
                         )
                     }
+                    if (probeStatus != null && error == null && plugin.enabled) {
+                        PluginProbeBadge(probeStatus)
+                    }
                 }
                 if (error != null) {
                     Text(
@@ -678,17 +695,79 @@ private fun PluginRow(
     }
 }
 
-/** Version, role summary, and author, the one quiet line under a plugin's name. */
+/** Capability-first summary under a plugin's name so users immediately see what it can do. */
 @Composable
 private fun pluginMeta(plugin: InstalledPlugin): String? {
-    val resolverSummary = if (plugin.role == PluginRole.Resolver && plugin.info.resolverSources.isNotEmpty()) {
+    val methods = plugin.info.methods
+    val capabilitySummary = if (plugin.role == PluginRole.Resolver && plugin.info.resolverSources.isNotEmpty()) {
         pluralStringResource(R.plurals.plugin_resolver_platforms_count, plugin.info.resolverSources.size, plugin.info.resolverSources.size)
-    } else null
+    } else {
+        val hasBrowse = "getRecommendSheetsByTag" in methods || "getTopLists" in methods
+        val hasSearch = "search" in methods
+        val hasPlay = "getMediaSource" in methods
+        buildList {
+            if (hasBrowse) add(stringResource(R.string.plugin_cap_browse))
+            if (hasSearch) add(stringResource(if (hasBrowse) R.string.plugin_cap_search else R.string.plugin_cap_search_only))
+            if (hasPlay) add(stringResource(R.string.plugin_cap_play))
+        }.joinToString(" · ").ifEmpty { null }
+    }
     return listOfNotNull(
+        capabilitySummary,
         plugin.info.version?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.plugin_version, it) },
-        resolverSummary,
-        plugin.info.author?.takeIf { it.isNotBlank() },
     ).joinToString(" · ").ifEmpty { null }
+}
+
+@Composable
+private fun PluginProbeBadge(status: PluginProbeStatus) {
+    val scheme = MaterialTheme.colorScheme
+    val (label, bg, fg) = when (status) {
+        PluginProbeStatus.Checking -> Triple(
+            stringResource(R.string.plugin_checking),
+            scheme.surfaceContainerHighest,
+            scheme.onSurfaceVariant,
+        )
+        is PluginProbeStatus.Ok -> Triple(
+            stringResource(R.string.plugin_probe_ok, status.latencyMs),
+            scheme.primaryContainer,
+            scheme.onPrimaryContainer,
+        )
+        PluginProbeStatus.Ready -> Triple(
+            stringResource(R.string.plugin_probe_ready),
+            scheme.primaryContainer,
+            scheme.onPrimaryContainer,
+        )
+        PluginProbeStatus.Empty -> Triple(
+            stringResource(R.string.plugin_probe_empty),
+            scheme.surfaceContainerHighest,
+            scheme.onSurfaceVariant,
+        )
+        PluginProbeStatus.Timeout -> Triple(
+            stringResource(R.string.plugin_probe_timeout),
+            scheme.errorContainer,
+            scheme.onErrorContainer,
+        )
+        PluginProbeStatus.NetworkError -> Triple(
+            stringResource(R.string.plugin_probe_network),
+            scheme.errorContainer,
+            scheme.onErrorContainer,
+        )
+        PluginProbeStatus.SourceError -> Triple(
+            stringResource(R.string.plugin_probe_error),
+            scheme.errorContainer,
+            scheme.onErrorContainer,
+        )
+    }
+    Text(
+        text = label,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelSmall.tabular().copy(fontSize = 10.5.sp),
+        fontWeight = FontWeight.Medium,
+        color = fg,
+        maxLines = 1,
+    )
 }
 
 @StringRes
@@ -795,6 +874,7 @@ private fun InstallSheet(onDismiss: () -> Unit, onFile: () -> Unit, onLink: () -
 private fun PluginMenu(
     plugin: InstalledPlugin,
     onDismiss: () -> Unit,
+    onCheck: () -> Unit,
     onSettings: () -> Unit,
     onUpdate: () -> Unit,
     onAbout: () -> Unit,
@@ -804,6 +884,7 @@ private fun PluginMenu(
 ) {
     val usable = plugin.info.usable
     val actions = buildList {
+        if (plugin.enabled) add(Triple(R.string.plugin_check_one, XmIcons.Outlined.Search, (!busy) to onCheck))
         if (usable && plugin.info.variables.isNotEmpty()) add(Triple(R.string.plugin_settings, XmIcons.Outlined.Tune, true to onSettings))
         if (plugin.info.srcUrl != null) {
             add(Triple(R.string.plugin_update, XmIcons.Outlined.Refresh, (!busy) to onUpdate))
@@ -971,26 +1052,54 @@ private fun InstallResultRow(result: InstallResult, update: Boolean) {
     }
 }
 
-/** Starts empty: the user brings their own link. */
+/** Starts empty: the user brings their own link. Offers saving `.json` subscription links in one step. */
 @Composable
-private fun LinkDialog(@StringRes title: Int, @StringRes confirm: Int, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun LinkDialog(@StringRes title: Int, @StringRes confirm: Int, onDismiss: () -> Unit, onConfirm: (String, Boolean) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    var saveSubscription by rememberSaveable { mutableStateOf(true) }
+    val isJsonLink = remember(text) {
+        text.trim().substringBefore('?').substringBefore('#').lowercase().endsWith(".json")
+    }
     val focus = remember { FocusRequester() }
     XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
-            XmTextField(
-                text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                placeholder = stringResource(R.string.plugin_link_hint),
-                leadingIcon = XmIcons.Outlined.Link,
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Done,
-                onImeAction = { if (text.isNotBlank()) onConfirm(text.trim()) },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                XmTextField(
+                    text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                    placeholder = stringResource(R.string.plugin_link_hint),
+                    leadingIcon = XmIcons.Outlined.Link,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                    onImeAction = { if (text.isNotBlank()) onConfirm(text.trim(), isJsonLink && saveSubscription) },
+                )
+                if (isJsonLink) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .quietClickable(role = Role.Switch) { saveSubscription = !saveSubscription }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.plugin_save_subscription),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        XmSwitch(checked = saveSubscription, onCheckedChange = null)
+                    }
+                }
+            }
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text(stringResource(confirm)) } },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text.trim(), isJsonLink && saveSubscription) }, enabled = text.isNotBlank()) {
+                Text(stringResource(confirm))
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
@@ -1039,6 +1148,19 @@ private fun ResolverRoutingSheet(
         }
         map
     }
+    // Unified resolver candidates per platform: dedicated resolvers (LX / Ceru) + same-platform playable MusicFree/Ceru plugins.
+    val playableCatalogsByPlatform = remember(catalogs) {
+        val map = LinkedHashMap<String, MutableList<InstalledPlugin>>()
+        catalogs.filter { "getMediaSource" in it.info.methods }.forEach { plugin ->
+            inferPluginPlatformKeys(plugin).forEach { key ->
+                map.getOrPut(key) { mutableListOf() }.add(plugin)
+            }
+        }
+        map
+    }
+    val allRouteCandidates = remember(resolvers, catalogs) {
+        (resolvers + catalogs.filter { "getMediaSource" in it.info.methods }).distinctBy { it.platform }
+    }
     val declaredProviderNames = remember(resolvers, catalogs) {
         buildMap<String, String> {
             (resolvers + catalogs).forEach { plugin ->
@@ -1049,12 +1171,15 @@ private fun ResolverRoutingSheet(
             }
         }
     }
-    val platformKeys = remember(resolvers, catalogsByPlatform) {
-        resolvers.flatMap { it.info.resolverSources.keys.mapNotNull(::normalizePlatformKey) }.distinct()
+    val platformKeys = remember(resolvers, catalogsByPlatform, playableCatalogsByPlatform) {
+        val resolverKeys = resolvers.flatMap { it.info.resolverSources.keys.mapNotNull(::normalizePlatformKey) }
+        val multiCatalogKeys = playableCatalogsByPlatform.filterValues { it.size > 1 }.keys
+        (resolverKeys + multiCatalogKeys).distinct()
             .sortedByDescending { !catalogsByPlatform[it].isNullOrEmpty() }
     }
     var pickingDefault by rememberSaveable { mutableStateOf(false) }
     var pickingPlatform by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPerPlatform by rememberSaveable { mutableStateOf(config.platformRoutes.isNotEmpty()) }
 
     val defaultLabel = when (val def = config.effectiveDefault) {
         ResolverConfig.RouteAuto -> {
@@ -1062,133 +1187,198 @@ private fun ResolverRoutingSheet(
             else stringResource(R.string.plugin_resolver_route_auto)
         }
         ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
-        else -> resolvers.firstOrNull { it.platform == def }?.displayName
+        else -> allRouteCandidates.firstOrNull { it.platform == def }?.displayName
             ?: if (resolvers.size == 1) resolvers.first().displayName else stringResource(R.string.plugin_resolver_route_auto)
     }
     val followDefaultWithLabel = stringResource(R.string.plugin_resolver_route_default_with, defaultLabel)
-    val hasResolvers = resolvers.isNotEmpty()
-    val topCount = if (hasResolvers) 3 else 1
+    val hasDedicatedResolvers = resolvers.isNotEmpty()
+    val hasMultiplePlayable = allRouteCandidates.size > 1 || hasDedicatedResolvers
+    val showCrossSource = catalogs.size > 1
+    val topItems = buildList<String> {
+        if (hasDedicatedResolvers) add("default")
+        if (hasMultiplePlayable) add("fallback")
+        if (showCrossSource) add("cross")
+        add("autoskip")
+    }
+    val customRouteCount = config.platformRoutes.count { (k, v) -> k in platformKeys && v != ResolverConfig.RouteDefault }
 
     FloatingSheet(onDismiss = onDismiss, scrollable = true, verticalSpacing = 12.dp) { dismiss ->
-        FloatingSheetHeader(title = stringResource(R.string.plugin_resolver_routing), onDismiss = dismiss)
+        FloatingSheetHeader(title = stringResource(R.string.plugin_policy_title), onDismiss = dismiss)
         Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-            var topIndex = 0
-            if (hasResolvers) {
-                Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(topIndex++, topCount), color = raised) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .quietClickable(role = Role.Button) { pickingDefault = true }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SettingsToneBadge(icon = XmIcons.Outlined.SwapVert, tone = SettingsTone.Listen)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.plugin_resolver_default), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                            Text(stringResource(R.string.plugin_resolver_default_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                        }
-                        Text(defaultLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
-                    }
-                }
-                Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(topIndex++, topCount), color = raised) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .quietClickable(role = Role.Switch) { onUpdate { it.copy(fallbackOwn = !it.fallbackOwn) } }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SettingsToneBadge(icon = XmIcons.Outlined.Refresh, tone = SettingsTone.Music)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.plugin_resolver_fallback), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                            Text(stringResource(R.string.plugin_resolver_fallback_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                        }
-                        XmSwitch(checked = config.fallbackOwn, onCheckedChange = null)
-                    }
-                }
-            }
-            Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(topIndex, topCount), color = raised) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .quietClickable(role = Role.Switch) { onUpdate { it.copy(crossSourceFallback = !it.crossSourceFallback) } }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SettingsToneBadge(icon = XmIcons.Outlined.AutoAwesome, tone = SettingsTone.Book)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.plugin_resolver_cross_source), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.plugin_resolver_cross_source_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                    }
-                    XmSwitch(checked = config.crossSourceFallback, onCheckedChange = null)
-                }
-            }
-        }
-        if (platformKeys.isNotEmpty()) {
-            PluginSectionHeader(stringResource(R.string.plugin_resolver_per_platform))
-            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                platformKeys.forEachIndexed { index, key ->
-                    val route = config.platformRoutes[key] ?: ResolverConfig.RouteDefault
-                    val routeLabel = when (route) {
-                        ResolverConfig.RouteDefault -> followDefaultWithLabel
-                        ResolverConfig.RouteAuto -> stringResource(R.string.plugin_resolver_route_auto)
-                        ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
-                        else -> resolvers.firstOrNull { it.platform == route }?.displayName ?: followDefaultWithLabel
-                    }
-                    val matched = catalogsByPlatform[key].orEmpty()
-                    val hasMultipleProtocols = matched.map { it.protocol }.distinct().size > 1
-                    val matchedSummary = if (matched.isEmpty()) {
-                        stringResource(R.string.plugin_resolver_no_catalog)
-                    } else {
-                        matched.map { plugin ->
-                            val duplicateName = matched.count { it.displayName == plugin.displayName } > 1
-                            if ((hasMultipleProtocols && plugin.protocol != PluginProtocol.MusicFree) || duplicateName) {
-                                stringResource(R.string.plugin_resolver_source_tagged, plugin.displayName, plugin.protocol.badgeLabel())
-                            } else {
-                                plugin.displayName
-                            }
-                        }.joinToString(" · ")
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = splicedItemShape(index, platformKeys.size),
-                        color = raised,
-                    ) {
+            topItems.forEachIndexed { index, itemId ->
+                val shape = splicedItemShape(index, topItems.size)
+                when (itemId) {
+                    "default" -> Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = raised) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .quietClickable(role = Role.Button) { pickingPlatform = key }
+                                .quietClickable(role = Role.Button) { pickingDefault = true }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            SettingsToneBadge(icon = XmIcons.Outlined.SwapVert, tone = SettingsTone.Listen)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.plugin_resolver_default), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.plugin_resolver_default_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                            }
+                            Text(defaultLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+                        }
+                    }
+                    "fallback" -> Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = raised) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .quietClickable(role = Role.Switch) { onUpdate { it.copy(fallbackOwn = !it.fallbackOwn) } }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SettingsToneBadge(icon = XmIcons.Outlined.Refresh, tone = SettingsTone.Music)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.plugin_resolver_fallback), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.plugin_resolver_fallback_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                            }
+                            XmSwitch(checked = config.fallbackOwn, onCheckedChange = null)
+                        }
+                    }
+                    "cross" -> Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = raised) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .quietClickable(role = Role.Switch) { onUpdate { it.copy(crossSourceFallback = !it.crossSourceFallback) } }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SettingsToneBadge(icon = XmIcons.Outlined.AutoAwesome, tone = SettingsTone.Book)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.plugin_resolver_cross_source), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.plugin_resolver_cross_source_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                            }
+                            XmSwitch(checked = config.crossSourceFallback, onCheckedChange = null)
+                        }
+                    }
+                    "autoskip" -> Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = raised) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .quietClickable(role = Role.Switch) { onUpdate { it.copy(autoSkipOnFail = !it.autoSkipOnFail) } }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SettingsToneBadge(icon = XmIcons.Filled.SkipNext, tone = SettingsTone.Neutral)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.plugin_resolver_auto_skip), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.plugin_resolver_auto_skip_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                            }
+                            XmSwitch(checked = config.autoSkipOnFail, onCheckedChange = null)
+                        }
+                    }
+                }
+            }
+        }
+        if (platformKeys.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = raised,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .quietClickable(role = Role.Button) { showPerPlatform = !showPerPlatform }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.plugin_resolver_per_platform),
+                        modifier = Modifier.weight(1f),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = if (customRouteCount > 0) {
+                            stringResource(R.string.plugin_resolver_per_platform_count, customRouteCount)
+                        } else {
+                            stringResource(R.string.plugin_resolver_per_platform_auto)
+                        },
+                        fontSize = 12.5.sp,
+                        color = if (customRouteCount > 0) scheme.primary else scheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        imageVector = if (showPerPlatform) XmIcons.Filled.KeyboardArrowDown else XmIcons.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (showPerPlatform) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    platformKeys.forEachIndexed { index, key ->
+                        val route = config.platformRoutes[key] ?: ResolverConfig.RouteDefault
+                        val routeLabel = when (route) {
+                            ResolverConfig.RouteDefault -> followDefaultWithLabel
+                            ResolverConfig.RouteAuto -> stringResource(R.string.plugin_resolver_route_auto)
+                            ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
+                            else -> allRouteCandidates.firstOrNull { it.platform == route }?.displayName ?: followDefaultWithLabel
+                        }
+                        val matched = catalogsByPlatform[key].orEmpty()
+                        val hasMultipleProtocols = matched.map { it.protocol }.distinct().size > 1
+                        val matchedSummary = if (matched.isEmpty()) {
+                            stringResource(R.string.plugin_resolver_no_catalog)
+                        } else {
+                            matched.map { plugin ->
+                                val duplicateName = matched.count { it.displayName == plugin.displayName } > 1
+                                if ((hasMultipleProtocols && plugin.protocol != PluginProtocol.MusicFree) || duplicateName) {
+                                    stringResource(R.string.plugin_resolver_source_tagged, plugin.displayName, plugin.protocol.badgeLabel())
+                                } else {
+                                    plugin.displayName
+                                }
+                            }.joinToString(" · ")
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = splicedItemShape(index, platformKeys.size),
+                            color = raised,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .quietClickable(role = Role.Button) { pickingPlatform = key }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = platformKeyDisplayName(key, declaredProviderNames[key] ?: matched.firstOrNull()?.displayName),
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = matchedSummary,
+                                        fontSize = 12.sp,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    text = platformKeyDisplayName(key, declaredProviderNames[key] ?: matched.firstOrNull()?.displayName),
-                                    fontSize = 14.5.sp,
+                                    text = routeLabel,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = matchedSummary,
-                                    fontSize = 12.sp,
-                                    color = scheme.onSurfaceVariant,
+                                    color = if (route == ResolverConfig.RouteDefault) scheme.onSurfaceVariant else scheme.primary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = routeLabel,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (route == ResolverConfig.RouteDefault) scheme.onSurfaceVariant else scheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
@@ -1225,9 +1415,11 @@ private fun ResolverRoutingSheet(
     }
 
     pickingPlatform?.let { key ->
-        val matching = resolvers.filter { plugin ->
+        val dedicatedMatching = resolvers.filter { plugin ->
             plugin.info.resolverSources.keys.any { normalizePlatformKey(it) == key }
         }
+        val catalogMatching = playableCatalogsByPlatform[key].orEmpty()
+        val matching = (dedicatedMatching + catalogMatching).distinctBy { it.platform }
         val options = buildList {
             add(SettingsChoiceOption(ResolverConfig.RouteDefault, followDefaultWithLabel))
             if (matching.size > 1) {
@@ -1276,6 +1468,7 @@ private fun SubscriptionsSheet(
     busy: Boolean,
     onDismiss: () -> Unit,
     onChange: (List<PluginSubscription>) -> Unit,
+    onAddAndInstall: (PluginSubscription) -> Unit,
     onUpdate: () -> Unit,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -1341,7 +1534,7 @@ private fun SubscriptionsSheet(
     }
     if (adding) SubscriptionDialog({ adding = false }) { added ->
         adding = false
-        onChange(subscriptions + added)
+        onAddAndInstall(added)
     }
 }
 

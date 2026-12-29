@@ -36,6 +36,7 @@ data class Paged<out T>(
     val loading: Boolean = false,
     val failed: Boolean = false,
     val isEnd: Boolean = false,
+    val errorCode: String? = null,
 )
 
 /** Rebuilds the opened item from what its route kept. Null when the route no longer parses. */

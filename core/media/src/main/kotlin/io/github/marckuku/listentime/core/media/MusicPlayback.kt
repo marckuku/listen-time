@@ -70,6 +70,8 @@ class MusicPlayback(
     private val onSourceInvalidated: suspend (MusicItem, MusicQuality, ResolvedSong) -> Unit = { _, _, _ -> },
     /** Checks whether a decoded duration looks like a VIP preview clip that should trigger failover. */
     private val isPreviewClip: (MusicItem, Double) -> Boolean = { _, _ -> false },
+    /** Whether continuous auto-advance should skip to the next track after a failure. Manual taps always stay. */
+    private val autoSkipOnFail: () -> Boolean = { true },
 ) {
     /** Wired by [PlaybackArbiter]: 听书 stops when a song takes the player. */
     internal var stopEpisodes: () -> Unit = {}
@@ -126,6 +128,10 @@ class MusicPlayback(
     private var fromCache: Pair<MusicQuality, String>? = null
     /** True while loading a user-initiated resolver switch: failure must NOT auto-skip to the next song. */
     private var manualSwitchActive = false
+    /** True only when the current song opened via continuous auto-advance (previous song finished or auto-skipped). */
+    private var automaticOpen = false
+    /** Ordered resolve attempts recorded for the current song. */
+    private val resolveTraceBuffer = mutableListOf<ResolveAttemptRecord>()
     /** Stream-level failover tracking for the currently opening song. */
     private val attemptFailedUrls = LinkedHashSet<String>()
     private val attemptFailedScopes = LinkedHashSet<String>()
@@ -421,13 +427,18 @@ class MusicPlayback(
             transitionWakeLock?.release()
             player.pause()
             publish(player)
-        } else if (current.wantsToPlay) {
-            // A song still looking for its link stops looking; play asks again.
+        } else if (current.wantsToPlay || current.autoSkipping) {
+            // A song still looking for its link or counting down to auto-skip stops cleanly.
             revision++
             autoAdvancing = false
             transitionWakeLock?.release()
             loading?.cancel()
-            mutableState.value = current.copy(phase = PlaybackPhase.Paused, wantsToPlay = false)
+            mutableState.value = current.copy(
+                phase = if (current.phase == PlaybackPhase.Failed) PlaybackPhase.Failed else PlaybackPhase.Paused,
+                wantsToPlay = false,
+                resolveProgress = null,
+                autoSkipping = false,
+            )
         }
         remember()
     }
@@ -447,6 +458,14 @@ class MusicPlayback(
         }
         failures = 0
         open(song, if (current.phase == PlaybackPhase.Ended) 0L else current.positionMs)
+    }
+
+    /** Re-tries opening the current song from scratch (manual action: never auto-skips on failure). */
+    fun retryCurrent() {
+        val current = mutableState.value
+        val song = current.song ?: return
+        failures = 0
+        open(song, if (current.phase == PlaybackPhase.Ended) 0L else current.positionMs, automatic = false)
     }
 
     fun seekTo(positionMs: Long) {
@@ -490,12 +509,36 @@ class MusicPlayback(
         val player = engine.value ?: return@withContext false
         val request = revision
         val preferred = current.quality ?: preferredQuality()
+        val wasFailed = current.phase == PlaybackPhase.Failed
         attemptFailedUrls.clear()
         attemptFailedScopes.clear()
+        resolveTraceBuffer.clear()
         streamFailovers = 0
         confirmedCurrent = false
-        val found = resolveAttempt(song, qualityOrder(preferred)) ?: return@withContext false
+        automaticOpen = false
+        if (wasFailed) {
+            mutableState.value = current.copy(
+                phase = PlaybackPhase.Preparing,
+                wantsToPlay = true,
+                errorCode = null,
+                resolveProgress = null,
+                resolveTrace = emptyList(),
+                autoSkipping = false,
+            )
+        }
+        val found = resolveAttempt(request, song, qualityOrder(preferred))
         if (request != revision) return@withContext false
+        if (found == null) {
+            mutableState.value = mutableState.value.copy(
+                phase = if (wasFailed) PlaybackPhase.Failed else mutableState.value.phase,
+                wantsToPlay = if (wasFailed) false else mutableState.value.wantsToPlay,
+                errorCode = if (wasFailed) SongUnavailable else mutableState.value.errorCode,
+                resolveProgress = null,
+                resolveTrace = resolveTraceBuffer.toList(),
+                autoSkipping = false,
+            )
+            return@withContext false
+        }
         val (quality, source) = found
         val position = if (isCurrent(player)) player.currentPosition.coerceAtLeast(0) else current.positionMs
         // Clear any stale cached entry for the target resolver scope so ExoPlayer streams fresh audio.
@@ -521,10 +564,10 @@ class MusicPlayback(
         if (!automatic) failures = 0
         val index = list.currentIndex
         val target = list.at(if (index == -1 && step < 0) 0 else index + step) ?: return
-        open(target)
+        open(target, automatic = automatic)
     }
 
-    private fun open(song: MusicItem, positionMs: Long = 0) {
+    private fun open(song: MusicItem, positionMs: Long = 0, automatic: Boolean = false) {
         history?.flush()
         val request = ++revision
         autoAdvancing = false
@@ -534,8 +577,10 @@ class MusicPlayback(
         unload()
         fromCache = null
         manualSwitchActive = false
+        automaticOpen = automatic
         attemptFailedUrls.clear()
         attemptFailedScopes.clear()
+        resolveTraceBuffer.clear()
         activeResolved = null
         confirmedCurrent = false
         streamFailovers = 0
@@ -544,6 +589,7 @@ class MusicPlayback(
         mutableState.value = MusicPlaybackState(
             song, PlaybackPhase.Preparing, wantsToPlay = true, positionMs = positionMs,
             durationMs = (song.durationSeconds * 1_000).toLong().coerceAtLeast(0), quality = quality,
+            resolveProgress = null, resolveTrace = emptyList(), autoSkipping = false,
         )
         publishQueue()
         remember()
@@ -552,9 +598,27 @@ class MusicPlayback(
             val player = withTimeoutOrNull(5_000) { engine.filterNotNull().first() }
             if (request != revision) return@launch
             if (player == null) return@launch fail(request, PlayerUnavailable)
-            var found: Pair<MusicQuality, ResolvedSong>? = cachedCopy(song) ?: takePrefetched(song)
-            if (found == null) {
-                found = resolveAttempt(song, qualityOrder(preferredQuality()))
+            val cached = cachedCopy(song)
+            val prefetchedHit = if (cached == null) takePrefetched(song) else null
+            var found: Pair<MusicQuality, ResolvedSong>? = cached ?: prefetchedHit?.let { it.quality to it.source }
+            if (found != null) {
+                val trace = prefetchedHit?.trace.orEmpty()
+                if (trace.isNotEmpty()) {
+                    recordAttempts(request, trace)
+                } else {
+                    recordAttempt(
+                        request,
+                        ResolveAttemptRecord(
+                            sourceName = found.second.resolverName.orEmpty(),
+                            sourcePlatform = found.second.resolverPlatform,
+                            outcome = ResolveOutcome.Success,
+                            quality = found.first,
+                            isCrossSource = found.second.isCrossSource,
+                        ),
+                    )
+                }
+            } else {
+                found = resolveAttempt(request, song, qualityOrder(preferredQuality()))
                 if (request != revision) return@launch
             }
             // MusicFree's last resort: the link the song itself carries.
@@ -607,10 +671,45 @@ class MusicPlayback(
         null
     }
 
-    private suspend fun resolveAttempt(song: MusicItem, qualities: List<MusicQuality>): Pair<MusicQuality, ResolvedSong>? {
+    private fun publishProgress(request: Long, progress: ResolveProgress) {
+        scope.launch(Dispatchers.Main.immediate) {
+            if (request != revision) return@launch
+            mutableState.value = mutableState.value.copy(resolveProgress = progress)
+        }
+    }
+
+    private fun recordAttempt(request: Long, record: ResolveAttemptRecord) {
+        scope.launch(Dispatchers.Main.immediate) {
+            if (request != revision) return@launch
+            resolveTraceBuffer += record
+            mutableState.value = mutableState.value.copy(resolveTrace = resolveTraceBuffer.toList())
+        }
+    }
+
+    private fun recordAttempts(request: Long, records: List<ResolveAttemptRecord>) {
+        if (records.isEmpty()) return
+        scope.launch(Dispatchers.Main.immediate) {
+            if (request != revision) return@launch
+            resolveTraceBuffer += records
+            mutableState.value = mutableState.value.copy(resolveTrace = resolveTraceBuffer.toList())
+        }
+    }
+
+    private suspend fun resolveAttempt(
+        request: Long,
+        song: MusicItem,
+        qualities: List<MusicQuality>,
+    ): Pair<MusicQuality, ResolvedSong>? {
         attemptResolver?.let { ar ->
             return try {
-                ar.resolveAttempt(song, qualities, attemptFailedUrls.toSet(), attemptFailedScopes.toSet())
+                ar.resolveAttempt(
+                    song = song,
+                    qualities = qualities,
+                    failedUrls = attemptFailedUrls.toSet(),
+                    failedScopes = attemptFailedScopes.toSet(),
+                    onProgress = { progress -> publishProgress(request, progress) },
+                    onAttempt = { record -> recordAttempt(request, record) },
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -709,13 +808,16 @@ class MusicPlayback(
             resolverPlatform = source.resolverPlatform,
             resolverName = source.resolverName,
             isCrossSource = source.isCrossSource,
+            resolveProgress = null,
+            resolveTrace = resolveTraceBuffer.toList(),
+            autoSkipping = false,
         )
         publish(player)
     }
 
     /**
      * Stream-level failover: blacklists the failing or preview-clip URL (and optionally its scope),
-     * evicts bad caches, and resolves the next candidate without aborting the song.
+     * evicts bad caches, records the stream failure in the trace, and resolves the next candidate.
      */
     private suspend fun tryStreamFailover(request: Long, player: ExoPlayer, rejectScope: Boolean): Boolean {
         val song = mutableState.value.song ?: return false
@@ -726,12 +828,29 @@ class MusicPlayback(
         if (rejectScope) {
             attemptFailedScopes += failed.second.resolverScope()
         }
+        val replacedOutcome = if (rejectScope) ResolveOutcome.PreviewClip else ResolveOutcome.PlaybackFailed
+        val lastIdx = resolveTraceBuffer.indexOfLast { it.outcome == ResolveOutcome.Success }
+        if (lastIdx >= 0) {
+            resolveTraceBuffer[lastIdx] = resolveTraceBuffer[lastIdx].copy(outcome = replacedOutcome)
+        } else {
+            resolveTraceBuffer += ResolveAttemptRecord(
+                sourceName = failed.second.resolverName.orEmpty(),
+                sourcePlatform = failed.second.resolverPlatform,
+                outcome = replacedOutcome,
+                quality = failed.first,
+                isCrossSource = failed.second.isCrossSource,
+            )
+        }
+        mutableState.value = mutableState.value.copy(
+            phase = PlaybackPhase.Preparing,
+            resolveTrace = resolveTraceBuffer.toList(),
+        )
         preloading?.cancel()
         preloading = null
         cacheKey(song, failed.first, failed.second)?.let(mediaCache::forgetSource)
         runCatching { onSourceInvalidated(song, failed.first, failed.second) }
         val position = if (rejectScope) 0L else mutableState.value.positionMs.coerceAtLeast(0)
-        val next = resolveAttempt(song, qualityOrder(preferredQuality())) ?: return false
+        val next = resolveAttempt(request, song, qualityOrder(preferredQuality())) ?: return false
         if (request != revision || engine.value !== player) return false
         load(request, player, song, next.first, next.second, position, play = true)
         remember()
@@ -780,18 +899,30 @@ class MusicPlayback(
         return true
     }
 
-    /** MusicFree's `handlePlayFail`: show the error, then try the next song after 500 ms unless [autoSkip] is false. */
+    /**
+     * Reports playback failure. Manual plays always stay on the current song so the user can inspect the trace,
+     * switch resolver, or retry. Only continuous auto-advance skips to the next track (after a 2 s grace notice)
+     * when [autoSkipOnFail] is enabled.
+     */
     private fun fail(request: Long, code: String, autoSkip: Boolean = true) {
         if (request != revision) return
         autoAdvancing = false
         transitionWakeLock?.release()
         unload()
+        val willAutoSkip = autoSkip && automaticOpen && !manualSwitchActive && autoSkipOnFail() && ++failures < list.items.size
         val current = mutableState.value
-        mutableState.value = current.copy(phase = PlaybackPhase.Failed, wantsToPlay = false, errorCode = code)
+        mutableState.value = current.copy(
+            phase = PlaybackPhase.Failed,
+            wantsToPlay = false,
+            errorCode = code,
+            resolveProgress = null,
+            resolveTrace = resolveTraceBuffer.toList(),
+            autoSkipping = willAutoSkip,
+        )
         remember()
-        if (!autoSkip || ++failures >= list.items.size) return
+        if (!willAutoSkip) return
         loading = scope.launch {
-            delay(500)
+            delay(AutoSkipGraceMs)
             if (request == revision) skip(1, automatic = true)
         }
     }
@@ -885,10 +1016,14 @@ class MusicPlayback(
             val qualities = qualityOrder(preferredQuality())
             val expectedScope = cacheScope(next)
             if (withContext(Dispatchers.IO) { qualities.any { mediaCache.isCached(cacheKey(next, it, expectedScope)) } }) return@launch
-            val found = resolveBest(next, qualities) ?: return@launch
+            val trace = mutableListOf<ResolveAttemptRecord>()
+            val found = resolveForPrefetch(next, qualities) { record ->
+                synchronized(trace) { trace += record }
+            } ?: return@launch
             if (request != revision) return@launch
             val (candidate, source) = found
-            prefetched = Prefetched(next.key, candidate, source, source.resolverScope(), SystemClock.elapsedRealtime())
+            val traceSnapshot = synchronized(trace) { trace.toList() }
+            prefetched = Prefetched(next.key, candidate, source, expectedScope, traceSnapshot, SystemClock.elapsedRealtime())
             val key = cacheKey(next, candidate, source) ?: return@launch
             mediaCache.rememberSource(key, source.url)
             prefetchKey = key
@@ -896,20 +1031,44 @@ class MusicPlayback(
         }
     }
 
+    private suspend fun resolveForPrefetch(
+        song: MusicItem,
+        qualities: List<MusicQuality>,
+        onAttempt: (ResolveAttemptRecord) -> Unit,
+    ): Pair<MusicQuality, ResolvedSong>? {
+        attemptResolver?.let { ar ->
+            return try {
+                ar.resolveAttempt(
+                    song = song,
+                    qualities = qualities,
+                    failedUrls = emptySet(),
+                    failedScopes = emptySet(),
+                    onProgress = {},
+                    onAttempt = onAttempt,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return resolveBest(song, qualities)
+    }
+
     /**
      * The link found for [song] while it was cached as the next song: kept while the whole song is on disk, since then
      * the link is not read, or for [PrefetchLinkMs] otherwise, as plugin links expire.
      */
-    private suspend fun takePrefetched(song: MusicItem): Pair<MusicQuality, ResolvedSong>? {
+    private suspend fun takePrefetched(song: MusicItem): Prefetched? {
         val expectedScope = cacheScope(song)
-        val saved = prefetched?.takeIf { it.songKey == song.key && it.scope == expectedScope } ?: return null
+        val saved = prefetched?.takeIf { it.songKey == song.key && it.expectedScope == expectedScope } ?: return null
         prefetched = null
         val recent = SystemClock.elapsedRealtime() - saved.foundAt < PrefetchLinkMs
         // Reading the disk, which on first use opens the cache and scans it.
         val onDisk = !recent && withContext(Dispatchers.IO) {
             cacheKey(song, saved.quality, saved.source)?.let(mediaCache::isCached) == true
         }
-        return if (recent || onDisk) saved.quality to saved.source else null
+        return if (recent || onDisk) saved else null
     }
 
     private fun unload() {
@@ -1048,6 +1207,8 @@ class MusicPlayback(
         const val PrefetchLinkMs = 10 * 60_000L
         /** Maximum stream-level failover attempts per song open to avoid infinite loops. */
         const val MaxStreamFailovers = 5
+        /** Grace window before continuous auto-advance skips a failed track. */
+        const val AutoSkipGraceMs = 2_000L
     }
 }
 
@@ -1057,7 +1218,8 @@ private class Prefetched(
     val songKey: String,
     val quality: MusicQuality,
     val source: ResolvedSong,
-    val scope: String,
+    val expectedScope: String,
+    val trace: List<ResolveAttemptRecord>,
     val foundAt: Long,
 )
 

@@ -105,6 +105,8 @@ import io.github.marckuku.listentime.core.media.MusicPlaybackState
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.MusicQueueState
 import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.media.ResolveAttemptRecord
+import io.github.marckuku.listentime.core.media.ResolveOutcome
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
 import io.github.marckuku.listentime.core.model.MusicItem
@@ -271,6 +273,9 @@ internal fun MusicPlayerSheet(
         val catalogName = installedPlugins.firstOrNull { it.platform == song.platform }?.displayName ?: song.platform
         val availableResolvers = remember(song.key, installedPlugins) {
             deps.sources?.availableResolversFor(song).orEmpty()
+        }
+        val canCrossSource = remember(song.key, installedPlugins) {
+            deps.sources?.hasCrossSourceCandidates(song) == true
         }
         val resolverSwitched = stringResource(R.string.music_resolver_switched)
         val resolverFailed = stringResource(R.string.music_resolver_failed)
@@ -492,11 +497,17 @@ internal fun MusicPlayerSheet(
             PlayerSpeedSheet(speed, onSpeed = music::setSpeed, onDismiss = { showSpeed = false }, scope = null)
         }
         if (showSource) {
-            val activeResolver = state.resolverPlatform ?: ResolverConfig.RouteOwn
+            val activeResolver = when {
+                state.isCrossSource -> ResolverConfig.RouteCrossSource
+                !state.resolverPlatform.isNullOrBlank() -> state.resolverPlatform!!
+                else -> ResolverConfig.RouteOwn
+            }
             MusicSourceResolverSheet(
                 catalogName = catalogName,
                 activeResolver = activeResolver,
                 resolvers = availableResolvers,
+                canCrossSource = canCrossSource,
+                trace = state.resolveTrace,
                 onSelect = { chosen ->
                     showSource = false
                     val previousOverride = deps.sources?.songResolverOverride(song.key)
@@ -559,6 +570,7 @@ private fun MusicControls(
     onOpenSpeed: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val glass = rememberPlayerGlassStyle()
     Column(Modifier.fillMaxWidth()) {
         MusicTransport(
             state = state,
@@ -566,12 +578,119 @@ private fun MusicControls(
             music = music,
             onOpenQueue = onOpenQueue,
         )
-        val error = state.errorCode
-        if (error != null) {
-            Text(
-                stringResource(playbackMessage(error)), Modifier.fillMaxWidth().padding(top = 8.dp),
-                color = scheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-            )
+        when (state.phase) {
+            PlaybackPhase.Preparing -> {
+                val progress = state.resolveProgress
+                val resolvingText = when {
+                    progress == null -> stringResource(R.string.music_resolving_generic)
+                    progress.isCrossSource && progress.sourceName.isNotBlank() ->
+                        stringResource(R.string.music_resolving_cross_named, progress.sourceName)
+                    progress.isCrossSource -> stringResource(R.string.music_resolving_cross)
+                    progress.sourceName.isNotBlank() ->
+                        stringResource(R.string.music_resolving_source, progress.sourceName)
+                    else -> stringResource(R.string.music_resolving_generic)
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(glass.fill)
+                            .border(0.6.dp, glass.border, CircleShape)
+                            .quietClickable(role = Role.Button, onClick = onOpenSource)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.6.dp,
+                            color = scheme.primary,
+                        )
+                        Text(
+                            text = resolvingText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            PlaybackPhase.Failed -> {
+                val errorText = if (state.autoSkipping) {
+                    stringResource(R.string.music_auto_skipping)
+                } else {
+                    stringResource(playbackMessage(state.errorCode ?: "song_unavailable"))
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = errorText,
+                        color = scheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SettingsPillButton(
+                            label = stringResource(R.string.music_switch_source),
+                            primary = true,
+                            onClick = onOpenSource,
+                        )
+                        SettingsPillButton(
+                            label = stringResource(R.string.action_retry),
+                            neutral = true,
+                            onClick = music::retryCurrent,
+                        )
+                    }
+                }
+            }
+            else -> {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(glass.fill)
+                            .border(0.6.dp, glass.border, CircleShape)
+                            .pressable(onClick = onOpenSource, role = Role.Button, onClickLabel = sourceLabel)
+                            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = XmIcons.Outlined.Link,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = sourceLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 220.dp),
+                        )
+                        Icon(
+                            imageVector = XmIcons.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
         MusicGlassActions(
             song = song,
@@ -584,7 +703,7 @@ private fun MusicControls(
             sleepActive = sleepActive,
             onOpenComments = onOpenComments,
             onOpenSpeed = onOpenSpeed,
-            modifier = Modifier.padding(top = 18.dp),
+            modifier = Modifier.padding(top = 14.dp),
         )
     }
 }
@@ -728,43 +847,117 @@ private fun MusicGlassActions(
     if (downloading) SongDownloadSheet(song, onDismiss = { downloading = false })
 }
 
-/** Shows the song's catalog source and lets the user switch playback resolver and replay on the spot. */
+/** Shows the song's live resolve trace, catalog source, and lets the user switch resolver or trigger cross-source match. */
 @Composable
 private fun MusicSourceResolverSheet(
     catalogName: String,
     activeResolver: String,
     resolvers: List<InstalledPlugin>,
+    canCrossSource: Boolean,
+    trace: List<ResolveAttemptRecord>,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val raised = sheetRaisedSurfaceColor()
     FloatingSheet(onDismiss = onDismiss, scrollable = true, verticalSpacing = 12.dp) { dismiss ->
-        FloatingSheetHeader(title = stringResource(R.string.music_source_sheet_title), onDismiss = dismiss)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = splicedItemShape(0, 1),
-            color = sheetRaisedSurfaceColor(),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.music_source_catalog_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Text(
-                    text = catalogName,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        FloatingSheetHeader(
+            title = stringResource(R.string.music_source_sheet_title),
+            supporting = stringResource(R.string.music_source_value, catalogName),
+            onDismiss = dismiss,
+        )
+        if (trace.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.music_source_trace_title),
+                modifier = Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurfaceVariant,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                trace.forEachIndexed { index, record ->
+                    val name = record.sourceName.ifBlank {
+                        if (record.isCrossSource) stringResource(R.string.music_trace_cross_search) else catalogName
+                    }
+                    val (statusLabel, badgeBg, badgeFg) = when (record.outcome) {
+                        ResolveOutcome.Success -> {
+                            val q = record.quality?.let { stringResource(it.label) }
+                            val text = if (q != null) "${stringResource(R.string.music_trace_success)} · $q"
+                            else stringResource(R.string.music_trace_success)
+                            Triple(text, scheme.primaryContainer, scheme.onPrimaryContainer)
+                        }
+                        ResolveOutcome.NoLink -> Triple(
+                            stringResource(R.string.music_trace_no_link),
+                            scheme.surfaceContainerHighest,
+                            scheme.onSurfaceVariant,
+                        )
+                        ResolveOutcome.PreviewClip -> Triple(
+                            stringResource(R.string.music_trace_preview),
+                            scheme.tertiaryContainer,
+                            scheme.onTertiaryContainer,
+                        )
+                        ResolveOutcome.Timeout -> Triple(
+                            stringResource(R.string.music_trace_timeout),
+                            scheme.errorContainer,
+                            scheme.onErrorContainer,
+                        )
+                        ResolveOutcome.NetworkError -> Triple(
+                            stringResource(R.string.music_trace_network),
+                            scheme.errorContainer,
+                            scheme.onErrorContainer,
+                        )
+                        ResolveOutcome.PlaybackFailed -> Triple(
+                            stringResource(R.string.music_trace_playback_failed),
+                            scheme.errorContainer,
+                            scheme.onErrorContainer,
+                        )
+                        ResolveOutcome.Error -> Triple(
+                            stringResource(R.string.music_trace_error),
+                            scheme.errorContainer,
+                            scheme.onErrorContainer,
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = splicedItemShape(index, trace.size),
+                        color = raised,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = name,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = statusLabel,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(badgeBg)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = badgeFg,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
-        if (resolvers.isNotEmpty()) {
+        val rows = buildList<Pair<String, String>> {
+            resolvers.forEach { add(it.platform to it.displayName) }
+            add(ResolverConfig.RouteOwn to stringResource(R.string.plugin_resolver_route_own))
+            if (canCrossSource) add(ResolverConfig.RouteCrossSource to stringResource(R.string.music_source_try_cross))
+        }
+        if (rows.size > 1) {
             Text(
                 text = stringResource(R.string.music_source_switch_resolver),
                 modifier = Modifier.padding(start = 4.dp),
@@ -772,11 +965,10 @@ private fun MusicSourceResolverSheet(
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurfaceVariant,
             )
-            val rows = resolvers.map { it.platform to it.displayName } + (ResolverConfig.RouteOwn to stringResource(R.string.plugin_resolver_route_own))
             Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
                 rows.forEachIndexed { index, (id, label) ->
                     val selected = id == activeResolver
-                    val rowBg = animateUiColor(if (selected) scheme.primaryContainer else sheetRaisedSurfaceColor(), "resolverRowBg")
+                    val rowBg = animateUiColor(if (selected) scheme.primaryContainer else raised, "resolverRowBg")
                     val rowFg = animateUiColor(if (selected) scheme.onPrimaryContainer else scheme.onSurface, "resolverRowFg")
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -788,7 +980,7 @@ private fun MusicSourceResolverSheet(
                                 .fillMaxWidth()
                                 .quietClickable(role = Role.RadioButton) {
                                     dismiss()
-                                    if (!selected) onSelect(id)
+                                    if (!selected || id == ResolverConfig.RouteCrossSource) onSelect(id)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,

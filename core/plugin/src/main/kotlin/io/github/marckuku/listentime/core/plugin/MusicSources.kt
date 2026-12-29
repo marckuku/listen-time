@@ -30,6 +30,30 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+/** Outcome of one source resolution attempt inside [MusicSources]. */
+enum class SourceAttemptOutcome {
+    Success,
+    NoLink,
+    Timeout,
+    NetworkError,
+    Error,
+}
+
+/** Live progress reported while resolving a song's playback URL. */
+data class SourceResolveProgress(
+    val sourceName: String,
+    val isCrossSource: Boolean = false,
+)
+
+/** One completed candidate attempt in the current song's resolve trace. */
+data class SourceAttemptTrace(
+    val sourceName: String,
+    val sourcePlatform: String? = null,
+    val outcome: SourceAttemptOutcome,
+    val quality: String? = null,
+    val isCrossSource: Boolean = false,
+)
+
 /**
  * Universal, platform-agnostic song source resolver:
  * 1. Downloaded local file (plays offline without calling any plugin)
@@ -78,16 +102,24 @@ class MusicSources(
         return manager.plugins.value.orEmpty().firstOrNull { it.platform == scope }?.displayName
     }
 
-    /** Enabled resolver plugins that can resolve [song] (matched by open canonical source key). */
+    /** Enabled resolver or same-platform playable plugins that can resolve [song]. */
     fun availableResolversFor(song: MusicItem): List<InstalledPlugin> {
         val installed = manager.plugins.value.orEmpty()
         val own = installed.firstOrNull { it.platform == song.platform }
         val platformKey = inferMusicPlatformKey(song, own) ?: return emptyList()
         return installed.filter { plugin ->
+            plugin.platform != song.platform && plugin.canResolvePlatform(platformKey)
+        }.sortedBy { if (it.role == PluginRole.Resolver) 0 else 1 }
+    }
+
+    /** True when another enabled searchable catalog can be tried for cross-source matching on [song]. */
+    fun hasCrossSourceCandidates(song: MusicItem): Boolean {
+        if (isPrivateOrDirectTrack(song) || song.title.isBlank()) return false
+        return manager.plugins.value.orEmpty().any { plugin ->
             plugin.enabled &&
+                plugin.isCatalog &&
                 plugin.platform != song.platform &&
-                GetMediaSource in plugin.info.methods &&
-                plugin.matchesPlatformKey(platformKey)
+                SearchMethod in plugin.info.methods
         }
     }
 
@@ -113,7 +145,7 @@ class MusicSources(
 
     /**
      * Resolves one playable attempt for [song] across [qualities], skipping any URLs in [failedUrls] and any scopes
-     * in [failedScopes]. Supports full stream-level failover and universal cross-source matching.
+     * in [failedScopes]. Supports fast-failover, live progress reporting, and universal cross-source matching.
      */
     suspend fun resolveAttempt(
         song: MusicItem,
@@ -121,6 +153,8 @@ class MusicSources(
         failedUrls: Set<String> = emptySet(),
         failedScopes: Set<String> = emptySet(),
         commitImmediately: Boolean = false,
+        onProgress: (SourceResolveProgress) -> Unit = {},
+        onAttempt: (SourceAttemptTrace) -> Unit = {},
     ): Pair<String, MediaSource>? {
         localFile(song)?.takeIf { withContext(Dispatchers.IO) { it.isFile } }?.let { file ->
             val fileUrl = Uri.fromFile(file).toString()
@@ -134,30 +168,75 @@ class MusicSources(
         val platformKey = inferMusicPlatformKey(song, own)
         val config = manager.resolverConfig.value
         val override = sessionOverrides[song.key]
-        val candidates = buildCandidates(song, own, installed, platformKey, config, override)
+        val forceCrossSource = override == ResolverConfig.RouteCrossSource
+        val candidates = if (forceCrossSource) {
+            emptyList()
+        } else {
+            buildCandidates(song, own, installed, platformKey, config, override)
+        }
 
         val cacheControl = (own?.info?.declared?.get("cacheControl") as? JsonPrimitive)?.contentOrNull ?: NoCache
+        val hasBackups = candidates.size > 1 || (config.crossSourceFallback && !isPrivateOrDirectTrack(song))
         for (candidate in candidates) {
             val isExternal = candidate.platform != song.platform
             val scopeKey = if (isExternal) candidate.platform else ResolverConfig.RouteOwn
             if (scopeKey in failedScopes || candidate.platform in failedScopes) continue
+            onProgress(SourceResolveProgress(candidate.displayName, isCrossSource = false))
+            var candidateOutcome = SourceAttemptOutcome.NoLink
             for (quality in qualities) {
-                val resolved = resolveCandidate(
+                val outcome = resolveCandidate(
                     candidate = candidate,
                     song = song,
                     quality = quality,
                     platformKey = platformKey,
                     isExternal = isExternal,
+                    allowRetry = !isExternal && !hasBackups,
                     cacheControl = cacheControl,
                     failedUrls = failedUrls,
                     commitImmediately = commitImmediately,
                 )
-                if (resolved != null) return quality to resolved
+                when (outcome) {
+                    is ResolveCallResult.Found -> {
+                        onAttempt(
+                            SourceAttemptTrace(
+                                sourceName = candidate.displayName,
+                                sourcePlatform = candidate.platform,
+                                outcome = SourceAttemptOutcome.Success,
+                                quality = quality,
+                                isCrossSource = false,
+                            ),
+                        )
+                        return quality to outcome.source
+                    }
+                    ResolveCallResult.Timeout -> {
+                        candidateOutcome = SourceAttemptOutcome.Timeout
+                        // Avoid stalling across all 4 qualities when the upstream host timed out.
+                        break
+                    }
+                    ResolveCallResult.NetworkError -> {
+                        candidateOutcome = SourceAttemptOutcome.NetworkError
+                        break
+                    }
+                    ResolveCallResult.Error -> {
+                        if (candidateOutcome == SourceAttemptOutcome.NoLink) candidateOutcome = SourceAttemptOutcome.Error
+                    }
+                    ResolveCallResult.NoLink -> Unit
+                }
             }
+            onAttempt(
+                SourceAttemptTrace(
+                    sourceName = candidate.displayName,
+                    sourcePlatform = candidate.platform,
+                    outcome = candidateOutcome,
+                    isCrossSource = false,
+                ),
+            )
         }
 
         // Tier 3: Universal cross-source smart match across other enabled searchable catalogs.
-        if (override == null && config.crossSourceFallback && !isPrivateOrDirectTrack(song) && song.title.isNotBlank()) {
+        val allowCrossSource = forceCrossSource || (override == null && config.crossSourceFallback)
+        if (allowCrossSource && !isPrivateOrDirectTrack(song) && song.title.isNotBlank()) {
+            onProgress(SourceResolveProgress("", isCrossSource = true))
             resolveCrossSource(
                 original = song,
                 qualities = qualities,
@@ -165,6 +244,8 @@ class MusicSources(
                 config = config,
                 failedUrls = failedUrls,
                 failedScopes = failedScopes,
+                onProgress = onProgress,
+                onAttempt = onAttempt,
             )?.let { return it }
         }
         return null
@@ -184,6 +265,8 @@ class MusicSources(
         config: ResolverConfig,
         failedUrls: Set<String>,
         failedScopes: Set<String>,
+        onProgress: (SourceResolveProgress) -> Unit = {},
+        onAttempt: (SourceAttemptTrace) -> Unit = {},
     ): Pair<String, MediaSource>? {
         val originalSourceKey = inferMusicPlatformKey(original, installed.firstOrNull { it.platform == original.platform })
         val searchableCatalogs = installed.filter { plugin ->
@@ -223,6 +306,17 @@ class MusicSources(
             }
         }.orEmpty().sortedByDescending { it.second }.take(MaxCrossSourceCandidates)
 
+        if (rankedMatches.isEmpty()) {
+            onAttempt(
+                SourceAttemptTrace(
+                    sourceName = "",
+                    outcome = SourceAttemptOutcome.NoLink,
+                    isCrossSource = true,
+                ),
+            )
+            return null
+        }
+
         for ((matchedSong, _) in rankedMatches) {
             val matchedOwn = installed.firstOrNull { it.platform == matchedSong.platform }?.takeIf { it.enabled } ?: continue
             val matchedKey = inferMusicPlatformKey(matchedSong, matchedOwn)
@@ -236,20 +330,55 @@ class MusicSources(
             )
             for (candidate in matchedCandidates) {
                 val isExternal = candidate.platform != matchedSong.platform
-                for (quality in qualities) {
-                    val resolved = resolveWith(candidate, matchedSong, quality, matchedKey, isExternal) ?: continue
-                    if (resolved.url in failedUrls) continue
-                    val displayLabel = if (isExternal) {
-                        "${matchedOwn.displayName} · ${candidate.displayName}"
-                    } else {
-                        matchedOwn.displayName
-                    }
-                    return quality to resolved.copy(
-                        resolverPlatform = "cross:${matchedSong.platform}:${candidate.platform}",
-                        resolverName = displayLabel,
-                        isCrossSource = true,
-                    )
+                val displayLabel = if (isExternal) {
+                    "${matchedOwn.displayName} · ${candidate.displayName}"
+                } else {
+                    matchedOwn.displayName
                 }
+                onProgress(SourceResolveProgress(displayLabel, isCrossSource = true))
+                var outcomeKind = SourceAttemptOutcome.NoLink
+                for (quality in qualities) {
+                    when (val result = resolveWith(candidate, matchedSong, quality, matchedKey, isExternal, allowRetry = false)) {
+                        is ResolveCallResult.Found -> {
+                            val resolved = result.source
+                            if (resolved.url in failedUrls) continue
+                            onAttempt(
+                                SourceAttemptTrace(
+                                    sourceName = displayLabel,
+                                    sourcePlatform = "cross:${matchedSong.platform}:${candidate.platform}",
+                                    outcome = SourceAttemptOutcome.Success,
+                                    quality = quality,
+                                    isCrossSource = true,
+                                ),
+                            )
+                            return quality to resolved.copy(
+                                resolverPlatform = "cross:${matchedSong.platform}:${candidate.platform}",
+                                resolverName = displayLabel,
+                                isCrossSource = true,
+                            )
+                        }
+                        ResolveCallResult.Timeout -> {
+                            outcomeKind = SourceAttemptOutcome.Timeout
+                            break
+                        }
+                        ResolveCallResult.NetworkError -> {
+                            outcomeKind = SourceAttemptOutcome.NetworkError
+                            break
+                        }
+                        ResolveCallResult.Error -> {
+                            if (outcomeKind == SourceAttemptOutcome.NoLink) outcomeKind = SourceAttemptOutcome.Error
+                        }
+                        ResolveCallResult.NoLink -> Unit
+                    }
+                }
+                onAttempt(
+                    SourceAttemptTrace(
+                        sourceName = displayLabel,
+                        sourcePlatform = "cross:${matchedSong.platform}:${candidate.platform}",
+                        outcome = outcomeKind,
+                        isCrossSource = true,
+                    ),
+                )
             }
         }
         return null
@@ -261,23 +390,26 @@ class MusicSources(
         quality: String,
         platformKey: String?,
         isExternal: Boolean,
+        allowRetry: Boolean,
         cacheControl: String,
         failedUrls: Set<String>,
         commitImmediately: Boolean,
-    ): MediaSource? {
+    ): ResolveCallResult {
         val cacheKey = "${song.key}::${candidate.platform}"
         val cached = cache.get(cacheKey, quality)?.takeIf { it.url !in failedUrls }
         if (cached != null && (cacheControl == Cache || (cacheControl == NoCache && offline()))) {
-            return cached.copy(
-                resolverPlatform = if (isExternal) candidate.platform else null,
-                resolverName = if (isExternal) candidate.displayName else null,
+            return ResolveCallResult.Found(
+                cached.copy(
+                    resolverPlatform = if (isExternal) candidate.platform else null,
+                    resolverName = if (isExternal) candidate.displayName else null,
+                ),
             )
         }
-        val resolved = resolveWith(candidate, song, quality, platformKey, isExternal)
-            ?.takeIf { it.url !in failedUrls }
-            ?: return null
-        if (commitImmediately && cacheControl != NoStore) cache.put(cacheKey, quality, resolved)
-        return resolved
+        val result = resolveWith(candidate, song, quality, platformKey, isExternal, allowRetry)
+        if (result !is ResolveCallResult.Found) return result
+        if (result.source.url in failedUrls) return ResolveCallResult.NoLink
+        if (commitImmediately && cacheControl != NoStore) cache.put(cacheKey, quality, result.source)
+        return result
     }
 
     private fun buildCandidates(
@@ -289,58 +421,77 @@ class MusicSources(
         override: String?,
     ): List<InstalledPlugin> {
         val list = mutableListOf<InstalledPlugin>()
+        fun appendUnique(plugin: InstalledPlugin) {
+            if (list.none { it.platform == plugin.platform }) list += plugin
+        }
 
         // 1. Explicit in-player per-song override wins (strictly single target; no silent hijack)
         if (override != null) {
             if (override == ResolverConfig.RouteOwn) {
-                if (own != null) list += own
+                if (own != null) appendUnique(own)
                 return list
             }
             installed.firstOrNull { it.platform == override && it.enabled && GetMediaSource in it.info.methods }?.let {
-                list += it
+                appendUnique(it)
             }
             return list
         }
 
-        // 2. Global default resolver & per-source route (supports ANY open sourceKey)
+        // 2. Global default resolver & per-source route (supports dedicated resolvers AND same-platform MusicFree/Ceru plugins)
+        val samePlatformCatalogBackups = mutableListOf<InstalledPlugin>()
         if (platformKey != null && !isPrivateOrDirectTrack(song)) {
             val perPlatform = config.platformRoutes[platformKey]
             val route = when {
                 perPlatform == null || perPlatform == ResolverConfig.RouteDefault -> config.effectiveDefault
                 else -> perPlatform
             }
-            val matchingResolvers = installed.filter { plugin ->
-                plugin.enabled &&
-                    plugin.platform != song.platform &&
+            val dedicatedResolvers = installed.filter { plugin ->
+                plugin.platform != song.platform &&
                     plugin.role == PluginRole.Resolver &&
-                    GetMediaSource in plugin.info.methods &&
-                    plugin.matchesPlatformKey(platformKey)
+                    plugin.canResolvePlatform(platformKey)
+            }
+            val catalogResolvers = installed.filter { plugin ->
+                plugin.platform != song.platform &&
+                    plugin.role != PluginRole.Resolver &&
+                    plugin.canResolvePlatform(platformKey)
             }
             when (route) {
                 ResolverConfig.RouteOwn -> Unit // Skip external resolvers
                 ResolverConfig.RouteAuto -> {
-                    matchingResolvers.forEach { list += it }
+                    dedicatedResolvers.forEach(::appendUnique)
+                    if (config.fallbackOwn) samePlatformCatalogBackups += catalogResolvers
                 }
                 else -> {
                     installed.firstOrNull {
                         it.platform == route &&
-                            it.enabled &&
                             it.platform != song.platform &&
-                            GetMediaSource in it.info.methods &&
-                            (it.info.resolverSources.isEmpty() || it.matchesPlatformKey(platformKey))
-                    }?.let { list += it }
+                            it.canResolvePlatform(platformKey)
+                    }?.let(::appendUnique)
                     if (config.fallbackOwn) {
-                        matchingResolvers.filter { it.platform != route }.forEach { list += it }
+                        dedicatedResolvers.filter { it.platform != route }.forEach(::appendUnique)
+                        samePlatformCatalogBackups += catalogResolvers.filter { it.platform != route }
                     }
                 }
             }
         }
 
-        // 3. Song's own catalog plugin (always primary when no resolver matched, or fallback when enabled)
-        if (own != null && (list.isEmpty() || config.fallbackOwn) && list.none { it.platform == own.platform }) {
-            list += own
+        // 3. Song's own catalog plugin (primary when no dedicated/explicit resolver matched, or fallback when enabled)
+        if (own != null && (list.isEmpty() || config.fallbackOwn)) {
+            appendUnique(own)
+        }
+        // 4. Same-platform backup catalog plugins (e.g. single-platform MusicFree plugins with getMediaSource)
+        if (config.fallbackOwn) {
+            samePlatformCatalogBackups.forEach(::appendUnique)
         }
         return list
+    }
+
+    private sealed interface ResolveCallResult {
+        data class Found(val source: MediaSource) : ResolveCallResult
+        data object NoLink : ResolveCallResult
+        data object Timeout : ResolveCallResult
+        data object NetworkError : ResolveCallResult
+        data object Error : ResolveCallResult
     }
 
     private suspend fun resolveWith(
@@ -349,12 +500,14 @@ class MusicSources(
         quality: String,
         platformKey: String?,
         isExternal: Boolean,
-    ): MediaSource? {
+        allowRetry: Boolean = !isExternal,
+    ): ResolveCallResult {
         if (GetMediaSource !in parser.info.methods) {
-            if (isExternal) return null
-            return (song.qualityUrl(quality) ?: song.raw.string("url"))
+            if (isExternal) return ResolveCallResult.NoLink
+            val fallback = (song.qualityUrl(quality) ?: song.raw.string("url"))
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { authorized(it, emptyMap(), quality, null, null) }
+            return if (fallback != null) ResolveCallResult.Found(fallback) else ResolveCallResult.NoLink
         }
         val args = buildList<JsonElement> {
             add(song.raw)
@@ -366,31 +519,52 @@ class MusicSources(
                 add(JsonPrimitive(exactKey))
             }
         }
-        var attempts = if (isExternal) 1 else 2
+        var attempts = if (allowRetry) 2 else 1
         while (true) {
             try {
                 val host = manager.host(parser.platform) ?: throw PluginCallException("unavailable")
                 val root = host.call(GetMediaSource, args)?.takeUnless { it is JsonNull }
                 val url = (if (root == null && !isExternal) song.qualityUrl(quality) else (root as? JsonObject)?.string("url"))
-                    ?.takeIf { it.isNotEmpty() } ?: return null
-                return authorized(
-                    url = url,
-                    headers = ((root as? JsonObject)?.get("headers") as? JsonObject).strings(),
-                    quality = quality,
-                    resolverPlatform = if (isExternal) parser.platform else null,
-                    resolverName = if (isExternal) parser.displayName else null,
+                    ?.takeIf { it.isNotEmpty() } ?: return ResolveCallResult.NoLink
+                return ResolveCallResult.Found(
+                    authorized(
+                        url = url,
+                        headers = ((root as? JsonObject)?.get("headers") as? JsonObject).strings(),
+                        quality = quality,
+                        resolverPlatform = if (isExternal) parser.platform else null,
+                        resolverName = if (isExternal) parser.displayName else null,
+                    ),
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                if (--attempts == 0) return null
+            } catch (e: Exception) {
+                val classified = classifyResolveError(e)
+                if (classified == ResolveCallResult.Timeout || classified == ResolveCallResult.NetworkError || --attempts == 0) {
+                    return classified
+                }
                 delay(RetryDelayMs)
             }
         }
     }
 
+    private fun classifyResolveError(e: Exception): ResolveCallResult {
+        val msg = e.message.orEmpty().lowercase()
+        return when {
+            "timeout" in msg || "econnaborted" in msg -> ResolveCallResult.Timeout
+            "network" in msg || "err_network" in msg || "unavailable" in msg -> ResolveCallResult.NetworkError
+            else -> ResolveCallResult.Error
+        }
+    }
+
     private fun InstalledPlugin.matchesPlatformKey(platformKey: String): Boolean =
         info.resolverSources.keys.any { key -> normalizePlatformKey(key) == platformKey || key.equals(platformKey, true) }
+
+    /** True when this enabled plugin can resolve playback URLs for [platformKey] (LX, Ceru, or same-platform MusicFree). */
+    private fun InstalledPlugin.canResolvePlatform(platformKey: String): Boolean {
+        if (!enabled || GetMediaSource !in info.methods) return false
+        if (info.resolverSources.isNotEmpty()) return matchesPlatformKey(platformKey)
+        return inferPluginPlatformKey(this) == platformKey
+    }
 
     /** MusicFree's `formatAuthUrl`: `user:pass@` in a link becomes a Basic `Authorization` header. */
     private fun authorized(
