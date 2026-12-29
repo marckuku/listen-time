@@ -188,13 +188,13 @@ internal fun AlbumScreen(
                         state, detail, viewModel, episodesList, downloads, prompt, playingTrackId,
                         onPlay = { onPlayEpisode(detail, it) },
                     )
-                    AlbumTab.Reviews -> ReviewsPage(state, viewModel, reviewsList)
+                    AlbumTab.Reviews -> ReviewsPage(state, viewModel, reviewsList, onOpenAnchor)
                     else -> IntroductionPage(state, viewModel, onOpenAlbum, introList)
                 }
             }
         }
     }
-    if (state.replyTo != null) RepliesSheet(state, viewModel)
+    if (state.replyTo != null) RepliesSheet(state, viewModel, onOpenAnchor)
     DownloadPromptHost(prompt)
 }
 
@@ -279,13 +279,13 @@ private class EpisodeSelection(
 )
 
 @Composable
-private fun ReviewsPage(state: AlbumState, viewModel: AlbumViewModel, list: LazyListState) {
+private fun ReviewsPage(state: AlbumState, viewModel: AlbumViewModel, list: LazyListState, onOpenAuthor: (String?) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
             state.reviewPage, state.reviewsLoading, state.newestReviews, onLoadMore = viewModel::loadMoreReviews,
         )
-        AlbumListPage(list) { reviews(state, viewModel) }
+        AlbumListPage(list) { reviews(state, viewModel, onOpenAuthor) }
     }
 }
 
@@ -419,10 +419,18 @@ private fun AlbumShelf(albums: List<Album>, onOpenAlbum: (String) -> Unit) {
     }
 }
 
-private fun LazyListScope.reviews(state: AlbumState, viewModel: AlbumViewModel) {
+private fun LazyListScope.reviews(state: AlbumState, viewModel: AlbumViewModel, onOpenAuthor: (String?) -> Unit) {
     // Always the first item, empty until the score arrives. An item that appears above the first visible one is pushed out of view.
     item(key = "score") { state.score?.let { ScoreSummary(it) } }
-    item(key = "review-sort") { ReviewSort(state.newestReviews, viewModel::setNewestReviews) }
+    item(key = "review-sort") {
+        ReviewSort(
+            total = state.score?.commentCount ?: state.reviewTotal,
+            newest = state.newestReviews,
+            loading = state.reviewsLoading,
+            onSelect = viewModel::setNewestReviews,
+            onRefresh = viewModel::refreshReviews,
+        )
+    }
     when {
         state.reviewPage == 0 && state.reviewsErrorCode != null ->
             item(key = "reviews-error") { InlineError(state.reviewsErrorCode.orEmpty(), viewModel::retryReviews) }
@@ -430,9 +438,9 @@ private fun LazyListScope.reviews(state: AlbumState, viewModel: AlbumViewModel) 
         state.reviews.isEmpty() -> item(key = "reviews-empty") { EmptyText(R.string.album_reviews_empty) }
         else -> itemsIndexed(state.reviews, key = { _, it -> it.id }) { index, review ->
             Column(Modifier.fillMaxWidth()) {
-                ReviewRow(review, viewModel::openReplies)
+                ReviewRow(review, viewModel::openReplies, onOpenAuthor = { onOpenAuthor(it) })
                 if (index < state.reviews.lastIndex) {
-                    MediaHairlineDivider(startIndent = 62.dp)
+                    MediaHairlineDivider(startIndent = 64.dp)
                 }
             }
         }
@@ -722,37 +730,127 @@ private fun EpisodeRow(
 }
 
 @Composable
-private fun ReviewSort(newest: Boolean, onSelect: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ReviewSort(
+    total: Int?,
+    newest: Boolean,
+    loading: Boolean,
+    onSelect: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (total != null && total > 0) {
+            Text(
+                text = stringResource(R.string.album_review_all_count, total),
+                style = MaterialTheme.typography.titleSmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
         BrowsePillChip(stringResource(R.string.album_review_top), selected = !newest, onClick = { onSelect(false) }, role = Role.RadioButton)
         BrowsePillChip(stringResource(R.string.album_review_newest), selected = newest, onClick = { onSelect(true) }, role = Role.RadioButton)
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .quietClickable(enabled = !loading, role = Role.Button, onClick = onRefresh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                XmIcons.Outlined.Refresh,
+                contentDescription = stringResource(R.string.comment_refresh),
+                modifier = Modifier.size(19.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (loading) 0.45f else 1f),
+            )
+        }
     }
 }
 
 @Composable
-private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel) {
+private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAuthor: (String?) -> Unit) {
+    val root = state.replyTo ?: return
     val list = rememberLazyListState()
-    FloatingSheet(onDismiss = viewModel::closeReplies) { dismiss ->
-        FloatingSheetHeader(title = stringResource(R.string.album_replies_title), onDismiss = dismiss)
+    val count = state.replyTotal ?: root.replyCount.takeIf { it > 0 }
+    FloatingSheet(
+        onDismiss = viewModel::closeReplies,
+        contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
+        verticalSpacing = 8.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.album_replies_title),
+            modifier = Modifier.padding(horizontal = 18.dp),
+            action = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .quietClickable(enabled = !state.repliesLoading, role = Role.Button, onClick = viewModel::refreshReplies),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        XmIcons.Outlined.Refresh,
+                        contentDescription = stringResource(R.string.comment_refresh),
+                        modifier = Modifier.size(19.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (state.repliesLoading) 0.45f else 1f),
+                    )
+                }
+            },
+            onDismiss = dismiss,
+        )
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
             state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,
         )
+        val openAuthorAndClose: (String) -> Unit = { uid ->
+            viewModel.closeReplies()
+            onOpenAuthor(uid)
+        }
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp).softPanelEdges(list),
+            Modifier.fillMaxWidth().heightIn(max = 560.dp).softPanelEdges(list),
             list,
             contentPadding = PaddingValues(bottom = 8.dp),
         ) {
-            itemsIndexed(state.replies, key = { _, it -> it.id }) { index, reply ->
-                Column(Modifier.fillMaxWidth()) {
-                    ReplyRow(reply)
-                    if (index < state.replies.lastIndex) {
-                        MediaHairlineDivider(startIndent = 62.dp)
+            item(key = "root-review") {
+                ReviewRow(
+                    review = root,
+                    onReplies = null,
+                    onOpenAuthor = openAuthorAndClose,
+                    showPreviewAndReplyAction = false,
+                )
+            }
+            item(key = "replies-header") {
+                CommentThreadDividerHeader(count)
+            }
+            when {
+                state.replyPage == 0 && state.repliesErrorCode != null ->
+                    item(key = "replies-error") { InlineError(state.repliesErrorCode.orEmpty(), viewModel::retryReplies) }
+                state.replyPage == 0 -> item(key = "replies-loading") { SkeletonRow() }
+                state.replies.isEmpty() -> item(key = "replies-empty") { EmptyText(R.string.album_replies_empty) }
+                else -> {
+                    itemsIndexed(state.replies, key = { _, it -> it.id }) { index, reply ->
+                        Column(Modifier.fillMaxWidth()) {
+                            ReplyRow(
+                                reply = reply,
+                                rootUid = root.uid,
+                                hotBadge = reply.id == root.preview?.id && state.replies.size > 1,
+                                onOpenAuthor = openAuthorAndClose,
+                            )
+                            if (index < state.replies.lastIndex) {
+                                MediaHairlineDivider(startIndent = XmLayout.PagePadding + 42.dp)
+                            }
+                        }
+                    }
+                    item(key = "replies-footer") {
+                        PagingFooter(state.repliesLoading, state.repliesErrorCode != null, state.repliesHasMore, viewModel::retryReplies)
                     }
                 }
-            }
-            item(key = "replies-footer") {
-                PagingFooter(state.repliesLoading, state.repliesErrorCode != null, state.repliesHasMore, viewModel::retryReplies)
             }
         }
     }

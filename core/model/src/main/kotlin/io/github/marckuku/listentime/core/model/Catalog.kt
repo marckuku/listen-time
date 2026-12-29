@@ -196,6 +196,17 @@ data class AlbumDetail(
     val recordDescending: Boolean,
 )
 
+enum class AlbumReviewBadgeKind { Grade, Vip, Other }
+
+/** An author badge (grade or VIP icon) shown beside a review or reply author. */
+data class AlbumReviewBadge(
+    val iconUrl: String,
+    val darkIconUrl: String?,
+    val aspectRatio: Float,
+    val kind: AlbumReviewBadgeKind,
+    val level: Int? = null,
+)
+
 /** A reply under a review. The first reply of a review may be previewed there, when the server sends it in full. */
 data class AlbumReply(
     val id: String,
@@ -207,6 +218,9 @@ data class AlbumReply(
     val avatarUrl: String?,
     val parentNickname: String,
     val likes: Long?,
+    val region: String = "",
+    val badges: List<AlbumReviewBadge> = emptyList(),
+    val parentReplyId: String = "",
 )
 
 /** One comment on an album. [preview] is the first reply, when the server sends it in full. */
@@ -221,6 +235,9 @@ data class AlbumReview(
     val avatarUrl: String?,
     val highQuality: Boolean,
     val preview: AlbumReply?,
+    val region: String = "",
+    val badges: List<AlbumReviewBadge> = emptyList(),
+    val pinned: Boolean = false,
 )
 
 /** The score summary above an album's reviews. Any part can be missing; the three shares are between 0 and 1. */
@@ -237,9 +254,20 @@ data class AlbumScore(
 )
 
 /** One page of reviews with the album's score. [hasMore] follows the server's last page number. */
-data class AlbumReviews(val score: AlbumScore, val items: List<AlbumReview>, val page: Int, val hasMore: Boolean)
+data class AlbumReviews(
+    val score: AlbumScore,
+    val items: List<AlbumReview>,
+    val page: Int,
+    val hasMore: Boolean,
+    val total: Int? = null,
+)
 
-data class AlbumReplies(val items: List<AlbumReply>, val page: Int, val hasMore: Boolean)
+data class AlbumReplies(
+    val items: List<AlbumReply>,
+    val page: Int,
+    val hasMore: Boolean,
+    val total: Int? = null,
+)
 
 /** Other albums by the same anchor, and albums listeners also play. [anchorMore] says the anchor has more than [anchorAlbums]. */
 data class AlbumSimilar(val anchorAlbums: List<Album>, val anchorMore: Boolean, val recommendations: List<Album>)

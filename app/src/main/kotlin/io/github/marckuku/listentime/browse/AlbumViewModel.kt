@@ -64,6 +64,7 @@ data class AlbumState(
     val newestReviews: Boolean = false,
     val score: AlbumScore? = null,
     val reviews: List<AlbumReview> = emptyList(),
+    val reviewTotal: Int? = null,
     val reviewPage: Int = 0,
     val reviewsHasMore: Boolean = false,
     val reviewsLoading: Boolean = false,
@@ -71,6 +72,7 @@ data class AlbumState(
     /** The review whose replies sheet is open, if any. */
     val replyTo: AlbumReview? = null,
     val replies: List<AlbumReply> = emptyList(),
+    val replyTotal: Int? = null,
     val replyPage: Int = 0,
     val repliesHasMore: Boolean = false,
     val repliesLoading: Boolean = false,
@@ -366,9 +368,13 @@ class AlbumViewModel(
     fun setNewestReviews(newest: Boolean) {
         if (mutable.value.newestReviews == newest) return
         mutable.update {
-            it.copy(newestReviews = newest, reviews = emptyList(), reviewPage = 0, reviewsHasMore = false, reviewsErrorCode = null)
+            it.copy(newestReviews = newest, reviews = emptyList(), reviewTotal = null, reviewPage = 0, reviewsHasMore = false, reviewsErrorCode = null)
         }
         loadReviews(1)
+    }
+
+    fun refreshReviews() {
+        if (!mutable.value.reviewsLoading) loadReviews(1)
     }
 
     fun loadMoreReviews() {
@@ -393,6 +399,7 @@ class AlbumViewModel(
                     now.copy(
                         score = if (page == 1) read.score else now.score,
                         reviews = (if (page == 1) emptyList() else now.reviews) + read.items.filter { known.add(it.id) },
+                        reviewTotal = if (page == 1) read.total ?: now.reviewTotal else now.reviewTotal,
                         reviewPage = page,
                         reviewsHasMore = read.hasMore,
                         reviewsLoading = false,
@@ -409,7 +416,7 @@ class AlbumViewModel(
     fun openReplies(review: AlbumReview) {
         repliesJob?.cancel()
         mutable.update {
-            it.copy(replyTo = review, replies = emptyList(), replyPage = 0, repliesHasMore = false, repliesLoading = false, repliesErrorCode = null)
+            it.copy(replyTo = review, replies = emptyList(), replyTotal = null, replyPage = 0, repliesHasMore = false, repliesLoading = false, repliesErrorCode = null)
         }
         loadReplies(1)
     }
@@ -417,8 +424,13 @@ class AlbumViewModel(
     fun closeReplies() {
         repliesJob?.cancel()
         mutable.update {
-            it.copy(replyTo = null, replies = emptyList(), replyPage = 0, repliesHasMore = false, repliesLoading = false, repliesErrorCode = null)
+            it.copy(replyTo = null, replies = emptyList(), replyTotal = null, replyPage = 0, repliesHasMore = false, repliesLoading = false, repliesErrorCode = null)
         }
+    }
+
+    fun refreshReplies() {
+        val state = mutable.value
+        if (state.replyTo != null && !state.repliesLoading) loadReplies(1)
     }
 
     fun loadMoreReplies() {
@@ -439,9 +451,16 @@ class AlbumViewModel(
             try {
                 val read = withContext(Dispatchers.Default) { album.replies(albumId, root, page) }
                 mutable.update { now ->
+                    if (now.replyTo?.id != root) return@update now
                     val known = if (page == 1) HashSet() else now.replies.mapTo(HashSet()) { it.id }
+                    val pinnedPreview = if (page == 1) {
+                        now.replyTo.preview?.takeIf { known.add(it.id) }?.let(::listOf).orEmpty()
+                    } else {
+                        emptyList()
+                    }
                     now.copy(
-                        replies = (if (page == 1) emptyList() else now.replies) + read.items.filter { known.add(it.id) },
+                        replies = (if (page == 1) pinnedPreview else now.replies) + read.items.filter { known.add(it.id) },
+                        replyTotal = if (page == 1) read.total ?: now.replyTotal else now.replyTotal,
                         replyPage = page,
                         repliesHasMore = read.hasMore,
                         repliesLoading = false,

@@ -30,6 +30,7 @@ fun browseErrorMessage(code: String): Int = when (code) {
     "network", "network_error", "http_error" -> R.string.error_network
     "rate_limited" -> R.string.error_rate_limited
     "content_removed" -> R.string.album_unavailable
+    "repeated_comments" -> R.string.comment_repeated_page
     else -> R.string.error_generic
 }
 

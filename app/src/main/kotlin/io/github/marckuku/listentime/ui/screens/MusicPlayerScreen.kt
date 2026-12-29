@@ -1408,7 +1408,14 @@ private fun MusicComments(song: MusicItem, lyrics: MusicLyrics, modifier: Modifi
                 Text(stringResource(R.string.comment_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(lazy, overArtwork = true), state = lazy) {
-                items(state.items) { comment -> MusicCommentRow(comment, locale) }
+                itemsIndexed(state.items) { index, comment ->
+                    Column(Modifier.fillMaxWidth()) {
+                        MusicCommentRow(comment, locale)
+                        if (index < state.items.lastIndex) {
+                            MediaHairlineDivider(startIndent = PlayerPagePadding + 48.dp, endIndent = PlayerPagePadding)
+                        }
+                    }
+                }
                 item(key = "footer") {
                     PagingFooter(state.loading, failure != null, state.next != null, onRetry = { list.loadMore() })
                 }
