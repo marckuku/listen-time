@@ -71,9 +71,12 @@ data class AlbumState(
     val reviewsErrorCode: String? = null,
     /** The review whose replies sheet is open, if any. */
     val replyTo: AlbumReview? = null,
+    /** True for oldest-first chronological conversation order; false for server default newest-first order. */
+    val oldestReplies: Boolean = true,
     val replies: List<AlbumReply> = emptyList(),
     val replyTotal: Int? = null,
     val replyPage: Int = 0,
+    val replyNextServerPage: Int? = null,
     val repliesHasMore: Boolean = false,
     val repliesLoading: Boolean = false,
     val repliesErrorCode: String? = null,
@@ -416,47 +419,130 @@ class AlbumViewModel(
     fun openReplies(review: AlbumReview) {
         repliesJob?.cancel()
         mutable.update {
-            it.copy(replyTo = review, replies = emptyList(), replyTotal = null, replyPage = 0, repliesHasMore = false, repliesLoading = false, repliesErrorCode = null)
+            it.copy(
+                replyTo = review,
+                oldestReplies = true,
+                replies = emptyList(),
+                replyTotal = null,
+                replyPage = 0,
+                replyNextServerPage = null,
+                repliesHasMore = false,
+                repliesLoading = false,
+                repliesErrorCode = null,
+            )
         }
-        loadReplies(1)
+        loadReplies(reset = true)
     }
 
     fun closeReplies() {
         repliesJob?.cancel()
         mutable.update {
-            it.copy(replyTo = null, replies = emptyList(), replyTotal = null, replyPage = 0, repliesHasMore = false, repliesLoading = false, repliesErrorCode = null)
+            it.copy(
+                replyTo = null,
+                replies = emptyList(),
+                replyTotal = null,
+                replyPage = 0,
+                replyNextServerPage = null,
+                repliesHasMore = false,
+                repliesLoading = false,
+                repliesErrorCode = null,
+            )
         }
+    }
+
+    fun setOldestReplies(oldest: Boolean) {
+        val state = mutable.value
+        if (state.replyTo == null || state.oldestReplies == oldest) return
+        repliesJob?.cancel()
+        mutable.update {
+            it.copy(
+                oldestReplies = oldest,
+                replies = emptyList(),
+                replyPage = 0,
+                replyNextServerPage = null,
+                repliesHasMore = false,
+                repliesLoading = false,
+                repliesErrorCode = null,
+            )
+        }
+        loadReplies(reset = true)
+    }
+
+    fun refreshReplies() {
+        val state = mutable.value
+        if (state.replyTo == null || state.repliesLoading) return
+        loadReplies(reset = true)
     }
 
     fun loadMoreReplies() {
         val state = mutable.value
-        if (state.replyPage > 0 && state.repliesHasMore && !state.repliesLoading && state.repliesErrorCode == null) loadReplies(state.replyPage + 1)
+        if (state.replyPage > 0 && state.repliesHasMore && state.replyNextServerPage != null && !state.repliesLoading && state.repliesErrorCode == null) {
+            loadReplies(reset = false)
+        }
     }
 
     fun retryReplies() {
         val state = mutable.value
-        if (!state.repliesLoading) loadReplies(state.replyPage + 1)
+        if (state.repliesLoading) return
+        loadReplies(reset = state.replyPage == 0 || state.replies.isEmpty())
     }
 
-    private fun loadReplies(page: Int) {
-        val root = mutable.value.replyTo?.id ?: return
+    private fun loadReplies(reset: Boolean) {
+        val snapshot = mutable.value
+        val root = snapshot.replyTo?.id ?: return
+        val oldestFirst = snapshot.oldestReplies
+        val targetServerPage = if (reset) 1 else snapshot.replyNextServerPage ?: return
         repliesJob?.cancel()
         mutable.update { it.copy(repliesLoading = true, repliesErrorCode = null) }
         repliesJob = viewModelScope.launch {
             try {
-                val read = withContext(Dispatchers.Default) { album.replies(albumId, root, page) }
+                val batch: List<AlbumReply>
+                val nextServerPage: Int?
+                val total: Int?
+                if (oldestFirst && reset) {
+                    val probe = withContext(Dispatchers.Default) { album.replies(albumId, root, 1) }
+                    total = probe.total
+                    val last = probe.maxPage
+                    if (last <= 1) {
+                        batch = probe.items.asReversed()
+                        nextServerPage = null
+                    } else {
+                        val oldestPage = withContext(Dispatchers.Default) { album.replies(albumId, root, last) }
+                        val combined = oldestPage.items.asReversed().toMutableList()
+                        var cursor = last - 1
+                        // Avoid leaving a tiny 1-5 item tail page as the entire first screen.
+                        if (combined.size < 10 && cursor >= 1) {
+                            val earlier = withContext(Dispatchers.Default) { album.replies(albumId, root, cursor) }
+                            combined += earlier.items.asReversed()
+                            cursor--
+                        }
+                        batch = combined
+                        nextServerPage = cursor.takeIf { it >= 1 }
+                    }
+                } else {
+                    val read = withContext(Dispatchers.Default) { album.replies(albumId, root, targetServerPage) }
+                    total = if (reset) read.total else null
+                    batch = if (oldestFirst) read.items.asReversed() else read.items
+                    nextServerPage = if (oldestFirst) {
+                        (targetServerPage - 1).takeIf { it >= 1 }
+                    } else {
+                        (targetServerPage + 1).takeIf { targetServerPage < read.maxPage }
+                    }
+                }
                 mutable.update { now ->
-                    val known = if (page == 1) HashSet() else now.replies.mapTo(HashSet()) { it.id }
-                    val pinnedPreview = if (page == 1) {
-                        now.replyTo?.preview?.takeIf { known.add(it.id) }?.let(::listOf).orEmpty()
+                    if (now.replyTo?.id != root || now.oldestReplies != oldestFirst) return@update now
+                    val known = if (reset) HashSet() else now.replies.mapTo(HashSet()) { it.id }
+                    val pinnedPreview = if (reset) {
+                        now.replyTo.preview?.takeIf { known.add(it.id) }?.let(::listOf).orEmpty()
                     } else {
                         emptyList()
                     }
                     now.copy(
-                        replies = (if (page == 1) pinnedPreview else now.replies) + read.items.filter { known.add(it.id) },
-                        replyTotal = if (page == 1) read.total ?: now.replyTotal else now.replyTotal,
-                        replyPage = page,
-                        repliesHasMore = read.hasMore,
+                        replies = (if (reset) pinnedPreview else now.replies) + batch.filter { known.add(it.id) },
+                        replyTotal = if (reset) total ?: now.replyTotal else now.replyTotal,
+                        replyPage = if (reset) 1 else now.replyPage + 1,
+                        replyNextServerPage = nextServerPage,
+                        repliesHasMore = nextServerPage != null,
                         repliesLoading = false,
                     )
                 }

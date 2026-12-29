@@ -66,6 +66,7 @@ import io.github.marckuku.listentime.core.protocol.TrackCommentPage
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.ui.components.Avatar
 import io.github.marckuku.listentime.ui.components.BrowsePillChip
+import io.github.marckuku.listentime.ui.components.CommentHotBadge
 import io.github.marckuku.listentime.ui.components.CommentOpBadge
 import io.github.marckuku.listentime.ui.components.CommentThreadDividerHeader
 import io.github.marckuku.listentime.ui.components.FloatingSheet
@@ -575,6 +576,7 @@ private fun TrackCommentRepliesSheet(
                     )
                 }
                 else -> {
+                    val pinnedIds = parent.previewReplies.mapTo(HashSet()) { it.id }
                     itemsIndexed(state.items, key = { _, it -> it.id }) { index, reply ->
                         // Bilibili style: only show inline `回复 @user：` when replying to another reply, not directly to OP.
                         val replyTarget = if (reply.parentId.isNotEmpty() && reply.parentId != parent.id) {
@@ -596,6 +598,7 @@ private fun TrackCommentRepliesSheet(
                                 onReplies = null,
                                 inlineReplyTarget = replyTarget,
                                 isOp = parent.uid.isNotEmpty() && reply.uid == parent.uid,
+                                hotBadge = reply.id in pinnedIds && state.items.size > 1 && reply.likes > 0,
                                 compact = true,
                                 horizontalPadding = XmLayout.PagePadding,
                             )
@@ -635,6 +638,7 @@ private fun CommentRow(
     onReplies: (() -> Unit)?,
     inlineReplyTarget: String = "",
     isOp: Boolean = false,
+    hotBadge: Boolean = false,
     compact: Boolean = false,
     horizontalPadding: Dp = PlayerPagePadding,
 ) {
@@ -686,6 +690,7 @@ private fun CommentRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (isOp) CommentOpBadge()
+                if (hotBadge) CommentHotBadge()
                 if (!compact && comment.pinned) {
                     Text(
                         stringResource(R.string.album_review_pinned),

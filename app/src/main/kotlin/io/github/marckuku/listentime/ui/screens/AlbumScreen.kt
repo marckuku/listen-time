@@ -778,6 +778,9 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
     val root = state.replyTo ?: return
     val list = rememberLazyListState()
     val count = state.replyTotal ?: root.replyCount.takeIf { it > 0 }
+    LaunchedEffect(state.oldestReplies) {
+        if (list.firstVisibleItemIndex > 1) list.scrollToItem(1)
+    }
     FloatingSheet(
         onDismiss = viewModel::closeReplies,
         contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
@@ -786,11 +789,27 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
         FloatingSheetHeader(
             title = stringResource(R.string.album_replies_title),
             modifier = Modifier.padding(horizontal = 18.dp),
+            action = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .quietClickable(enabled = !state.repliesLoading, role = Role.Button, onClick = viewModel::refreshReplies),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        XmIcons.Outlined.Refresh,
+                        contentDescription = stringResource(R.string.comment_refresh),
+                        modifier = Modifier.size(19.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (state.repliesLoading) 0.45f else 1f),
+                    )
+                }
+            },
             onDismiss = dismiss,
         )
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
-            state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,
+            state.replyPage, state.repliesLoading, state.oldestReplies, onLoadMore = viewModel::loadMoreReplies,
         )
         val openAuthorAndClose: (String) -> Unit = { uid ->
             viewModel.closeReplies()
@@ -810,7 +829,25 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
                 )
             }
             item(key = "replies-header") {
-                CommentThreadDividerHeader(count)
+                CommentThreadDividerHeader(
+                    replyCount = count,
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BrowsePillChip(
+                                label = stringResource(R.string.comment_sort_oldest),
+                                selected = state.oldestReplies,
+                                onClick = { viewModel.setOldestReplies(true) },
+                                role = Role.RadioButton,
+                            )
+                            BrowsePillChip(
+                                label = stringResource(R.string.comment_sort_newest),
+                                selected = !state.oldestReplies,
+                                onClick = { viewModel.setOldestReplies(false) },
+                                role = Role.RadioButton,
+                            )
+                        }
+                    },
+                )
             }
             when {
                 state.replyPage == 0 && state.repliesErrorCode != null ->
@@ -820,7 +857,12 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
                 else -> {
                     itemsIndexed(state.replies, key = { _, it -> it.id }) { index, reply ->
                         Column(Modifier.fillMaxWidth()) {
-                            ReplyRow(reply, rootUid = root.uid, onOpenAuthor = openAuthorAndClose)
+                            ReplyRow(
+                                reply = reply,
+                                rootUid = root.uid,
+                                hotBadge = reply.id == root.preview?.id && state.replies.size > 1,
+                                onOpenAuthor = openAuthorAndClose,
+                            )
                             if (index < state.replies.lastIndex) {
                                 MediaHairlineDivider(startIndent = XmLayout.PagePadding + 42.dp)
                             }

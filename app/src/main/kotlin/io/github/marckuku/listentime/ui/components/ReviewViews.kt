@@ -106,9 +106,28 @@ internal fun CommentOpBadge(modifier: Modifier = Modifier) {
     )
 }
 
+/** Compact hot-reply pill shown on a pinned preview reply inside a reply thread. */
+@Composable
+internal fun CommentHotBadge(modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(R.string.comment_hot_badge),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.tertiary,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
 /** Subtle section separator band and all-replies heading inside a Bilibili-style replies detail sheet. */
 @Composable
-internal fun CommentThreadDividerHeader(replyCount: Int?, modifier: Modifier = Modifier) {
+internal fun CommentThreadDividerHeader(
+    replyCount: Int?,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Column(modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -116,17 +135,28 @@ internal fun CommentThreadDividerHeader(replyCount: Int?, modifier: Modifier = M
                 .height(6.dp)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)),
         )
-        Text(
-            text = if (replyCount != null && replyCount > 0) {
-                stringResource(R.string.comment_all_replies_count, replyCount)
-            } else {
-                stringResource(R.string.comment_all_replies)
-            },
-            style = MaterialTheme.typography.titleSmall.tabular(),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = 14.dp, bottom = 6.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = 12.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (replyCount != null && replyCount > 0) {
+                    stringResource(R.string.comment_all_replies_count, replyCount)
+                } else {
+                    stringResource(R.string.comment_all_replies)
+                },
+                style = MaterialTheme.typography.titleSmall.tabular(),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (trailing != null) trailing()
+        }
     }
 }
 
@@ -405,6 +435,7 @@ fun ReviewRow(
 fun ReplyRow(
     reply: AlbumReply,
     rootUid: String = "",
+    hotBadge: Boolean = false,
     onOpenAuthor: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -442,6 +473,7 @@ fun ReplyRow(
                 name = reply.author,
                 badges = reply.badges,
                 isOp = rootUid.isNotEmpty() && reply.uid == rootUid,
+                hotBadge = hotBadge,
                 pinned = false,
                 featured = false,
                 clickModifier = authorClick,
@@ -480,6 +512,7 @@ private fun ReviewAuthorHeader(
     name: String,
     badges: List<AlbumReviewBadge>,
     isOp: Boolean,
+    hotBadge: Boolean = false,
     pinned: Boolean,
     featured: Boolean,
     clickModifier: Modifier,
@@ -501,6 +534,7 @@ private fun ReviewAuthorHeader(
                 overflow = TextOverflow.Ellipsis,
             )
             if (isOp) CommentOpBadge()
+            if (hotBadge) CommentHotBadge()
             badges.forEach { badge -> ReviewBadgeGlyph(badge) }
         }
         if (pinned || featured) {

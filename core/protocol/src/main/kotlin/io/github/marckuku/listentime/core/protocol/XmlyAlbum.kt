@@ -183,7 +183,7 @@ class XmlyAlbum(private val http: XmlyHttp) {
             val reply = reply(row, root)
             if (seen.add(reply.id)) items += reply
         }
-        return AlbumReplies(items, page, hasMore = page < lastPage, total = total)
+        return AlbumReplies(items, page, hasMore = page < lastPage, total = total, maxPage = lastPage)
     }
 
     /** One review. A reply reference without text is accepted and dropped, as the original app drops it. */

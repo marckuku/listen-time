@@ -416,7 +416,9 @@
     <string name="comment_delete_confirm">删除</string>
     <string name="comment_failed">评论操作失败，请重试</string>
     <string name="comment_sort_hot">热门</string>
+    <string name="comment_sort_oldest">最早</string>
     <string name="comment_sort_newest">最新</string>
+    <string name="comment_hot_badge">热评</string>
     <string name="comment_refresh">刷新</string>
     <string name="comment_detail_title">评论详情</string>
     <string name="comment_all_replies">全部回复</string>
