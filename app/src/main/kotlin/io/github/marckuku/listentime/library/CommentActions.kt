@@ -14,8 +14,8 @@ class CommentActions(private val accounts: AccountRepository, private val commen
 
     suspend fun signedIn(): Boolean = accounts.primaryCredentials() != null
 
-    suspend fun load(trackId: String, page: Int): TrackCommentPage =
-        comments.load(trackId, page, accounts.primaryCredentials())
+    suspend fun load(trackId: String, page: Int, hot: Boolean = true): TrackCommentPage =
+        comments.load(trackId, page, accounts.primaryCredentials(), hot = hot)
 
     suspend fun loadReplies(trackId: String, commentId: String, page: Int): TrackCommentPage =
         comments.load(trackId, page, credentials = null, commentId = commentId)

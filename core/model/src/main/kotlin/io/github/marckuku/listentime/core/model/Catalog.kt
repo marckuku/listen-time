@@ -220,6 +220,7 @@ data class AlbumReply(
     val likes: Long?,
     val region: String = "",
     val badges: List<AlbumReviewBadge> = emptyList(),
+    val parentReplyId: String = "",
 )
 
 /** One comment on an album. [preview] is the first reply, when the server sends it in full. */

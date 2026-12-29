@@ -440,7 +440,7 @@ private fun LazyListScope.reviews(state: AlbumState, viewModel: AlbumViewModel, 
             Column(Modifier.fillMaxWidth()) {
                 ReviewRow(review, viewModel::openReplies, onOpenAuthor = { onOpenAuthor(it) })
                 if (index < state.reviews.lastIndex) {
-                    MediaHairlineDivider(startIndent = 62.dp)
+                    MediaHairlineDivider(startIndent = 64.dp)
                 }
             }
         }
@@ -778,10 +778,14 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
     val root = state.replyTo ?: return
     val list = rememberLazyListState()
     val count = state.replyTotal ?: root.replyCount.takeIf { it > 0 }
-    FloatingSheet(onDismiss = viewModel::closeReplies) { dismiss ->
+    FloatingSheet(
+        onDismiss = viewModel::closeReplies,
+        contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
+        verticalSpacing = 8.dp,
+    ) { dismiss ->
         FloatingSheetHeader(
             title = stringResource(R.string.album_replies_title),
-            supporting = count?.let { stringResource(R.string.album_review_replies, it) },
+            modifier = Modifier.padding(horizontal = 18.dp),
             onDismiss = dismiss,
         )
         LoadMoreEffect(
@@ -793,28 +797,20 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
             onOpenAuthor(uid)
         }
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp).softPanelEdges(list),
+            Modifier.fillMaxWidth().heightIn(max = 560.dp).softPanelEdges(list),
             list,
             contentPadding = PaddingValues(bottom = 8.dp),
         ) {
-            item(key = "root-label") {
-                Text(
-                    stringResource(R.string.album_review_original),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 2.dp),
+            item(key = "root-review") {
+                ReviewRow(
+                    review = root,
+                    onReplies = null,
+                    onOpenAuthor = openAuthorAndClose,
+                    showPreviewAndReplyAction = false,
                 )
             }
-            item(key = "root-review") {
-                Column(Modifier.fillMaxWidth()) {
-                    ReviewRow(
-                        review = root,
-                        onReplies = null,
-                        onOpenAuthor = openAuthorAndClose,
-                        showPreviewAndReplyAction = false,
-                    )
-                    MediaHairlineDivider(startIndent = XmLayout.PagePadding)
-                }
+            item(key = "replies-header") {
+                CommentThreadDividerHeader(count)
             }
             when {
                 state.replyPage == 0 && state.repliesErrorCode != null ->
@@ -824,9 +820,9 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
                 else -> {
                     itemsIndexed(state.replies, key = { _, it -> it.id }) { index, reply ->
                         Column(Modifier.fillMaxWidth()) {
-                            ReplyRow(reply, onOpenAuthor = openAuthorAndClose)
+                            ReplyRow(reply, rootUid = root.uid, onOpenAuthor = openAuthorAndClose)
                             if (index < state.replies.lastIndex) {
-                                MediaHairlineDivider(startIndent = 62.dp)
+                                MediaHairlineDivider(startIndent = XmLayout.PagePadding + 42.dp)
                             }
                         }
                     }

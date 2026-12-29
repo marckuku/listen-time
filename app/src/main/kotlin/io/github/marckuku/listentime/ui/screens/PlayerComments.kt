@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +64,9 @@ import io.github.marckuku.listentime.core.protocol.TrackComment
 import io.github.marckuku.listentime.core.protocol.TrackCommentPage
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.ui.components.Avatar
+import io.github.marckuku.listentime.ui.components.BrowsePillChip
+import io.github.marckuku.listentime.ui.components.CommentOpBadge
+import io.github.marckuku.listentime.ui.components.CommentThreadDividerHeader
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.InlineError
@@ -70,11 +74,14 @@ import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
 import io.github.marckuku.listentime.ui.components.PagingFooter
+import io.github.marckuku.listentime.ui.components.ReplyPreviewLine
+import io.github.marckuku.listentime.ui.components.ThreadedReplyPreviewBox
 import io.github.marckuku.listentime.ui.components.XmlyCommentText
 import io.github.marckuku.listentime.ui.components.formatCount
 import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberInlineReplyPrefix
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
 import io.github.marckuku.listentime.ui.components.softPanelEdges
 import io.github.marckuku.listentime.ui.components.softScrollEdges
@@ -208,8 +215,8 @@ private data class DeleteTarget(
 )
 
 /**
- * 评论 in the player: the track's comments in the server's default order, reply sheet, and a plain text composer.
- * Reading works without an account; posting, liking and deleting require a signed-in primary account.
+ * 评论 in the player: Hot (default) / Newest sort, Bilibili-style threaded sub-reply preview box & detail sheet,
+ * and a plain-text composer. Reading works without an account; writes require a signed-in primary account.
  */
 @Composable
 internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Modifier = Modifier) {
@@ -219,8 +226,9 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
     val scope = rememberCoroutineScope()
     val failed = stringResource(R.string.comment_failed)
     val signIn = stringResource(R.string.comment_sign_in)
-    val feed = remember(track.id, actions) {
-        TrackCommentFeed(scope) { page -> actions.load(track.id, page) }
+    var hotOrder by rememberSaveable(track.id) { mutableStateOf(true) }
+    val feed = remember(track.id, actions, hotOrder) {
+        TrackCommentFeed(scope) { page -> actions.load(track.id, page, hot = hotOrder) }
     }
     val state by feed.flow.collectAsStateWithLifecycle()
     val lazy = rememberLazyListState()
@@ -233,13 +241,17 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
     val activeReplyParent = remember(activeReplyParentId, state.items) {
         activeReplyParentId?.let { id -> state.items.firstOrNull { it.id == id } }
     }
-    LaunchedEffect(feed) { feed.ensureLoaded() }
+    LaunchedEffect(feed) {
+        feed.ensureLoaded()
+        if (lazy.firstVisibleItemIndex > 0) lazy.scrollToItem(0)
+    }
     LaunchedEffect(actions) { ownUid = actions.uid() }
     LoadMoreEffect(
         { lazy.layoutInfo.visibleItemsInfo.lastOrNull()?.index },
         { state.items.size + 1 },
         state.page,
         state.loading,
+        hotOrder,
         onLoadMore = { feed.loadMore() },
     )
 
@@ -275,8 +287,9 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
     Column(modifier.imePadding()) {
         val count = state.total ?: track.commentCount ?: 0
         Row(
-            Modifier.fillMaxWidth().padding(start = PlayerPagePadding, end = PlayerPagePadding - 10.dp, top = 2.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().padding(start = PlayerPagePadding, end = PlayerPagePadding - 10.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (count > 0) {
                 Text(
@@ -290,6 +303,18 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
             } else {
                 Spacer(Modifier.weight(1f))
             }
+            BrowsePillChip(
+                label = stringResource(R.string.comment_sort_hot),
+                selected = hotOrder,
+                onClick = { if (!hotOrder) hotOrder = true },
+                role = Role.RadioButton,
+            )
+            BrowsePillChip(
+                label = stringResource(R.string.comment_sort_newest),
+                selected = !hotOrder,
+                onClick = { if (hotOrder) hotOrder = false },
+                role = Role.RadioButton,
+            )
             Box(
                 Modifier
                     .size(40.dp)
@@ -331,7 +356,9 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
                                         feed.remove(comment.id)
                                     }
                                 },
-                                onReplies = if (comment.replyCount > 0) ({ activeReplyParentId = comment.id }) else null,
+                                onReplies = if (comment.replyCount > 0 || comment.previewReplies.isNotEmpty()) {
+                                    { activeReplyParentId = comment.id }
+                                } else null,
                             )
                             if (index < state.items.lastIndex) {
                                 MediaHairlineDivider(startIndent = CommentDividerIndent, endIndent = PlayerPagePadding)
@@ -360,8 +387,12 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
                 val content = draft
                 perform({ actions.post(track.id, content) }, post = true) {
                     draft = ""
-                    feed.refresh()
-                    scope.launch { lazy.scrollToItem(0) }
+                    if (hotOrder) {
+                        hotOrder = false
+                    } else {
+                        feed.refresh()
+                        scope.launch { lazy.scrollToItem(0) }
+                    }
                 }
             },
         )
@@ -428,10 +459,14 @@ private fun TrackCommentRepliesSheet(
         onLoadMore = { repliesFeed.loadMore() },
     )
     val count = state.total ?: parent.replyCount.takeIf { it > 0 }
-    FloatingSheet(onDismiss = onDismiss) { dismiss ->
+    FloatingSheet(
+        onDismiss = onDismiss,
+        contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
+        verticalSpacing = 8.dp,
+    ) { dismiss ->
         FloatingSheetHeader(
-            title = stringResource(R.string.comment_replies_title),
-            supporting = count?.let { pluralStringResource(R.plurals.comment_replies, it, it) },
+            title = stringResource(R.string.comment_detail_title),
+            modifier = Modifier.padding(horizontal = 18.dp),
             action = {
                 Box(
                     Modifier
@@ -451,31 +486,23 @@ private fun TrackCommentRepliesSheet(
             onDismiss = dismiss,
         )
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp).softPanelEdges(list),
+            Modifier.fillMaxWidth().heightIn(max = 560.dp).softPanelEdges(list),
             list,
             contentPadding = PaddingValues(bottom = 8.dp),
         ) {
-            item(key = "root-label") {
-                Text(
-                    stringResource(R.string.comment_original),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 2.dp),
+            item(key = "root-comment") {
+                CommentRow(
+                    comment = parent,
+                    own = false,
+                    locale = locale,
+                    onLike = onLikeParent,
+                    onDelete = {},
+                    onReplies = null,
+                    horizontalPadding = XmLayout.PagePadding,
                 )
             }
-            item(key = "root-comment") {
-                Column(Modifier.fillMaxWidth()) {
-                    CommentRow(
-                        comment = parent,
-                        own = false,
-                        locale = locale,
-                        onLike = onLikeParent,
-                        onDelete = {},
-                        onReplies = null,
-                        horizontalPadding = XmLayout.PagePadding,
-                    )
-                    MediaHairlineDivider(startIndent = XmLayout.PagePadding)
-                }
+            item(key = "replies-header") {
+                CommentThreadDividerHeader(count)
             }
             when {
                 !state.loaded && state.failure == null -> item(key = "replies-loading") {
@@ -497,6 +524,12 @@ private fun TrackCommentRepliesSheet(
                 }
                 else -> {
                     itemsIndexed(state.items, key = { _, it -> it.id }) { index, reply ->
+                        // Bilibili style: only show inline `回复 @user：` when replying to another reply, not directly to OP.
+                        val replyTarget = if (reply.parentId.isNotEmpty() && reply.parentId != parent.id) {
+                            reply.parentAuthor
+                        } else {
+                            ""
+                        }
                         Column(Modifier.fillMaxWidth()) {
                             CommentRow(
                                 comment = reply,
@@ -509,11 +542,13 @@ private fun TrackCommentRepliesSheet(
                                     }
                                 },
                                 onReplies = null,
-                                showParentAuthor = true,
+                                inlineReplyTarget = replyTarget,
+                                isOp = parent.uid.isNotEmpty() && reply.uid == parent.uid,
+                                compact = true,
                                 horizontalPadding = XmLayout.PagePadding,
                             )
                             if (index < state.items.lastIndex) {
-                                MediaHairlineDivider(startIndent = XmLayout.PagePadding + 48.dp)
+                                MediaHairlineDivider(startIndent = XmLayout.PagePadding + 42.dp)
                             }
                         }
                     }
@@ -534,7 +569,8 @@ private fun TrackCommentRepliesSheet(
 }
 
 /**
- * Avatar, author, optional reply target, emoji-aware body, then date, replies link, delete, and like on one quiet row.
+ * Avatar, author (+ optional OP/pinned tag), emoji-aware body (with optional Bilibili inline `回复 @user：`),
+ * quiet date/region/actions row, and an aligned rounded sub-reply preview box when replies exist.
  * Long press copies the raw comment text.
  */
 @Composable
@@ -545,8 +581,10 @@ private fun CommentRow(
     onLike: () -> Unit,
     onDelete: () -> Unit,
     onReplies: (() -> Unit)?,
-    showParentAuthor: Boolean = false,
-    horizontalPadding: androidx.compose.ui.unit.Dp = PlayerPagePadding,
+    inlineReplyTarget: String = "",
+    isOp: Boolean = false,
+    compact: Boolean = false,
+    horizontalPadding: Dp = PlayerPagePadding,
 ) {
     val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboard.current
@@ -555,6 +593,10 @@ private fun CommentRow(
     val copied = stringResource(R.string.comment_copied)
     val displayName = comment.author.ifBlank { stringResource(R.string.album_review_author_fallback) }
     val dateText = comment.createdAtMillis?.let { formatDate(it, locale) } ?: comment.createdAtText.ifBlank { null }
+    val meta = listOfNotNull(dateText?.ifBlank { null }, comment.region.ifBlank { null }).joinToString(" · ")
+    val inlinePrefix = rememberInlineReplyPrefix(inlineReplyTarget)
+    val avatarSize = if (compact) 32.dp else 36.dp
+    val avatarGap = if (compact) 10.dp else 12.dp
     Row(
         Modifier
             .fillMaxWidth()
@@ -567,68 +609,81 @@ private fun CommentRow(
                 },
                 onClick = {},
             )
-            .padding(start = horizontalPadding, end = (horizontalPadding - 8.dp).coerceAtLeast(8.dp), top = 12.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(
+                start = horizontalPadding,
+                end = (horizontalPadding - 8.dp).coerceAtLeast(8.dp),
+                top = if (compact) 10.dp else 12.dp,
+                bottom = if (onReplies != null) 10.dp else 4.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(avatarGap),
     ) {
-        Avatar(comment.avatarUrl, Modifier.size(36.dp))
+        Avatar(comment.avatarUrl, Modifier.size(avatarSize))
         Column(Modifier.weight(1f)) {
-            Text(
-                displayName,
+            Row(
                 Modifier.padding(end = 8.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (showParentAuthor && comment.parentAuthor.isNotBlank()) {
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
-                    text = stringResource(R.string.comment_reply_to, comment.parentAuthor),
-                    modifier = Modifier.padding(top = 2.dp, end = 8.dp),
-                    style = MaterialTheme.typography.labelMedium,
+                    displayName,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
+                    fontWeight = FontWeight.Medium,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isOp) CommentOpBadge()
+                if (!compact && comment.pinned) {
+                    Text(
+                        stringResource(R.string.album_review_pinned),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.primary,
+                    )
+                }
             }
             XmlyCommentText(
                 text = comment.content,
-                modifier = Modifier.padding(top = 4.dp, end = 8.dp),
+                prefix = inlinePrefix,
+                modifier = Modifier.padding(top = 5.dp, end = 8.dp),
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 22.sp),
                 color = scheme.onSurface,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (!dateText.isNullOrBlank()) {
-                        Text(
-                            dateText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (onReplies != null && comment.replyCount > 0) {
-                        Text(
-                            text = pluralStringResource(R.plurals.comment_replies, comment.replyCount, comment.replyCount),
-                            style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 12.5.sp),
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.primary,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .quietClickable(role = Role.Button, onClick = onReplies)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        )
-                    }
+                if (meta.isNotEmpty()) {
+                    Text(
+                        meta,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
                 if (own) IconButton(onClick = onDelete) {
                     Icon(XmIcons.Outlined.Delete, stringResource(R.string.comment_delete), Modifier.size(SmallIcon), tint = scheme.onSurfaceVariant)
                 }
                 LikeButton(comment.liked, comment.likes, onLike)
+            }
+            if (onReplies != null && (comment.replyCount > 0 || comment.previewReplies.isNotEmpty())) {
+                val previews = remember(comment.previewReplies, comment.id) {
+                    comment.previewReplies.take(2).map { reply ->
+                        ReplyPreviewLine(
+                            author = reply.author,
+                            content = reply.content,
+                            replyToTarget = if (reply.parentId.isNotEmpty() && reply.parentId != comment.id) reply.parentAuthor else "",
+                        )
+                    }
+                }
+                ThreadedReplyPreviewBox(
+                    previews = previews,
+                    replyCount = comment.replyCount,
+                    onClick = onReplies,
+                    modifier = Modifier.padding(top = 2.dp, end = 8.dp),
+                )
             }
         }
     }
@@ -639,7 +694,7 @@ private fun CommentRow(
 private fun LikeButton(liked: Boolean, likes: Long, onClick: () -> Unit) {
     val tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.heightIn(min = 48.dp).clip(CircleShape)
+        Modifier.heightIn(min = 44.dp).clip(CircleShape)
             .pressable(role = Role.Button, onClickLabel = stringResource(R.string.comment_like), onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

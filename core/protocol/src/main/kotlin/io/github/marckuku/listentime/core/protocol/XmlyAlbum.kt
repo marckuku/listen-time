@@ -234,6 +234,7 @@ class XmlyAlbum(private val http: XmlyHttp) {
             likes = row["likes"]?.takeIf { present(it) }?.let { reviewReader.count(it) },
             region = reviewReader.text(row["region"]),
             badges = reviewBadges(row["userTags"]),
+            parentReplyId = reviewUid(row["parentReplyId"]),
         )
     }
 

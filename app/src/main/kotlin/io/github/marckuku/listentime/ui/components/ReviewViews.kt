@@ -1,7 +1,9 @@
 package io.github.marckuku.listentime.ui.components
 
 import android.content.ClipData
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,10 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,12 +36,16 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -58,6 +64,143 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private const val LongReviewCodePointLimit = 360
+
+/** Shared preview item rendered inside the Bilibili-style rounded reply box under a comment. */
+internal data class ReplyPreviewLine(
+    val author: String,
+    val content: String,
+    val replyToTarget: String = "",
+)
+
+/** Bilibili-style inline `回复 @target：` prefix; null when replying directly to the root OP. */
+@Composable
+internal fun rememberInlineReplyPrefix(targetAuthor: String): AnnotatedString? {
+    if (targetAuthor.isBlank()) return null
+    val lead = stringResource(R.string.comment_reply_inline_lead)
+    val colon = stringResource(R.string.comment_reply_inline_colon)
+    val accent = MaterialTheme.colorScheme.primary
+    return remember(targetAuthor, lead, colon, accent) {
+        buildAnnotatedString {
+            append(lead)
+            withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium)) {
+                append("@")
+                append(targetAuthor)
+            }
+            append(colon)
+        }
+    }
+}
+
+/** Compact OP badge pill shown next to the root comment author inside a reply thread. */
+@Composable
+internal fun CommentOpBadge(modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(R.string.comment_op_badge),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
+/** Subtle section separator band and all-replies heading inside a Bilibili-style replies detail sheet. */
+@Composable
+internal fun CommentThreadDividerHeader(replyCount: Int?, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)),
+        )
+        Text(
+            text = if (replyCount != null && replyCount > 0) {
+                stringResource(R.string.comment_all_replies_count, replyCount)
+            } else {
+                stringResource(R.string.comment_all_replies)
+            },
+            style = MaterialTheme.typography.titleSmall.tabular(),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = 14.dp, bottom = 6.dp),
+        )
+    }
+}
+
+/**
+ * Bilibili-style rounded sub-reply preview box aligned under a comment's body text.
+ * Displays available preview reply lines (with inline `回复 @target：`) followed by a `共 N 条回复 >` entry.
+ */
+@Composable
+internal fun ThreadedReplyPreviewBox(
+    previews: List<ReplyPreviewLine>,
+    replyCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val fallbackAuthor = stringResource(R.string.album_review_author_fallback)
+    val lead = stringResource(R.string.comment_reply_inline_lead)
+    val colon = stringResource(R.string.comment_reply_inline_colon)
+    val effectiveCount = maxOf(replyCount, previews.size)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(scheme.surfaceContainerLow)
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        previews.forEach { preview ->
+            val author = preview.author.ifBlank { fallbackAuthor }
+            val prefix = remember(author, preview.replyToTarget, lead, colon, scheme.primary, scheme.onSurfaceVariant) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = scheme.onSurfaceVariant, fontWeight = FontWeight.Medium)) {
+                        append(author)
+                    }
+                    if (preview.replyToTarget.isNotBlank()) {
+                        append(" ")
+                        append(lead)
+                        withStyle(SpanStyle(color = scheme.primary, fontWeight = FontWeight.Medium)) {
+                            append("@")
+                            append(preview.replyToTarget)
+                        }
+                    }
+                    append(colon)
+                }
+            }
+            XmlyCommentText(
+                text = preview.content,
+                prefix = prefix,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                color = scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = pluralStringResource(R.plurals.comment_replies, effectiveCount, effectiveCount),
+                style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 12.5.sp),
+                fontWeight = FontWeight.Medium,
+                color = scheme.primary,
+            )
+            Icon(
+                XmIcons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = scheme.primary,
+            )
+        }
+    }
+}
 
 /**
  * The score, the rating and recommendation counts, and the three shares as bars. Missing parts are left out. When the
@@ -141,8 +284,8 @@ private fun RatioBar(label: String, share: Double) {
 private fun percent(share: Double): String = "${(share * 100).roundToInt()}%"
 
 /**
- * One review: author with badges, date and region, emoji-aware body (collapsible when long), likes, reply link, and
- * optional preview reply. A long press copies the full original text.
+ * One album review in Bilibili-inspired layout: avatar on the left, author/badges, body, quiet meta/likes row, and an
+ * aligned rounded sub-reply preview box underneath. Long press copies the full original text.
  */
 @Composable
 fun ReviewRow(
@@ -157,12 +300,20 @@ fun ReviewRow(
     val showMessage = rememberShowMessage()
     val copied = stringResource(R.string.album_review_copied)
     val locale = LocalConfiguration.current.locales[0]
-    val isLong = remember(review.content) { review.content.codePointCount(0, review.content.length) > LongReviewCodePointLimit }
+    val isLong = remember(review.content, showPreviewAndReplyAction) {
+        showPreviewAndReplyAction && review.content.codePointCount(0, review.content.length) > LongReviewCodePointLimit
+    }
     var expanded by rememberSaveable(review.id) { mutableStateOf(false) }
     val displayedContent = remember(review.content, isLong, expanded) {
         if (isLong && !expanded) truncateCodePoints(review.content, LongReviewCodePointLimit) + "…" else review.content
     }
-    Column(
+    val meta = listOfNotNull(
+        formatDate(review.createdAtMillis, locale).ifBlank { null },
+        review.region.ifBlank { null },
+    ).joinToString(" · ")
+    val canOpen = review.uid.isNotEmpty()
+    val authorClick = if (canOpen) Modifier.quietClickable(role = Role.Button) { onOpenAuthor(review.uid) } else Modifier
+    Row(
         modifier
             .fillMaxWidth()
             .quietClickable(
@@ -175,70 +326,85 @@ fun ReviewRow(
                 onClick = {},
             )
             .padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AuthorLine(
-            name = review.author,
-            uid = review.uid,
-            avatar = review.avatarUrl,
-            time = formatDate(review.createdAtMillis, locale),
-            region = review.region,
-            badges = review.badges,
-            pinned = review.pinned,
-            featured = review.highQuality,
-            onOpenAuthor = onOpenAuthor,
-        )
-        XmlyCommentText(
-            text = displayedContent,
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
-        )
-        if (isLong) {
-            Text(
-                text = stringResource(if (expanded) R.string.album_review_collapse else R.string.album_review_expand),
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .quietClickable(role = Role.Button) { expanded = !expanded }
-                    .padding(vertical = 2.dp),
+        Avatar(review.avatarUrl, Modifier.size(36.dp).then(authorClick))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ReviewAuthorHeader(
+                name = review.author,
+                badges = review.badges,
+                isOp = false,
+                pinned = review.pinned,
+                featured = review.highQuality,
+                clickModifier = authorClick,
             )
-        }
-        val showActionRow = review.likes != null || (showPreviewAndReplyAction && onReplies != null && (review.replyCount > 0 || review.preview != null))
-        if (showActionRow) {
+            XmlyCommentText(
+                text = displayedContent,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
+            )
+            if (isLong) {
+                Text(
+                    text = stringResource(if (expanded) R.string.album_review_collapse else R.string.album_review_expand),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .quietClickable(role = Role.Button) { expanded = !expanded }
+                        .padding(vertical = 2.dp),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                review.likes?.let {
+                if (meta.isNotEmpty()) {
+                    Text(
+                        meta,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                review.likes?.takeIf { it > 0 }?.let { likes ->
                     Icon(XmIcons.Outlined.ThumbUpOutlined, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(4.dp))
-                    Text(formatCount(it), style = MaterialTheme.typography.labelMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(Modifier.weight(1f))
-                if (showPreviewAndReplyAction && onReplies != null && (review.replyCount > 0 || review.preview != null)) {
-                    Text(
-                        text = stringResource(R.string.album_review_replies, maxOf(review.replyCount, 1)),
-                        style = MaterialTheme.typography.labelLarge.tabular().copy(fontSize = 13.sp),
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .quietClickable(role = Role.Button) { onReplies(review) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                    Text(formatCount(likes), style = MaterialTheme.typography.labelMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        }
-        if (showPreviewAndReplyAction) {
-            review.preview?.let { preview ->
-                PreviewReply(preview, onClick = onReplies?.let { { it(review) } })
+            if (showPreviewAndReplyAction && onReplies != null && (review.replyCount > 0 || review.preview != null)) {
+                val previews = remember(review.preview, review.id) {
+                    review.preview?.let { preview ->
+                        listOf(
+                            ReplyPreviewLine(
+                                author = preview.author,
+                                content = preview.content,
+                                replyToTarget = if (preview.parentReplyId.isNotEmpty()) preview.parentNickname else "",
+                            ),
+                        )
+                    }.orEmpty()
+                }
+                ThreadedReplyPreviewBox(
+                    previews = previews,
+                    replyCount = review.replyCount,
+                    onClick = { onReplies(review) },
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
     }
 }
 
-/** One reply in the replies sheet. Long press copies the text. */
+/**
+ * One reply inside the album review detail sheet, matching Bilibili's threaded reply layout:
+ * compact 32dp avatar, author + optional "OP / 楼主" pill, inline `回复 @user：` only when replying to another reply,
+ * and date/region/likes on a quiet footer row. Long press copies the text.
+ */
 @Composable
 fun ReplyRow(
     reply: AlbumReply,
+    rootUid: String = "",
     onOpenAuthor: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -247,7 +413,15 @@ fun ReplyRow(
     val showMessage = rememberShowMessage()
     val copied = stringResource(R.string.album_review_copied)
     val locale = LocalConfiguration.current.locales[0]
-    Column(
+    val meta = listOfNotNull(
+        formatDate(reply.createdAtMillis, locale).ifBlank { null },
+        reply.region.ifBlank { null },
+    ).joinToString(" · ")
+    val canOpen = reply.uid.isNotEmpty()
+    val authorClick = if (canOpen) Modifier.quietClickable(role = Role.Button) { onOpenAuthor(reply.uid) } else Modifier
+    val replyTarget = if (reply.parentReplyId.isNotEmpty()) reply.parentNickname else ""
+    val prefix = rememberInlineReplyPrefix(replyTarget)
+    Row(
         modifier
             .fillMaxWidth()
             .quietClickable(
@@ -260,36 +434,41 @@ fun ReplyRow(
                 onClick = {},
             )
             .padding(horizontal = XmLayout.PagePadding, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AuthorLine(
-            name = reply.author,
-            uid = reply.uid,
-            avatar = reply.avatarUrl,
-            time = formatDate(reply.createdAtMillis, locale),
-            region = reply.region,
-            badges = reply.badges,
-            pinned = false,
-            featured = false,
-            onOpenAuthor = onOpenAuthor,
-        )
-        if (reply.parentNickname.isNotBlank()) {
-            Text(
-                text = stringResource(R.string.album_review_reply_to, reply.parentNickname),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Avatar(reply.avatarUrl, Modifier.size(32.dp).then(authorClick))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            ReviewAuthorHeader(
+                name = reply.author,
+                badges = reply.badges,
+                isOp = rootUid.isNotEmpty() && reply.uid == rootUid,
+                pinned = false,
+                featured = false,
+                clickModifier = authorClick,
             )
-        }
-        XmlyCommentText(
-            text = reply.content,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 21.sp),
-        )
-        reply.likes?.takeIf { it > 0 }?.let { likes ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(XmIcons.Outlined.ThumbUpOutlined, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatCount(likes), style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            XmlyCommentText(
+                text = reply.content,
+                prefix = prefix,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 21.sp),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (meta.isNotEmpty()) {
+                    Text(
+                        meta,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                reply.likes?.takeIf { it > 0 }?.let { likes ->
+                    Icon(XmIcons.Outlined.ThumbUpOutlined, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Text(formatCount(likes), style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -297,52 +476,32 @@ fun ReplyRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AuthorLine(
+private fun ReviewAuthorHeader(
     name: String,
-    uid: String,
-    avatar: String?,
-    time: String,
-    region: String,
     badges: List<AlbumReviewBadge>,
+    isOp: Boolean,
     pinned: Boolean,
     featured: Boolean,
-    onOpenAuthor: (String) -> Unit,
+    clickModifier: Modifier,
 ) {
     val displayName = name.ifBlank { stringResource(R.string.album_review_author_fallback) }
-    val meta = listOfNotNull(time.ifBlank { null }, region.ifBlank { null }).joinToString(" · ")
-    val canOpen = uid.isNotEmpty()
-    val authorClickModifier = if (canOpen) {
-        Modifier.quietClickable(role = Role.Button) { onOpenAuthor(uid) }
-    } else {
-        Modifier
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Avatar(avatar, Modifier.size(36.dp).then(authorClickModifier))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FlowRow(
-                modifier = authorClickModifier,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    displayName,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                badges.forEach { badge -> ReviewBadgeGlyph(badge) }
-            }
-            if (meta.isNotEmpty()) {
-                Text(
-                    meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.weight(1f).then(clickModifier),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                displayName,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (isOp) CommentOpBadge()
+            badges.forEach { badge -> ReviewBadgeGlyph(badge) }
         }
         if (pinned || featured) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -388,36 +547,6 @@ private fun ReviewBadgeGlyph(badge: AlbumReviewBadge) {
         contentScale = ContentScale.Fit,
         modifier = Modifier.height(badgeHeight).width(badgeHeight * badge.aspectRatio),
     )
-}
-
-@Composable
-private fun PreviewReply(reply: AlbumReply, onClick: (() -> Unit)?) {
-    val author = reply.author.ifBlank { stringResource(R.string.album_review_author_fallback) }
-    val prefix = if (reply.parentNickname.isNotBlank()) {
-        "$author ${stringResource(R.string.album_review_reply_to, reply.parentNickname)}: "
-    } else {
-        "$author: "
-    }
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxWidth()
-            .let { if (onClick != null) it.quietClickable(role = Role.Button, onClick = onClick) else it },
-    ) {
-        XmlyCommentText(
-            text = reply.content,
-            prefix = prefix,
-            prefixStyle = SpanStyle(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
-            ),
-            modifier = Modifier.padding(10.dp),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 20.sp),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 private fun truncateCodePoints(text: String, maxCodePoints: Int): String {

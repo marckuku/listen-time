@@ -4,8 +4,10 @@ import io.github.marckuku.listentime.core.model.Credentials
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.model.dartTrim
 import io.github.marckuku.listentime.core.model.xmlyIdentifier
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -24,6 +26,10 @@ data class TrackComment(
     val replyCount: Int,
     val avatarUrl: String?,
     val parentAuthor: String = "",
+    val parentId: String = "",
+    val region: String = "",
+    val pinned: Boolean = false,
+    val previewReplies: List<TrackComment> = emptyList(),
 )
 
 /** One page of a track's comments or replies; [hasMore] follows the server's last page number. */
@@ -41,6 +47,7 @@ class XmlyComments(private val http: XmlyHttp, private val clock: () -> Long = S
         page: Int,
         credentials: Credentials?,
         commentId: String? = null,
+        hot: Boolean = true,
     ): TrackCommentPage {
         if (page !in 1..MaxPage) throw XmlyException("comment_limit", definitive = true)
         val replies = commentId != null
@@ -61,7 +68,7 @@ class XmlyComments(private val http: XmlyHttp, private val clock: () -> Long = S
                 Endpoints.TrackComments, credentials, timestamp = clock(),
                 query = mapOf(
                     "trackId" to number, "pageId" to "$page", "pageSize" to "$PageSize", "hotPageId" to "1",
-                    "hotPageSize" to "0", "order" to "0", "showVersion" to "1", "source" to "2",
+                    "hotPageSize" to "0", "order" to if (hot) "1" else "0", "showVersion" to "1", "source" to "2",
                 ),
             )
         }
@@ -72,29 +79,51 @@ class XmlyComments(private val http: XmlyHttp, private val clock: () -> Long = S
         val ids = HashSet<String>()
         // Upstream XMPlus (0cdca5c / XMPLUS-10): Ximalaya may return more than 20 rows in one page.
         val items = reader.rows(data[if (replies) "replies" else "list"], MaxRowsPerPage).map { row ->
-            val id = reader.id(row["id"])
-            if (!ids.add(id)) reader.invalid()
-            if (present(row["trackId"]) && reader.id(row["trackId"]) != number) reader.invalid()
-            val content = (row["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: reader.invalid()
-            val createdField = row[if (replies) "createAt" else "createdAt"]
-            val created = reader.count(createdField)
-            if (created != null && created > MaxDartMillis) reader.invalid()
-            val createdText = if (created == null) reader.text(createdField) else ""
-            TrackComment(
-                id = id,
-                uid = commentUid(row["uid"]),
-                author = reader.text(row["nickname"]),
-                content = content,
-                createdAtMillis = created,
-                createdAtText = createdText,
-                likes = if (present(row["likes"])) reader.count(row["likes"]) ?: reader.invalid() else 0L,
-                liked = reader.boolean(row["liked"]) == true || reader.integer(row["likeStatus"]) == 1L,
-                replyCount = if (present(row["replyCount"])) reader.countInt(row["replyCount"]) ?: reader.invalid() else 0,
-                avatarUrl = reader.image(row["smallHeader"]),
-                parentAuthor = reader.text(row["parentNickname"]),
-            )
+            parseRow(row, number, replies, ids)
         }
         return TrackCommentPage(items, page, page < pages, total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    }
+
+    private fun parseRow(row: JsonObject, trackNumber: String, isReply: Boolean, ids: MutableSet<String>): TrackComment {
+        val id = reader.id(row["id"])
+        if (!ids.add(id)) reader.invalid()
+        if (present(row["trackId"]) && reader.id(row["trackId"]) != trackNumber) reader.invalid()
+        val content = (row["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: reader.invalid()
+        val createdField = row[if (isReply) "createAt" else "createdAt"] ?: row["createdAt"]
+        val created = reader.count(createdField)
+        if (created != null && created > MaxDartMillis) reader.invalid()
+        val createdText = if (created == null) reader.text(createdField) else ""
+        val previews = if (isReply) emptyList() else parsePreviewReplies(row["replies"], trackNumber)
+        return TrackComment(
+            id = id,
+            uid = commentUid(row["uid"]),
+            author = reader.text(row["nickname"]),
+            content = content,
+            createdAtMillis = created,
+            createdAtText = createdText,
+            likes = if (present(row["likes"])) reader.count(row["likes"]) ?: reader.invalid() else 0L,
+            liked = reader.boolean(row["liked"]) == true || reader.integer(row["likeStatus"]) == 1L,
+            replyCount = if (present(row["replyCount"])) reader.countInt(row["replyCount"]) ?: reader.invalid() else 0,
+            avatarUrl = reader.image(row["smallHeader"]),
+            parentAuthor = reader.text(row["parentNickname"]).ifEmpty { reader.text(row["pNickName"]) },
+            parentId = commentUid(row["parentId"]),
+            region = reader.text(row["region"]),
+            pinned = reader.boolean(row["isTop"]) == true,
+            previewReplies = previews,
+        )
+    }
+
+    private fun parsePreviewReplies(value: JsonElement?, trackNumber: String): List<TrackComment> {
+        val array = value as? JsonArray ?: return emptyList()
+        val previewIds = HashSet<String>()
+        val result = mutableListOf<TrackComment>()
+        for (element in array) {
+            val row = element as? JsonObject ?: continue
+            val parsed = runCatching { parseRow(row, trackNumber, isReply = true, ids = previewIds) }.getOrNull()
+            if (parsed != null) result += parsed
+            if (result.size >= MaxPreviewReplies) break
+        }
+        return result
     }
 
     private fun commentUid(value: JsonElement?): String {
@@ -140,6 +169,7 @@ class XmlyComments(private val http: XmlyHttp, private val clock: () -> Long = S
     private companion object {
         const val PageSize = 20
         const val MaxRowsPerPage = 1000
+        const val MaxPreviewReplies = 3
         const val MaxPage = 250
         const val MaxDartMillis = 8_640_000_000_000_000L
     }

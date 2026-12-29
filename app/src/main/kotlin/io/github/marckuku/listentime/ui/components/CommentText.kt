@@ -16,11 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -31,7 +29,8 @@ import io.github.marckuku.listentime.core.protocol.XmlyCommentEmojis
 private val EmojiTokenPattern = Regex("""\[([^\[\]\r\n]{1,16})]""")
 
 /**
- * Renders Ximalaya comment/review text with inline static official `[emoji]` images.
+ * Renders Ximalaya comment/review text with inline static official `[emoji]` images and an optional rich inline
+ * [prefix] (for example, `回复 @user：` or `author: ` in Bilibili-style threaded replies).
  * Tokens not in the official map or whose image fails to load fall back cleanly to readable `[token]` text.
  */
 @Composable
@@ -42,18 +41,17 @@ fun XmlyCommentText(
     color: Color = Color.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
-    prefix: String? = null,
-    prefixStyle: SpanStyle? = null,
+    prefix: AnnotatedString? = null,
 ) {
     val resolvedColor = if (color != Color.Unspecified) color else style.color.takeIf { it != Color.Unspecified } ?: LocalContentColor.current
     val hasBracket = '[' in text
     if (!hasBracket) {
-        if (prefix.isNullOrEmpty()) {
+        if (prefix == null || prefix.isEmpty()) {
             Text(text = text, modifier = modifier, style = style, color = resolvedColor, maxLines = maxLines, overflow = overflow)
         } else {
-            val annotated = remember(prefix, prefixStyle, text) {
+            val annotated = remember(prefix, text) {
                 buildAnnotatedString {
-                    if (prefixStyle != null) withStyle(prefixStyle) { append(prefix) } else append(prefix)
+                    append(prefix)
                     append(text)
                 }
             }
@@ -64,8 +62,8 @@ fun XmlyCommentText(
 
     val failedKeys = remember(text) { mutableStateSetOf<String>() }
     val failedSnapshot = failedKeys.toSet()
-    val parsed = remember(text, prefix, prefixStyle, failedSnapshot) {
-        parseCommentText(text, prefix, prefixStyle, failedSnapshot)
+    val parsed = remember(text, prefix, failedSnapshot) {
+        parseCommentText(text, prefix, failedSnapshot)
     }
 
     if (parsed.emojis.isEmpty()) {
@@ -132,15 +130,12 @@ private data class ParsedCommentText(
 
 private fun parseCommentText(
     text: String,
-    prefix: String?,
-    prefixStyle: SpanStyle?,
+    prefix: AnnotatedString?,
     failedKeys: Set<String>,
 ): ParsedCommentText {
     val emojis = LinkedHashSet<String>()
     val annotated = buildAnnotatedString {
-        if (!prefix.isNullOrEmpty()) {
-            if (prefixStyle != null) withStyle(prefixStyle) { append(prefix) } else append(prefix)
-        }
+        if (prefix != null && prefix.isNotEmpty()) append(prefix)
         var cursor = 0
         for (match in EmojiTokenPattern.findAll(text)) {
             val name = match.groupValues[1]
