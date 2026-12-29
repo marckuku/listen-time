@@ -267,7 +267,6 @@ data class AlbumReplies(
     val page: Int,
     val hasMore: Boolean,
     val total: Int? = null,
-    val maxPage: Int = 1,
 )
 
 /** Other albums by the same anchor, and albums listeners also play. [anchorMore] says the anchor has more than [anchorAlbums]. */

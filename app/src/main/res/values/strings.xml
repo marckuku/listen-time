@@ -442,7 +442,6 @@
     <string name="comment_delete_confirm">Delete</string>
     <string name="comment_failed">Couldn’t update the comment. Try again.</string>
     <string name="comment_sort_hot">Hot</string>
-    <string name="comment_sort_oldest">Oldest</string>
     <string name="comment_sort_newest">Newest</string>
     <string name="comment_hot_badge">Hot</string>
     <string name="comment_refresh">Refresh</string>

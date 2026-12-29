@@ -778,9 +778,6 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
     val root = state.replyTo ?: return
     val list = rememberLazyListState()
     val count = state.replyTotal ?: root.replyCount.takeIf { it > 0 }
-    LaunchedEffect(state.oldestReplies) {
-        if (list.firstVisibleItemIndex > 1) list.scrollToItem(1)
-    }
     FloatingSheet(
         onDismiss = viewModel::closeReplies,
         contentPadding = PaddingValues(top = 16.dp, bottom = 18.dp),
@@ -809,7 +806,7 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
         )
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
-            state.replyPage, state.repliesLoading, state.oldestReplies, onLoadMore = viewModel::loadMoreReplies,
+            state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,
         )
         val openAuthorAndClose: (String) -> Unit = { uid ->
             viewModel.closeReplies()
@@ -829,25 +826,7 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel, onOpenAut
                 )
             }
             item(key = "replies-header") {
-                CommentThreadDividerHeader(
-                    replyCount = count,
-                    trailing = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BrowsePillChip(
-                                label = stringResource(R.string.comment_sort_oldest),
-                                selected = state.oldestReplies,
-                                onClick = { viewModel.setOldestReplies(true) },
-                                role = Role.RadioButton,
-                            )
-                            BrowsePillChip(
-                                label = stringResource(R.string.comment_sort_newest),
-                                selected = !state.oldestReplies,
-                                onClick = { viewModel.setOldestReplies(false) },
-                                role = Role.RadioButton,
-                            )
-                        }
-                    },
-                )
+                CommentThreadDividerHeader(count)
             }
             when {
                 state.replyPage == 0 && state.repliesErrorCode != null ->
