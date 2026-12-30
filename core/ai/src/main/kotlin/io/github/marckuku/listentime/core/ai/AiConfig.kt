@@ -7,6 +7,8 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.net.URI
 
 /**
@@ -47,6 +49,47 @@ internal object AiProviderTypeSerializer : KSerializer<AiProviderType> {
 }
 
 /**
+ * How thinking / reasoning is suppressed when [AiConfig.thinkingEnabled] is false.
+ */
+@Serializable(with = AiThinkingOffModeSerializer::class)
+enum class AiThinkingOffMode {
+    /** Automatically tries single-field suppression modes and detects silent fallback. */
+    Auto,
+    /** OpenAI standard: {"reasoning_effort": "none"}. */
+    ReasoningEffortNone,
+    /** OpenAI fallback for models without "none": {"reasoning_effort": "low"}. */
+    ReasoningEffortLow,
+    /** Anthropic / Volcengine / Zhipu style: {"thinking": {"type": "disabled"}}. */
+    ThinkingDisabled,
+    /** Qwen / DashScope / vLLM style: {"enable_thinking": false}. */
+    EnableThinkingFalse,
+    /** Do not attach any thinking-suppression parameter. */
+    None,
+    /** Merge user-provided top-level JSON object fields into the request body. */
+    Custom;
+
+    fun isSupportedBy(provider: AiProviderType): Boolean = when (provider) {
+        AiProviderType.OpenAI -> true
+        AiProviderType.Anthropic -> this == Auto || this == ThinkingDisabled || this == None || this == Custom
+    }
+}
+
+internal object AiThinkingOffModeSerializer : KSerializer<AiThinkingOffMode> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AiThinkingOffMode", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: AiThinkingOffMode) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): AiThinkingOffMode {
+        val raw = decoder.decodeString().trim()
+        return AiThinkingOffMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            ?: AiThinkingOffMode.Auto
+    }
+}
+
+/**
  * Persisted LLM service configuration and feature switches.
  */
 @Serializable
@@ -58,6 +101,8 @@ data class AiConfig(
     val model: String = "",
     val cachedModels: List<String> = emptyList(),
     val thinkingEnabled: Boolean = false,
+    val thinkingOffMode: AiThinkingOffMode = AiThinkingOffMode.Auto,
+    val thinkingCustomJson: String = "",
     val smartPurifyEnabled: Boolean = true,
     val asrRefineAutoEnabled: Boolean = false,
     val multiRoleEnabled: Boolean = false,
@@ -87,12 +132,17 @@ data class AiConfig(
 
     fun withProvider(next: AiProviderType): AiConfig {
         if (next == provider) return this
+        val nextThinkingMode = if (thinkingOffMode.isSupportedBy(next)) thinkingOffMode else AiThinkingOffMode.Auto
         return copy(
             provider = next,
             cachedModels = emptyList(),
+            thinkingOffMode = nextThinkingMode,
             lastTestLatencyMs = null,
         )
     }
+
+    val effectiveThinkingOffMode: AiThinkingOffMode
+        get() = if (thinkingOffMode.isSupportedBy(provider)) thinkingOffMode else AiThinkingOffMode.Auto
 
     fun maskedKey(): String {
         val raw = apiKey.trim()
@@ -104,6 +154,15 @@ data class AiConfig(
     }
 
     companion object {
+        private val customJsonParser = Json { ignoreUnknownKeys = true }
+
+        /** Parses a non-empty user-supplied JSON object for custom thinking parameters, or null if invalid. */
+        fun parseCustomThinkingJson(raw: String): JsonObject? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            return runCatching { customJsonParser.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+        }
+
         internal fun isLocalUrl(url: String): Boolean {
             if (url.isBlank()) return false
             val host = runCatching { URI(url).host?.lowercase() }.getOrNull().orEmpty()

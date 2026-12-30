@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -33,6 +34,13 @@ data class LlmMessage(
     val imageUrls: List<String> = emptyList(),
 )
 
+/** Connection test outcome including whether the model still emitted reasoning/thinking output. */
+data class LlmTestResult(
+    val latencyMs: Long,
+    val thinkingDetected: Boolean? = null,
+    val reasoningTokens: Int? = null,
+)
+
 /**
  * Minimal protocol-agnostic LLM interface supporting OpenAI-compatible and Anthropic Messages APIs.
  */
@@ -47,7 +55,9 @@ interface LlmClient {
 
     suspend fun listModels(configOverride: AiConfig? = null): Result<List<String>>
 
-    suspend fun testConnection(configOverride: AiConfig? = null): Result<Long>
+    suspend fun testConnection(configOverride: AiConfig? = null): Result<LlmTestResult>
+
+    fun clearThinkingCache() {}
 }
 
 class OpenAiCompatClient(
@@ -70,7 +80,15 @@ class OpenAiCompatClient(
         maxTokens: Int?,
         temperature: Double?,
         configOverride: AiConfig?,
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<String> = chatWithOutcome(messages, jsonMode, maxTokens, temperature, configOverride).map { it.text }
+
+    private suspend fun chatWithOutcome(
+        messages: List<LlmMessage>,
+        jsonMode: Boolean,
+        maxTokens: Int?,
+        temperature: Double?,
+        configOverride: AiConfig?,
+    ): Result<ChatOutcome> = withContext(Dispatchers.IO) {
         val cfg = configOverride ?: settings.config.value
         if (!cfg.isConfigured) {
             return@withContext Result.failure(IllegalStateException("AI service is not configured"))
@@ -115,31 +133,80 @@ class OpenAiCompatClient(
         }
     }
 
+    private data class ChatOutcome(
+        val text: String,
+        val thinkingDetected: Boolean? = null,
+        val reasoningTokens: Int? = null,
+    )
+
     private enum class OpenAiThinkingSuppression {
-        Both,
         ReasoningEffortNone,
+        ThinkingDisabled,
         EnableThinkingFalse,
         ReasoningEffortLow,
         Omit,
     }
 
-    private val openAiThinkingCache = ConcurrentHashMap<String, OpenAiThinkingSuppression>()
+    private data class AutoProbeState(
+        val nextIndex: Int = 0,
+        val lockedMode: OpenAiThinkingSuppression? = null,
+        val fallbackMode: OpenAiThinkingSuppression? = null,
+    )
+
+    private val openAiAutoProbeCache = ConcurrentHashMap<String, AutoProbeState>()
     private val anthropicThinkingOmitCache = ConcurrentHashMap<String, Boolean>()
 
-    override suspend fun testConnection(configOverride: AiConfig?): Result<Long> = withContext(Dispatchers.IO) {
+    override fun clearThinkingCache() {
+        openAiAutoProbeCache.clear()
+        anthropicThinkingOmitCache.clear()
+    }
+
+    override suspend fun testConnection(configOverride: AiConfig?): Result<LlmTestResult> = withContext(Dispatchers.IO) {
         val cfg = (configOverride ?: settings.config.value).copy(enabled = true)
-        val started = System.nanoTime()
-        // Omit temperature and avoid tiny max_tokens caps on OpenAI so reasoning/thinking models succeed cleanly.
-        val result = chat(
-            messages = listOf(LlmMessage("user", "Hi")),
-            jsonMode = false,
-            maxTokens = if (cfg.provider == AiProviderType.Anthropic) 64 else null,
-            temperature = null,
-            configOverride = cfg,
-        )
-        result.map {
-            ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+        val cacheKey = endpointCacheKey(cfg)
+        val isOpenAiAutoOff = cfg.provider == AiProviderType.OpenAI &&
+            !cfg.thinkingEnabled &&
+            cfg.effectiveThinkingOffMode == AiThinkingOffMode.Auto
+        if (isOpenAiAutoOff) {
+            openAiAutoProbeCache.remove(cacheKey)
         }
+
+        // Omit temperature and avoid tiny max_tokens caps on OpenAI so reasoning/thinking models succeed cleanly.
+        val maxProbes = if (isOpenAiAutoOff) 4 else 1
+        var lastOutcome: LlmTestResult? = null
+        for (attempt in 0 until maxProbes) {
+            val started = System.nanoTime()
+            val result = chatWithOutcome(
+                messages = listOf(LlmMessage("user", "Hi")),
+                jsonMode = false,
+                maxTokens = if (cfg.provider == AiProviderType.Anthropic) 64 else null,
+                temperature = null,
+                configOverride = cfg,
+            )
+            val latencyMs = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+            if (result.isFailure) {
+                return@withContext if (lastOutcome != null) {
+                    Result.success(lastOutcome)
+                } else {
+                    Result.failure(result.exceptionOrNull() ?: IOException("Connection test failed"))
+                }
+            }
+            val outcome = result.getOrThrow()
+            val current = LlmTestResult(
+                latencyMs = latencyMs,
+                thinkingDetected = outcome.thinkingDetected,
+                reasoningTokens = outcome.reasoningTokens,
+            )
+            lastOutcome = current
+            if (!isOpenAiAutoOff || outcome.thinkingDetected != true) {
+                return@withContext Result.success(current)
+            }
+            val probeState = openAiAutoProbeCache[cacheKey]
+            if (probeState?.lockedMode != null) {
+                return@withContext Result.success(current)
+            }
+        }
+        Result.success(lastOutcome ?: LlmTestResult(latencyMs = 1L))
     }
 
     // -------------------------------------------------------------------------
@@ -148,38 +215,47 @@ class OpenAiCompatClient(
 
     private fun endpointCacheKey(cfg: AiConfig): String = "${cfg.effectiveBaseUrl}|${cfg.effectiveModel}"
 
-    private fun nextOpenAiThinkingMode(
-        current: OpenAiThinkingSuppression,
-        errorMessageLower: String,
-    ): OpenAiThinkingSuppression? {
-        if (current == OpenAiThinkingSuppression.Omit) return null
-        val mentionsEnableThinking = "enable_thinking" in errorMessageLower
-        val mentionsReasoningEffort = "reasoning_effort" in errorMessageLower || "reasoning" in errorMessageLower
-        return when (current) {
-            OpenAiThinkingSuppression.Both -> when {
-                mentionsEnableThinking && !mentionsReasoningEffort -> OpenAiThinkingSuppression.ReasoningEffortNone
-                mentionsReasoningEffort && !mentionsEnableThinking -> OpenAiThinkingSuppression.EnableThinkingFalse
-                else -> OpenAiThinkingSuppression.ReasoningEffortNone
-            }
-            OpenAiThinkingSuppression.ReasoningEffortNone -> when {
-                mentionsReasoningEffort && "none" in errorMessageLower -> OpenAiThinkingSuppression.ReasoningEffortLow
-                else -> OpenAiThinkingSuppression.EnableThinkingFalse
-            }
-            OpenAiThinkingSuppression.EnableThinkingFalse -> OpenAiThinkingSuppression.Omit
-            OpenAiThinkingSuppression.ReasoningEffortLow -> OpenAiThinkingSuppression.Omit
-            OpenAiThinkingSuppression.Omit -> null
+    private fun autoOpenAiThinkingChain(cfg: AiConfig): List<OpenAiThinkingSuppression> {
+        val baseLower = cfg.effectiveBaseUrl.lowercase()
+        val modelLower = cfg.effectiveModel.lowercase()
+        return when {
+            "dashscope" in baseLower || "siliconflow" in baseLower || "qwen" in modelLower -> listOf(
+                OpenAiThinkingSuppression.EnableThinkingFalse,
+                OpenAiThinkingSuppression.ReasoningEffortNone,
+                OpenAiThinkingSuppression.ThinkingDisabled,
+                OpenAiThinkingSuppression.ReasoningEffortLow,
+                OpenAiThinkingSuppression.Omit,
+            )
+            "volces.com" in baseLower ||
+                "bigmodel.cn" in baseLower ||
+                "doubao" in modelLower ||
+                "glm-4.5" in modelLower ||
+                "glm-4.6" in modelLower ||
+                "glm-4.7" in modelLower ||
+                "glm-5" in modelLower -> listOf(
+                OpenAiThinkingSuppression.ThinkingDisabled,
+                OpenAiThinkingSuppression.ReasoningEffortNone,
+                OpenAiThinkingSuppression.EnableThinkingFalse,
+                OpenAiThinkingSuppression.ReasoningEffortLow,
+                OpenAiThinkingSuppression.Omit,
+            )
+            else -> listOf(
+                OpenAiThinkingSuppression.ReasoningEffortNone,
+                OpenAiThinkingSuppression.ThinkingDisabled,
+                OpenAiThinkingSuppression.EnableThinkingFalse,
+                OpenAiThinkingSuppression.ReasoningEffortLow,
+                OpenAiThinkingSuppression.Omit,
+            )
         }
     }
 
-    private fun isThinkingParamError(msgLower: String): Boolean =
-        "thinking" in msgLower ||
-            "reasoning_effort" in msgLower ||
-            "reasoning" in msgLower ||
-            "unrecognized" in msgLower ||
-            "unknown" in msgLower ||
-            "extra_forbidden" in msgLower ||
-            "additional properties" in msgLower ||
-            "not allowed" in msgLower
+    private fun explicitOpenAiSuppression(mode: AiThinkingOffMode): OpenAiThinkingSuppression = when (mode) {
+        AiThinkingOffMode.ReasoningEffortNone -> OpenAiThinkingSuppression.ReasoningEffortNone
+        AiThinkingOffMode.ReasoningEffortLow -> OpenAiThinkingSuppression.ReasoningEffortLow
+        AiThinkingOffMode.ThinkingDisabled -> OpenAiThinkingSuppression.ThinkingDisabled
+        AiThinkingOffMode.EnableThinkingFalse -> OpenAiThinkingSuppression.EnableThinkingFalse
+        AiThinkingOffMode.None, AiThinkingOffMode.Custom, AiThinkingOffMode.Auto -> OpenAiThinkingSuppression.Omit
+    }
 
     private fun executeOpenAiChatWithFallback(
         cfg: AiConfig,
@@ -187,21 +263,46 @@ class OpenAiCompatClient(
         jsonMode: Boolean,
         maxTokens: Int?,
         temperature: Double?,
-    ): Result<String> {
+    ): Result<ChatOutcome> {
         val cacheKey = endpointCacheKey(cfg)
-        var thinkingMode = if (cfg.thinkingEnabled) {
-            OpenAiThinkingSuppression.Omit
+        val offMode = cfg.effectiveThinkingOffMode
+        val isAutoOff = !cfg.thinkingEnabled && offMode == AiThinkingOffMode.Auto
+        val customThinkingParams = if (!cfg.thinkingEnabled && offMode == AiThinkingOffMode.Custom) {
+            AiConfig.parseCustomThinkingJson(cfg.thinkingCustomJson)
         } else {
-            openAiThinkingCache[cacheKey] ?: OpenAiThinkingSuppression.Both
+            null
         }
+
+        val autoChain = if (isAutoOff) autoOpenAiThinkingChain(cfg) else emptyList()
+        val cachedProbe = if (isAutoOff) openAiAutoProbeCache[cacheKey] else null
+        val pendingModes = ArrayDeque<OpenAiThinkingSuppression>()
+        if (isAutoOff) {
+            val locked = cachedProbe?.lockedMode
+            if (locked != null) {
+                pendingModes.addLast(locked)
+                autoChain.filter { it != locked }.forEach { pendingModes.addLast(it) }
+            } else {
+                val startIdx = (cachedProbe?.nextIndex ?: 0).coerceIn(0, autoChain.lastIndex)
+                for (i in startIdx until autoChain.size) {
+                    pendingModes.addLast(autoChain[i])
+                }
+            }
+        }
+        var thinkingMode = when {
+            cfg.thinkingEnabled -> OpenAiThinkingSuppression.Omit
+            isAutoOff -> pendingModes.removeFirstOrNull() ?: OpenAiThinkingSuppression.Omit
+            else -> explicitOpenAiSuppression(offMode)
+        }
+        val triedModes = mutableSetOf(thinkingMode)
+
         var currentMessages = messages
         var currentJsonMode = jsonMode
         var useMaxCompletionTokens = false
         var currentTemp = temperature
         var strippedImages = false
 
-        var lastResult: Result<String>? = null
-        repeat(6) {
+        var lastResult: Result<ChatOutcome>? = null
+        repeat(9) {
             val res = executeOpenAiChat(
                 cfg = cfg,
                 messages = currentMessages,
@@ -210,10 +311,12 @@ class OpenAiCompatClient(
                 useMaxCompletionTokens = useMaxCompletionTokens,
                 temperature = currentTemp,
                 thinkingSuppression = thinkingMode,
+                customThinkingParams = customThinkingParams,
             )
             if (res.isSuccess) {
-                if (!cfg.thinkingEnabled) {
-                    openAiThinkingCache[cacheKey] = thinkingMode
+                val outcome = res.getOrThrow()
+                if (isAutoOff) {
+                    updateAutoProbeCache(cacheKey, autoChain, thinkingMode, outcome.thinkingDetected)
                 }
                 return res
             }
@@ -242,13 +345,6 @@ class OpenAiCompatClient(
             if (httpErr == null || (httpErr.code != 400 && httpErr.code != 422)) return res
 
             var mutated = false
-            if (!cfg.thinkingEnabled && thinkingMode != OpenAiThinkingSuppression.Omit && isThinkingParamError(msgLower)) {
-                val nextMode = nextOpenAiThinkingMode(thinkingMode, msgLower)
-                if (nextMode != null) {
-                    thinkingMode = nextMode
-                    mutated = true
-                }
-            }
             if ("max_completion_tokens" in msgLower && !useMaxCompletionTokens) {
                 useMaxCompletionTokens = true
                 mutated = true
@@ -257,18 +353,70 @@ class OpenAiCompatClient(
                 currentTemp = null
                 mutated = true
             }
-            if (!mutated && currentJsonMode) {
+            if (currentJsonMode && ("response_format" in msgLower || "json_object" in msgLower)) {
                 currentJsonMode = false
                 mutated = true
             }
-            if (!mutated && !cfg.thinkingEnabled && thinkingMode != OpenAiThinkingSuppression.Omit) {
-                // Unknown 400/422 error while thinking suppression is active: drop suppression before giving up.
-                thinkingMode = OpenAiThinkingSuppression.Omit
+            if (!mutated && isAutoOff && pendingModes.isNotEmpty()) {
+                val preferLow = thinkingMode == OpenAiThinkingSuppression.ReasoningEffortNone &&
+                    ("reasoning_effort" in msgLower || "reasoning" in msgLower) &&
+                    "none" in msgLower &&
+                    OpenAiThinkingSuppression.ReasoningEffortLow !in triedModes &&
+                    pendingModes.remove(OpenAiThinkingSuppression.ReasoningEffortLow)
+                thinkingMode = if (preferLow) {
+                    OpenAiThinkingSuppression.ReasoningEffortLow
+                } else {
+                    pendingModes.removeFirst()
+                }
+                triedModes += thinkingMode
+                mutated = true
+            }
+            if (!mutated && currentJsonMode) {
+                currentJsonMode = false
                 mutated = true
             }
             if (!mutated) return res
         }
         return lastResult ?: Result.failure(IOException("OpenAI request failed"))
+    }
+
+    private fun updateAutoProbeCache(
+        cacheKey: String,
+        chain: List<OpenAiThinkingSuppression>,
+        succeededMode: OpenAiThinkingSuppression,
+        thinkingDetected: Boolean?,
+    ) {
+        if (thinkingDetected != true || succeededMode == OpenAiThinkingSuppression.Omit) {
+            openAiAutoProbeCache[cacheKey] = AutoProbeState(
+                nextIndex = chain.size,
+                lockedMode = succeededMode,
+                fallbackMode = succeededMode,
+            )
+            return
+        }
+        // Endpoint returned 200 OK but silently ignored the suppression parameter and kept thinking.
+        // Advance to the next non-Omit candidate so the following request probes an alternative field.
+        val existing = openAiAutoProbeCache[cacheKey]
+        val fallback = existing?.fallbackMode ?: succeededMode
+        val currentIdx = chain.indexOf(succeededMode)
+        val nextCandidateIdx = if (currentIdx >= 0) {
+            ((currentIdx + 1) until chain.size).firstOrNull { chain[it] != OpenAiThinkingSuppression.Omit }
+        } else {
+            null
+        }
+        if (nextCandidateIdx != null) {
+            openAiAutoProbeCache[cacheKey] = AutoProbeState(
+                nextIndex = nextCandidateIdx,
+                lockedMode = null,
+                fallbackMode = fallback,
+            )
+        } else {
+            openAiAutoProbeCache[cacheKey] = AutoProbeState(
+                nextIndex = chain.size,
+                lockedMode = fallback,
+                fallbackMode = fallback,
+            )
+        }
     }
 
     private fun executeOpenAiChat(
@@ -279,7 +427,8 @@ class OpenAiCompatClient(
         useMaxCompletionTokens: Boolean,
         temperature: Double?,
         thinkingSuppression: OpenAiThinkingSuppression,
-    ): Result<String> {
+        customThinkingParams: JsonObject?,
+    ): Result<ChatOutcome> {
         val url = buildOpenAiEndpoint(cfg.effectiveBaseUrl, "chat/completions")
         val payload = buildJsonObject {
             put("model", cfg.effectiveModel)
@@ -290,12 +439,11 @@ class OpenAiCompatClient(
                 put(if (useMaxCompletionTokens) "max_completion_tokens" else "max_tokens", maxTokens)
             }
             when (thinkingSuppression) {
-                OpenAiThinkingSuppression.Both -> {
-                    put("reasoning_effort", "none")
-                    put("enable_thinking", false)
-                }
                 OpenAiThinkingSuppression.ReasoningEffortNone -> {
                     put("reasoning_effort", "none")
+                }
+                OpenAiThinkingSuppression.ThinkingDisabled -> {
+                    put("thinking", buildJsonObject { put("type", "disabled") })
                 }
                 OpenAiThinkingSuppression.EnableThinkingFalse -> {
                     put("enable_thinking", false)
@@ -351,6 +499,13 @@ class OpenAiCompatClient(
                     }
                 },
             )
+            if (customThinkingParams != null) {
+                for ((k, v) in customThinkingParams) {
+                    if (k != "model" && k != "messages") {
+                        put(k, v)
+                    }
+                }
+            }
         }.toString()
 
         val req = Request.Builder()
@@ -364,9 +519,9 @@ class OpenAiCompatClient(
             if (!resp.isSuccessful) {
                 return Result.failure(HttpStatusException(resp.code, extractErrorMessage(body) ?: "HTTP ${resp.code}"))
             }
-            val content = parseOpenAiResponseText(body)
+            val outcome = parseOpenAiOutcome(body)
                 ?: return Result.failure(IOException(describeEmptyOpenAiResponse(body)))
-            return Result.success(content)
+            return Result.success(outcome)
         }
     }
 
@@ -379,20 +534,31 @@ class OpenAiCompatClient(
         messages: List<LlmMessage>,
         maxTokens: Int?,
         temperature: Double?,
-    ): Result<String> {
+    ): Result<ChatOutcome> {
         val cacheKey = endpointCacheKey(cfg)
-        var disableThinking = !cfg.thinkingEnabled && anthropicThinkingOmitCache[cacheKey] != true
+        val offMode = cfg.effectiveThinkingOffMode
+        val isAutoOff = !cfg.thinkingEnabled && offMode == AiThinkingOffMode.Auto
+        val customThinkingParams = if (!cfg.thinkingEnabled && offMode == AiThinkingOffMode.Custom) {
+            AiConfig.parseCustomThinkingJson(cfg.thinkingCustomJson)
+        } else {
+            null
+        }
+        var disableThinking = !cfg.thinkingEnabled && when (offMode) {
+            AiThinkingOffMode.Auto -> anthropicThinkingOmitCache[cacheKey] != true
+            AiThinkingOffMode.ThinkingDisabled -> true
+            else -> false
+        }
         var currentMessages = messages
         var strippedImages = false
-        var lastResult: Result<String>? = null
+        var lastResult: Result<ChatOutcome>? = null
 
         repeat(3) {
-            val res = executeAnthropicChat(cfg, currentMessages, maxTokens, temperature, disableThinking)
+            val res = executeAnthropicChat(cfg, currentMessages, maxTokens, temperature, disableThinking, customThinkingParams)
             if (res.isSuccess) return res
             lastResult = res
             val err = res.exceptionOrNull()
             val httpErr = err as? HttpStatusException
-            if (disableThinking && httpErr != null && (httpErr.code == 400 || httpErr.code == 422)) {
+            if (isAutoOff && disableThinking && httpErr != null && (httpErr.code == 400 || httpErr.code == 422)) {
                 anthropicThinkingOmitCache[cacheKey] = true
                 disableThinking = false
                 return@repeat
@@ -423,7 +589,8 @@ class OpenAiCompatClient(
         maxTokens: Int?,
         temperature: Double?,
         disableThinking: Boolean,
-    ): Result<String> {
+        customThinkingParams: JsonObject?,
+    ): Result<ChatOutcome> {
         val url = buildAnthropicEndpoint(cfg.effectiveBaseUrl, "messages")
         val payload = buildAnthropicPayload(
             model = cfg.effectiveModel,
@@ -431,6 +598,7 @@ class OpenAiCompatClient(
             maxTokens = maxTokens,
             temperature = temperature,
             disableThinking = disableThinking,
+            customThinkingParams = customThinkingParams,
         )
         val req = Request.Builder()
             .url(url)
@@ -443,9 +611,9 @@ class OpenAiCompatClient(
             if (!resp.isSuccessful) {
                 return Result.failure(HttpStatusException(resp.code, extractErrorMessage(body) ?: "HTTP ${resp.code}"))
             }
-            val content = parseAnthropicResponseText(body)
+            val outcome = parseAnthropicOutcome(body)
                 ?: return Result.failure(IOException(describeEmptyAnthropicResponse(body)))
-            return Result.success(content)
+            return Result.success(outcome)
         }
     }
 
@@ -535,6 +703,7 @@ class OpenAiCompatClient(
             maxTokens: Int?,
             temperature: Double?,
             disableThinking: Boolean = false,
+            customThinkingParams: JsonObject? = null,
         ): String {
             val systemText = messages
                 .filter { it.role.equals("system", ignoreCase = true) }
@@ -611,6 +780,13 @@ class OpenAiCompatClient(
                         }
                     },
                 )
+                if (customThinkingParams != null) {
+                    for ((k, v) in customThinkingParams) {
+                        if (k != "model" && k != "messages") {
+                            put(k, v)
+                        }
+                    }
+                }
             }.toString()
         }
 
@@ -634,13 +810,29 @@ class OpenAiCompatClient(
             }.distinct().sorted()
         }
 
-        fun parseOpenAiResponseText(body: String): String? {
+        fun parseOpenAiResponseText(body: String): String? = parseOpenAiOutcome(body)?.text
+
+        private fun parseOpenAiOutcome(body: String): ChatOutcome? {
             val root = runCatching { parser.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
             val choices = root["choices"] as? JsonArray
             val first = choices?.firstOrNull() as? JsonObject
             val msg = first?.get("message") as? JsonObject
-            return extractOpenAiContent(msg?.get("content"))
-                ?: extractOpenAiContent(msg?.get("reasoning_content"))
+            val contentText = extractOpenAiContent(msg?.get("content"))
+            val reasoningText = extractOpenAiContent(msg?.get("reasoning_content"))
+                ?: extractOpenAiContent(msg?.get("reasoning"))
+            val text = contentText ?: reasoningText ?: return null
+
+            val usage = root["usage"] as? JsonObject
+            val details = usage?.get("completion_tokens_details") as? JsonObject
+            val reasoningTokens = (details?.get("reasoning_tokens") as? JsonPrimitive)?.intOrNull
+                ?: (usage?.get("reasoning_tokens") as? JsonPrimitive)?.intOrNull
+            val hasThinkTag = contentText?.contains("<think>", ignoreCase = true) == true
+            val thinkingDetected = when {
+                reasoningTokens != null && reasoningTokens > 0 -> true
+                !reasoningText.isNullOrBlank() || hasThinkTag -> true
+                else -> false
+            }
+            return ChatOutcome(text = text, thinkingDetected = thinkingDetected, reasoningTokens = reasoningTokens)
         }
 
         private fun describeEmptyOpenAiResponse(body: String): String {
@@ -661,19 +853,27 @@ class OpenAiCompatClient(
             return if (!stopReason.isNullOrBlank()) "Empty model response ($stopReason)" else "Empty model response"
         }
 
-        fun parseAnthropicResponseText(body: String): String? {
+        fun parseAnthropicResponseText(body: String): String? = parseAnthropicOutcome(body)?.text
+
+        private fun parseAnthropicOutcome(body: String): ChatOutcome? {
             val root = runCatching { parser.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
             val content = root["content"] as? JsonArray ?: return null
+            var hasThinkingBlock = false
             val textParts = content.mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
                 val type = obj["type"]?.jsonPrimitive?.contentOrNull
-                if (type == null || type == "text") {
+                if (type == "thinking" || type == "redacted_thinking") {
+                    hasThinkingBlock = true
+                    null
+                } else if (type == null || type == "text") {
                     obj["text"]?.jsonPrimitive?.contentOrNull
                 } else {
                     null
                 }
             }
-            return textParts.joinToString("").takeIf { it.isNotBlank() }
+            val text = textParts.joinToString("").takeIf { it.isNotBlank() } ?: return null
+            val thinkingDetected = hasThinkingBlock || text.contains("<think>", ignoreCase = true)
+            return ChatOutcome(text = text, thinkingDetected = thinkingDetected)
         }
 
         private fun extractOpenAiContent(elem: JsonElement?): String? = when (elem) {
