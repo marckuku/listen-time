@@ -1531,9 +1531,10 @@
     <string name="ai_thinking_mode_auto">Auto</string>
     <string name="ai_thinking_mode_auto_hint">Tries common parameters and detects whether thinking stopped</string>
     <string name="ai_thinking_mode_reasoning_none">reasoning_effort: none</string>
-    <string name="ai_thinking_mode_reasoning_low">reasoning_effort: low</string>
+    <string name="ai_thinking_mode_reasoning_off">reasoning_effort: off</string>
     <string name="ai_thinking_mode_thinking_disabled">thinking: disabled</string>
     <string name="ai_thinking_mode_enable_false">enable_thinking: false</string>
+    <string name="ai_thinking_mode_reasoning_disabled">reasoning: enabled = false</string>
     <string name="ai_thinking_mode_none">No extra parameter</string>
     <string name="ai_thinking_mode_custom">Custom JSON</string>
     <string name="ai_thinking_custom_label">Custom request parameters</string>

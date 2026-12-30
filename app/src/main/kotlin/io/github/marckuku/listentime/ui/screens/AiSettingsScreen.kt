@@ -84,9 +84,10 @@ internal fun AiProviderType.labelRes(): Int = when (this) {
 private fun AiThinkingOffMode.labelRes(): Int = when (this) {
     AiThinkingOffMode.Auto -> R.string.ai_thinking_mode_auto
     AiThinkingOffMode.ReasoningEffortNone -> R.string.ai_thinking_mode_reasoning_none
-    AiThinkingOffMode.ReasoningEffortLow -> R.string.ai_thinking_mode_reasoning_low
+    AiThinkingOffMode.ReasoningEffortOff -> R.string.ai_thinking_mode_reasoning_off
     AiThinkingOffMode.ThinkingDisabled -> R.string.ai_thinking_mode_thinking_disabled
     AiThinkingOffMode.EnableThinkingFalse -> R.string.ai_thinking_mode_enable_false
+    AiThinkingOffMode.ReasoningEnabledFalse -> R.string.ai_thinking_mode_reasoning_disabled
     AiThinkingOffMode.None -> R.string.ai_thinking_mode_none
     AiThinkingOffMode.Custom -> R.string.ai_thinking_mode_custom
 }
@@ -503,9 +504,10 @@ private fun AiThinkingSheet(
             AiProviderType.OpenAI -> listOf(
                 AiThinkingOffMode.Auto,
                 AiThinkingOffMode.ReasoningEffortNone,
+                AiThinkingOffMode.ReasoningEffortOff,
                 AiThinkingOffMode.ThinkingDisabled,
                 AiThinkingOffMode.EnableThinkingFalse,
-                AiThinkingOffMode.ReasoningEffortLow,
+                AiThinkingOffMode.ReasoningEnabledFalse,
                 AiThinkingOffMode.None,
                 AiThinkingOffMode.Custom,
             )

@@ -1491,9 +1491,10 @@
     <string name="ai_thinking_mode_auto">自动适配</string>
     <string name="ai_thinking_mode_auto_hint">自动尝试常用参数，并检测是否真正关闭思考</string>
     <string name="ai_thinking_mode_reasoning_none">reasoning_effort: none</string>
-    <string name="ai_thinking_mode_reasoning_low">reasoning_effort: low</string>
+    <string name="ai_thinking_mode_reasoning_off">reasoning_effort: off</string>
     <string name="ai_thinking_mode_thinking_disabled">thinking: disabled</string>
     <string name="ai_thinking_mode_enable_false">enable_thinking: false</string>
+    <string name="ai_thinking_mode_reasoning_disabled">reasoning: enabled = false</string>
     <string name="ai_thinking_mode_none">不附加参数</string>
     <string name="ai_thinking_mode_custom">自定义参数</string>
     <string name="ai_thinking_custom_label">自定义 JSON 参数</string>

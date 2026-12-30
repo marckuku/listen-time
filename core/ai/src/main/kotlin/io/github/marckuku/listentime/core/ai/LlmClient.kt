@@ -141,9 +141,10 @@ class OpenAiCompatClient(
 
     private enum class OpenAiThinkingSuppression {
         ReasoningEffortNone,
+        ReasoningEffortOff,
         ThinkingDisabled,
         EnableThinkingFalse,
-        ReasoningEffortLow,
+        ReasoningEnabledFalse,
         Omit,
     }
 
@@ -172,7 +173,7 @@ class OpenAiCompatClient(
         }
 
         // Omit temperature and avoid tiny max_tokens caps on OpenAI so reasoning/thinking models succeed cleanly.
-        val maxProbes = if (isOpenAiAutoOff) 4 else 1
+        val maxProbes = if (isOpenAiAutoOff) 5 else 1
         var lastOutcome: LlmTestResult? = null
         for (attempt in 0 until maxProbes) {
             val started = System.nanoTime()
@@ -219,11 +220,20 @@ class OpenAiCompatClient(
         val baseLower = cfg.effectiveBaseUrl.lowercase()
         val modelLower = cfg.effectiveModel.lowercase()
         return when {
+            "openrouter.ai" in baseLower -> listOf(
+                OpenAiThinkingSuppression.ReasoningEnabledFalse,
+                OpenAiThinkingSuppression.ReasoningEffortNone,
+                OpenAiThinkingSuppression.ReasoningEffortOff,
+                OpenAiThinkingSuppression.ThinkingDisabled,
+                OpenAiThinkingSuppression.EnableThinkingFalse,
+                OpenAiThinkingSuppression.Omit,
+            )
             "dashscope" in baseLower || "siliconflow" in baseLower || "qwen" in modelLower -> listOf(
                 OpenAiThinkingSuppression.EnableThinkingFalse,
                 OpenAiThinkingSuppression.ReasoningEffortNone,
                 OpenAiThinkingSuppression.ThinkingDisabled,
-                OpenAiThinkingSuppression.ReasoningEffortLow,
+                OpenAiThinkingSuppression.ReasoningEnabledFalse,
+                OpenAiThinkingSuppression.ReasoningEffortOff,
                 OpenAiThinkingSuppression.Omit,
             )
             "volces.com" in baseLower ||
@@ -236,14 +246,16 @@ class OpenAiCompatClient(
                 OpenAiThinkingSuppression.ThinkingDisabled,
                 OpenAiThinkingSuppression.ReasoningEffortNone,
                 OpenAiThinkingSuppression.EnableThinkingFalse,
-                OpenAiThinkingSuppression.ReasoningEffortLow,
+                OpenAiThinkingSuppression.ReasoningEnabledFalse,
+                OpenAiThinkingSuppression.ReasoningEffortOff,
                 OpenAiThinkingSuppression.Omit,
             )
             else -> listOf(
                 OpenAiThinkingSuppression.ReasoningEffortNone,
                 OpenAiThinkingSuppression.ThinkingDisabled,
                 OpenAiThinkingSuppression.EnableThinkingFalse,
-                OpenAiThinkingSuppression.ReasoningEffortLow,
+                OpenAiThinkingSuppression.ReasoningEnabledFalse,
+                OpenAiThinkingSuppression.ReasoningEffortOff,
                 OpenAiThinkingSuppression.Omit,
             )
         }
@@ -251,9 +263,10 @@ class OpenAiCompatClient(
 
     private fun explicitOpenAiSuppression(mode: AiThinkingOffMode): OpenAiThinkingSuppression = when (mode) {
         AiThinkingOffMode.ReasoningEffortNone -> OpenAiThinkingSuppression.ReasoningEffortNone
-        AiThinkingOffMode.ReasoningEffortLow -> OpenAiThinkingSuppression.ReasoningEffortLow
+        AiThinkingOffMode.ReasoningEffortOff -> OpenAiThinkingSuppression.ReasoningEffortOff
         AiThinkingOffMode.ThinkingDisabled -> OpenAiThinkingSuppression.ThinkingDisabled
         AiThinkingOffMode.EnableThinkingFalse -> OpenAiThinkingSuppression.EnableThinkingFalse
+        AiThinkingOffMode.ReasoningEnabledFalse -> OpenAiThinkingSuppression.ReasoningEnabledFalse
         AiThinkingOffMode.None, AiThinkingOffMode.Custom, AiThinkingOffMode.Auto -> OpenAiThinkingSuppression.Omit
     }
 
@@ -358,13 +371,13 @@ class OpenAiCompatClient(
                 mutated = true
             }
             if (!mutated && isAutoOff && pendingModes.isNotEmpty()) {
-                val preferLow = thinkingMode == OpenAiThinkingSuppression.ReasoningEffortNone &&
+                val preferOff = thinkingMode == OpenAiThinkingSuppression.ReasoningEffortNone &&
                     ("reasoning_effort" in msgLower || "reasoning" in msgLower) &&
                     "none" in msgLower &&
-                    OpenAiThinkingSuppression.ReasoningEffortLow !in triedModes &&
-                    pendingModes.remove(OpenAiThinkingSuppression.ReasoningEffortLow)
-                thinkingMode = if (preferLow) {
-                    OpenAiThinkingSuppression.ReasoningEffortLow
+                    OpenAiThinkingSuppression.ReasoningEffortOff !in triedModes &&
+                    pendingModes.remove(OpenAiThinkingSuppression.ReasoningEffortOff)
+                thinkingMode = if (preferOff) {
+                    OpenAiThinkingSuppression.ReasoningEffortOff
                 } else {
                     pendingModes.removeFirst()
                 }
@@ -442,14 +455,17 @@ class OpenAiCompatClient(
                 OpenAiThinkingSuppression.ReasoningEffortNone -> {
                     put("reasoning_effort", "none")
                 }
+                OpenAiThinkingSuppression.ReasoningEffortOff -> {
+                    put("reasoning_effort", "off")
+                }
                 OpenAiThinkingSuppression.ThinkingDisabled -> {
                     put("thinking", buildJsonObject { put("type", "disabled") })
                 }
                 OpenAiThinkingSuppression.EnableThinkingFalse -> {
                     put("enable_thinking", false)
                 }
-                OpenAiThinkingSuppression.ReasoningEffortLow -> {
-                    put("reasoning_effort", "low")
+                OpenAiThinkingSuppression.ReasoningEnabledFalse -> {
+                    put("reasoning", buildJsonObject { put("enabled", false) })
                 }
                 OpenAiThinkingSuppression.Omit -> Unit
             }

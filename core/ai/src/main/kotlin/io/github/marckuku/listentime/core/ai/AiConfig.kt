@@ -55,14 +55,16 @@ internal object AiProviderTypeSerializer : KSerializer<AiProviderType> {
 enum class AiThinkingOffMode {
     /** Automatically tries single-field suppression modes and detects silent fallback. */
     Auto,
-    /** OpenAI standard: {"reasoning_effort": "none"}. */
+    /** OpenAI / Gemini / standard router: {"reasoning_effort": "none"}. */
     ReasoningEffortNone,
-    /** OpenAI fallback for models without "none": {"reasoning_effort": "low"}. */
-    ReasoningEffortLow,
+    /** Routers accepting "off": {"reasoning_effort": "off"}. */
+    ReasoningEffortOff,
     /** Anthropic / Volcengine / Zhipu style: {"thinking": {"type": "disabled"}}. */
     ThinkingDisabled,
-    /** Qwen / DashScope / vLLM style: {"enable_thinking": false}. */
+    /** Qwen / DashScope / SiliconFlow style: {"enable_thinking": false}. */
     EnableThinkingFalse,
+    /** OpenRouter style: {"reasoning": {"enabled": false}}. */
+    ReasoningEnabledFalse,
     /** Do not attach any thinking-suppression parameter. */
     None,
     /** Merge user-provided top-level JSON object fields into the request body. */
