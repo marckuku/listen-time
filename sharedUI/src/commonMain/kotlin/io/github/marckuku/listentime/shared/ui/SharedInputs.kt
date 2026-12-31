@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -45,11 +42,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
@@ -60,10 +59,12 @@ import io.github.marckuku.listentime.shared.generated.resources.action_clear
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Cross-platform parity of Android `XmTextField` (`Fields.kt` + `desktop.md` §2.4):
+ * Unified global text field (`Fields.kt` + `desktop.md` §2.4):
  * - Quiet tonal rounded shape (`MaterialTheme.shapes.large`, no outline) while empty and unfocused;
- * - Outlined with floating label once focused or non-empty;
- * - Animated scale+fade `Cancel` clear icon on single-line fields;
+ * - Outlined with floating label notched into the top edge once focused or non-empty;
+ * - Supports full Material 3 [leadingIcon], [prefix], [suffix], and [trailingIcon] slots;
+ * - Animated scale+fade `Cancel` clear icon on single-line fields (enabled by default when [trailingIcon] is null,
+ *   or alongside [trailingIcon] when [showClearButton] is explicitly true);
  * - Automatically registers with [LocalSharedTextInputFocusTracker] and submits cleanly on hardware Enter.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -75,7 +76,10 @@ fun SharedXmTextField(
     label: String? = null,
     placeholder: String? = null,
     leadingIcon: ImageVector? = null,
+    prefix: (@Composable () -> Unit)? = null,
+    suffix: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
+    showClearButton: Boolean = trailingIcon == null,
     supportingText: String? = null,
     enabled: Boolean = true,
     isError: Boolean = false,
@@ -108,6 +112,44 @@ fun SharedXmTextField(
             },
         )
 
+    val clearButton: (@Composable () -> Unit)? = if (singleLine && showClearButton) {
+        {
+            AnimatedVisibility(
+                visible = !empty && enabled,
+                enter = if (animated) {
+                    fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f)
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (animated) {
+                    fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f)
+                } else {
+                    fadeOut(snap())
+                },
+            ) {
+                IconButton(onClick = { onValueChange("") }) {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.Cancel,
+                        contentDescription = stringResource(Res.string.action_clear),
+                    )
+                }
+            }
+        }
+    } else null
+
+    val resolvedTrailing: (@Composable () -> Unit)? = when {
+        trailingIcon != null && clearButton != null -> {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    clearButton()
+                    trailingIcon()
+                }
+            }
+        }
+        trailingIcon != null -> trailingIcon
+        else -> clearButton
+    }
+
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -116,30 +158,9 @@ fun SharedXmTextField(
         label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
-        trailingIcon = trailingIcon ?: if (singleLine) {
-            {
-                AnimatedVisibility(
-                    visible = !empty && enabled,
-                    enter = if (animated) {
-                        fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f)
-                    } else {
-                        fadeIn(snap())
-                    },
-                    exit = if (animated) {
-                        fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f)
-                    } else {
-                        fadeOut(snap())
-                    },
-                ) {
-                    IconButton(onClick = { onValueChange("") }) {
-                        Icon(
-                            imageVector = SharedIcons.Outlined.Cancel,
-                            contentDescription = stringResource(Res.string.action_clear),
-                        )
-                    }
-                }
-            }
-        } else null,
+        prefix = prefix,
+        suffix = suffix,
+        trailingIcon = resolvedTrailing,
         supportingText = supportingText?.let { { Text(it) } },
         isError = isError,
         visualTransformation = visualTransformation,
@@ -162,6 +183,20 @@ fun SharedXmTextField(
             disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
         ),
     )
+}
+
+/**
+ * Exact vertical top inset that Material 3 [OutlinedTextField] reserves above its rounded container
+ * for the floating label cutout (`bodySmall.lineHeight / 2`, ~`8.dp` at 1.0x font scale).
+ * Use inside a `Row(verticalAlignment = Alignment.Top)` so trailing action buttons align flush with
+ * [SharedXmTextField]'s top and bottom edges.
+ */
+@Composable
+fun sharedXmTextFieldLabelTopOffset(): Dp {
+    val lineHeight = MaterialTheme.typography.bodySmall.lineHeight
+    return with(LocalDensity.current) {
+        if (lineHeight.isSp) (lineHeight / 2).toDp() else 8.dp
+    }
 }
 
 /**
@@ -226,7 +261,7 @@ fun SharedSearchFieldRow(
                 .weight(1f)
                 .heightIn(min = 42.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.hasFocus }
                 .trackSharedTextInputFocus()
                 .onEnterKeySubmit(onSubmit = onSubmit),
             decorationBox = { innerTextField ->
@@ -300,151 +335,11 @@ fun SharedSearchFieldRow(
     }
 }
 
-val SharedInlineControlHeight = 48.dp
-val SharedInlineControlShape = RoundedCornerShape(16.dp)
+val SharedInlineControlHeight: Dp = OutlinedTextFieldDefaults.MinHeight
 
 /**
- * Single-line inline input specifically designed to sit side-by-side with [SharedInlineActionButton]:
- * both share exact height ([SharedInlineControlHeight]) and corner geometry ([SharedInlineControlShape])
- * with zero floating-label vertical offset.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun SharedInlineTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    leadingIcon: ImageVector? = null,
-    enabled: Boolean = true,
-    isError: Boolean = false,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    autoCorrect: Boolean = true,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    imeAction: ImeAction = ImeAction.Done,
-    onImeAction: (() -> Unit)? = null,
-    focusRequester: FocusRequester? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
-    val animated = rememberPlatformAnimationsEnabled()
-    var focused by remember { mutableStateOf(false) }
-    val empty = value.isEmpty()
-
-    // Visual parity with SharedXmTextField / XmTextField (desktop.md §2.4):
-    // quiet borderless tonal container while empty & unfocused; crisp outline when focused, non-empty, or error.
-    val borderColor = animateSharedColor(
-        when {
-            isError -> scheme.error
-            focused -> scheme.primary
-            !empty -> scheme.outline
-            else -> Color.Transparent
-        },
-        label = "inlineFieldBorder",
-    )
-    val bgColor = animateSharedColor(
-        if (empty && !focused && !isError) scheme.surfaceContainerHighest else Color.Transparent,
-        label = "inlineFieldBg",
-    )
-
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled,
-        singleLine = true,
-        visualTransformation = visualTransformation,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-        cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
-        keyboardOptions = KeyboardOptions(
-            autoCorrectEnabled = autoCorrect,
-            keyboardType = keyboardType,
-            imeAction = imeAction,
-        ),
-        keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
-        modifier = modifier
-            .height(SharedInlineControlHeight)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .trackSharedTextInputFocus()
-            .then(
-                if (onImeAction != null) {
-                    Modifier.onEnterKeySubmit(enabled = enabled, onSubmit = onImeAction)
-                } else {
-                    Modifier
-                },
-            ),
-        decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(SharedInlineControlShape)
-                    .background(bgColor)
-                    .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, SharedInlineControlShape)
-                    .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = 6.dp)
-                    .alpha(if (enabled) 1f else 0.55f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (leadingIcon != null) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                        tint = when {
-                            isError -> scheme.error
-                            focused -> scheme.primary
-                            else -> scheme.onSurfaceVariant
-                        },
-                    )
-                }
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (empty) {
-                        Text(
-                            text = placeholder,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    innerTextField()
-                }
-                AnimatedVisibility(
-                    visible = !empty && enabled,
-                    enter = if (animated) {
-                        fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
-                    } else {
-                        fadeIn(snap())
-                    },
-                    exit = if (animated) {
-                        fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
-                    } else {
-                        fadeOut(snap())
-                    },
-                ) {
-                    IconButton(
-                        onClick = { onValueChange("") },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = SharedIcons.Outlined.Cancel,
-                            contentDescription = stringResource(Res.string.action_clear),
-                            modifier = Modifier.size(18.dp),
-                            tint = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        },
-    )
-}
-
-/**
- * Trailing action button matched pixel-for-pixel in height ([SharedInlineControlHeight]) and
- * shape ([SharedInlineControlShape]) to [SharedInlineTextField].
+ * Trailing action button matched pixel-for-pixel in height ([OutlinedTextFieldDefaults.MinHeight], `56.dp`),
+ * corner geometry (`MaterialTheme.shapes.large`), and optional floating-label top offset to [SharedXmTextField].
  */
 @Composable
 fun SharedInlineActionButton(
@@ -454,9 +349,12 @@ fun SharedInlineActionButton(
     enabled: Boolean = true,
     primary: Boolean = true,
     icon: ImageVector? = null,
+    alignWithLabelField: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val shape = MaterialTheme.shapes.large
+    val topOffset = if (alignWithLabelField) sharedXmTextFieldLabelTopOffset() else 0.dp
     val container = when {
         !enabled -> scheme.surfaceContainerHighest
         primary -> scheme.primary
@@ -469,17 +367,18 @@ fun SharedInlineActionButton(
     }
     Row(
         modifier = modifier
+            .padding(top = topOffset)
             .height(SharedInlineControlHeight)
-            .clip(SharedInlineControlShape)
+            .clip(shape)
             .background(container)
             .then(
                 if (enabled) {
-                    Modifier.sharedPressable(hoverShape = SharedInlineControlShape, onClick = onClick)
+                    Modifier.sharedPressable(hoverShape = shape, onClick = onClick)
                 } else {
                     Modifier
                 },
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -501,7 +400,7 @@ fun SharedInlineActionButton(
     }
 }
 
-/** Square icon-only action button matched to [SharedInlineControlHeight] for comment/send rows. */
+/** Square icon-only action button matched to [SharedXmTextField] height and corner geometry. */
 @Composable
 fun SharedInlineIconActionButton(
     icon: ImageVector,
@@ -510,9 +409,12 @@ fun SharedInlineIconActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     primary: Boolean = true,
+    alignWithLabelField: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val shape = MaterialTheme.shapes.large
+    val topOffset = if (alignWithLabelField) sharedXmTextFieldLabelTopOffset() else 0.dp
     val container = when {
         !enabled -> scheme.surfaceContainerHighest
         primary -> scheme.primary
@@ -525,12 +427,13 @@ fun SharedInlineIconActionButton(
     }
     Box(
         modifier = modifier
+            .padding(top = topOffset)
             .size(SharedInlineControlHeight)
-            .clip(SharedInlineControlShape)
+            .clip(shape)
             .background(container)
             .then(
                 if (enabled) {
-                    Modifier.sharedPressable(hoverShape = SharedInlineControlShape, onClick = onClick)
+                    Modifier.sharedPressable(hoverShape = shape, onClick = onClick)
                 } else {
                     Modifier
                 },

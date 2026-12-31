@@ -68,7 +68,6 @@ import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmInlineActionButton
-import io.github.marckuku.listentime.ui.components.XmInlineTextField
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
@@ -836,10 +835,10 @@ private fun AiModelPickerSheet(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            XmInlineTextField(
+            XmTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),

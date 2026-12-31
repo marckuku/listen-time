@@ -164,7 +164,6 @@ import io.github.marckuku.listentime.shared.generated.resources.subscription_upd
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
-import io.github.marckuku.listentime.shared.ui.SharedInlineTextField
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
@@ -485,10 +484,10 @@ fun SharedPluginsScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SharedInlineTextField(
+                    SharedXmTextField(
                         value = installUrl,
                         onValueChange = { installUrl = it },
                         placeholder = stringResource(Res.string.plugin_link_hint),

@@ -1,18 +1,14 @@
 package io.github.marckuku.listentime.shared.ui
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -22,6 +18,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 
 /**
  * Tracks whether any editable text input currently holds focus so desktop window-level bare-key shortcuts
@@ -56,28 +56,47 @@ val LocalSharedRenderingPaused = compositionLocalOf { false }
 val LocalSharedPlaybackRunning = compositionLocalOf { false }
 
 /**
- * Registers an editable text field with [LocalSharedTextInputFocusTracker], automatically releasing on blur or
- * composition disposal so focus state can never leak.
+ * Registers an editable text field with [LocalSharedTextInputFocusTracker] using a zero-allocation
+ * [ModifierNodeElement]. Uses `focusState.hasFocus` so both direct `BasicTextField` and composite
+ * `OutlinedTextField` wrappers reliably report inner text focus without recomposition churn.
  */
-fun Modifier.trackSharedTextInputFocus(): Modifier = composed {
-    val tracker = LocalSharedTextInputFocusTracker.current
-    var acquired by remember { mutableStateOf(false) }
-    DisposableEffect(tracker) {
-        onDispose {
-            if (acquired) {
-                acquired = false
-                tracker.release()
-            }
-        }
+fun Modifier.trackSharedTextInputFocus(): Modifier = this then TrackSharedTextInputFocusElement
+
+private data object TrackSharedTextInputFocusElement : ModifierNodeElement<TrackSharedTextInputFocusNode>() {
+    override fun create(): TrackSharedTextInputFocusNode = TrackSharedTextInputFocusNode()
+    override fun update(node: TrackSharedTextInputFocusNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "trackSharedTextInputFocus"
     }
-    this.onFocusChanged { state ->
-        val focused = state.isFocused
+}
+
+private class TrackSharedTextInputFocusNode :
+    Modifier.Node(),
+    FocusEventModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private var acquired = false
+    private var trackedTracker: SharedTextInputFocusTracker? = null
+
+    override fun onFocusEvent(focusState: FocusState) {
+        val focused = focusState.hasFocus
         if (focused && !acquired) {
-            acquired = true
+            val tracker = currentValueOf(LocalSharedTextInputFocusTracker)
             tracker.acquire()
+            trackedTracker = tracker
+            acquired = true
         } else if (!focused && acquired) {
             acquired = false
-            tracker.release()
+            trackedTracker?.release()
+            trackedTracker = null
+        }
+    }
+
+    override fun onDetach() {
+        if (acquired) {
+            acquired = false
+            trackedTracker?.release()
+            trackedTracker = null
         }
     }
 }

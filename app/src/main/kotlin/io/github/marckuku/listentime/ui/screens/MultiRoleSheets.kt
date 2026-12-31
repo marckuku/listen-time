@@ -93,7 +93,6 @@ import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmInlineActionButton
-import io.github.marckuku.listentime.ui.components.XmInlineTextField
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.quietClickable
@@ -1346,10 +1345,10 @@ internal fun ReassignSpeakerSheet(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            XmInlineTextField(
+            XmTextField(
                 value = newName,
                 onValueChange = { newName = it },
                 modifier = Modifier.weight(1f),

@@ -237,10 +237,10 @@ fun ImportSheetSheet(
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    XmInlineTextField(
+                    XmTextField(
                         value = url,
                         onValueChange = { url = it; failed = false },
                         modifier = Modifier.weight(1f),
@@ -412,10 +412,10 @@ internal fun SheetSyncSourceSheet(
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    XmInlineTextField(
+                    XmTextField(
                         value = url,
                         onValueChange = { url = it },
                         modifier = Modifier.weight(1f),

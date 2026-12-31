@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,7 +121,6 @@ import io.github.marckuku.listentime.shared.generated.resources.reward_claim
 import io.github.marckuku.listentime.shared.generated.resources.reward_claim_detail
 import io.github.marckuku.listentime.shared.generated.resources.reward_claim_title
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
-import io.github.marckuku.listentime.shared.ui.SharedInlineTextField
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -220,9 +220,15 @@ fun SharedXimalayaAccountPanel(
         onDispose { clearPhoneSession() }
     }
 
-    val cooldownSeconds by produceState(0, mobile, smsChallenge) {
+    val currentMobile by rememberUpdatedState(mobile)
+    val immediateCooldown = graph.login.smsCooldownSeconds(mobile)
+    val tickerActive = smsChallenge != null || immediateCooldown > 0
+    val cooldownSeconds by produceState(immediateCooldown, tickerActive, smsChallenge) {
+        value = graph.login.smsCooldownSeconds(currentMobile)
+        if (!tickerActive) return@produceState
         while (true) {
-            value = graph.login.smsCooldownSeconds(mobile)
+            val remaining = graph.login.smsCooldownSeconds(currentMobile)
+            value = remaining
             val pending = smsChallenge
             if (pending != null && !busy && graph.login.challengeRemainingSeconds(pending.id) == 0) {
                 graph.login.clear()
@@ -230,6 +236,7 @@ fun SharedXimalayaAccountPanel(
                 smsCode = ""
                 feedbackError = Res.string.login_error_challenge
             }
+            if (remaining <= 0 && smsChallenge == null) break
             delay(1.seconds)
         }
     }
@@ -426,19 +433,20 @@ fun SharedXimalayaAccountPanel(
                             if (!signInPending) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    SharedInlineTextField(
+                                    SharedXmTextField(
                                         value = mobile,
                                         onValueChange = { raw ->
                                             if (!busy && !awaitingCode) {
-                                                mobile = normalizeAsciiDigits(raw, allowLeadingPlus = true)
+                                                val filtered = normalizeAsciiDigits(raw, allowLeadingPlus = true)
                                                     .take(MaxMobileLength)
-                                                feedbackError = null
+                                                if (filtered != mobile) mobile = filtered
+                                                if (feedbackError != null) feedbackError = null
                                             }
                                         },
-                                        placeholder = stringResource(Res.string.login_phone_number),
+                                        label = stringResource(Res.string.login_phone_number),
                                         leadingIcon = SharedIcons.Outlined.Phone,
                                         enabled = !busy && !awaitingCode && captchaJob == null,
                                         isError = feedbackError == Res.string.login_error_mobile,
@@ -466,20 +474,22 @@ fun SharedXimalayaAccountPanel(
                             if (awaitingCode) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    SharedInlineTextField(
+                                    SharedXmTextField(
                                         value = smsCode,
                                         onValueChange = { raw ->
                                             if (!busy) {
-                                                smsCode = normalizeAsciiDigits(raw, allowLeadingPlus = false)
+                                                val filtered = normalizeAsciiDigits(raw, allowLeadingPlus = false)
                                                     .take(MaxCodeLength)
-                                                feedbackError = null
+                                                if (filtered != smsCode) smsCode = filtered
+                                                if (feedbackError != null) feedbackError = null
                                             }
                                         },
-                                        placeholder = stringResource(Res.string.login_phone_code),
+                                        label = stringResource(Res.string.login_phone_code),
                                         leadingIcon = SharedIcons.Outlined.ChatBubbleOutline,
+                                        supportingText = stringResource(Res.string.login_phone_code_hint),
                                         enabled = !busy,
                                         keyboardType = KeyboardType.NumberPassword,
                                         autoCorrect = false,
@@ -501,11 +511,6 @@ fun SharedXimalayaAccountPanel(
                                         onClick = ::startCaptchaCheck,
                                     )
                                 }
-                                Text(
-                                    text = stringResource(Res.string.login_phone_code_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
 
                             if (hasAccounts) {

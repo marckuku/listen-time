@@ -148,7 +148,6 @@ import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
 import io.github.marckuku.listentime.shared.ui.SharedInlineIconActionButton
-import io.github.marckuku.listentime.shared.ui.SharedInlineTextField
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
 import io.github.marckuku.listentime.shared.ui.animateSharedColor
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
@@ -1210,10 +1209,10 @@ fun SharedEpisodeCommentsPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SharedInlineTextField(
+                SharedXmTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     placeholder = stringResource(Res.string.comment_hint),
@@ -1697,10 +1696,10 @@ fun SharedLyricSearchDialog(
                     }
                 }
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SharedInlineTextField(
+                    SharedXmTextField(
                         value = query,
                         onValueChange = { query = it },
                         placeholder = stringResource(Res.string.music_search_hint),
