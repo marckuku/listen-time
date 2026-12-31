@@ -30,7 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import io.github.marckuku.listentime.shared.ui.SharedSeekBar
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1029,7 +1030,7 @@ fun SharedListenPlayerOverlay(
                                         }
                                     }
 
-                                    Slider(
+                                    SharedThinSlider(
                                         value = state.speed.coerceIn(0.5f, 2.0f),
                                         valueRange = 0.5f..2.0f,
                                         onValueChange = { raw ->
@@ -1280,9 +1281,10 @@ private fun PlayerProgressSection(
     val previewMs = (ratio * durationMs).toLong()
 
     Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-        Slider(
+        SharedSeekBar(
             value = ratio,
             enabled = durationMs > 0L,
+            compact = false,
             onValueChange = { draggingRatio = it },
             onValueChangeFinished = {
                 draggingRatio?.let { targetRatio ->
@@ -1295,7 +1297,7 @@ private fun PlayerProgressSection(
             Text(
                 text = formatDockTime(previewMs),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (draggingRatio != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = formatDockTime(durationMs),

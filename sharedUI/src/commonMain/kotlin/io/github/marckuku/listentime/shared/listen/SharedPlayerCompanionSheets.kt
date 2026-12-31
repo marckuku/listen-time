@@ -30,7 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -491,7 +491,7 @@ fun SharedVolumeDialog(
                                 Icon(SharedIcons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Slider(
+                        SharedThinSlider(
                             value = pct.toFloat(),
                             valueRange = 0f..100f,
                             steps = 19,

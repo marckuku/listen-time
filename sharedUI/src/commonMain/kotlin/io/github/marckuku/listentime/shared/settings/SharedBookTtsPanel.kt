@@ -21,7 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -336,7 +336,7 @@ internal fun SharedBookTtsSubPage(
                             Text(text = ttsSpeedLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(text = ttsSpeedValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
-                        Slider(
+                        SharedThinSlider(
                             value = settings.ttsSpeechRate,
                             onValueChange = { r ->
                                 if (narration != null) {
@@ -346,6 +346,7 @@ internal fun SharedBookTtsSubPage(
                                 }
                             },
                             valueRange = 0.5f..3.0f,
+                            label = ttsSpeedLabel,
                         )
                         val ttsPitchLabel = stringResource(Res.string.book_tts_pitch)
                         val ttsPitchValue = "${formatOneDecimalTts(settings.ttsPitch.toDouble())}×" // ui-text: data
@@ -353,10 +354,11 @@ internal fun SharedBookTtsSubPage(
                             Text(text = ttsPitchLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(text = ttsPitchValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
-                        Slider(
+                        SharedThinSlider(
                             value = settings.ttsPitch,
                             onValueChange = { p -> onUpdateSettings { it.copy(ttsPitch = p.coerceIn(0.5f, 2.0f)) } },
                             valueRange = 0.5f..2.0f,
+                            label = ttsPitchLabel,
                         )
                     }
                 }

@@ -22,7 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -543,12 +543,13 @@ fun SharedBookSettingsPanel(
                         Text(text = fontSizeLabel, style = MaterialTheme.typography.labelLarge)
                         Text(text = fontSizeValue, style = MaterialTheme.typography.labelLarge)
                     }
-                    Slider(
+                    SharedThinSlider(
                         value = settings.fontSizeSp,
                         onValueChange = { next ->
                             graph.books.updateReaderSettings { it.copy(fontSizeSp = next.coerceIn(12f, 32f)) }
                         },
                         valueRange = 12f..32f,
+                        label = fontSizeLabel,
                     )
                     val lineSpacingLabel = stringResource(Res.string.book_reader_line_spacing)
                     val lineSpacingValue = "${formatOneDecimalLocal(settings.lineHeightMultiplier.toDouble())}×"
@@ -556,12 +557,13 @@ fun SharedBookSettingsPanel(
                         Text(text = lineSpacingLabel, style = MaterialTheme.typography.labelLarge)
                         Text(text = lineSpacingValue, style = MaterialTheme.typography.labelLarge)
                     }
-                    Slider(
+                    SharedThinSlider(
                         value = settings.lineHeightMultiplier,
                         onValueChange = { next ->
                             graph.books.updateReaderSettings { it.copy(lineHeightMultiplier = next.coerceIn(1.2f, 2.4f)) }
                         },
                         valueRange = 1.2f..2.4f,
+                        label = lineSpacingLabel,
                     )
                 }
             },

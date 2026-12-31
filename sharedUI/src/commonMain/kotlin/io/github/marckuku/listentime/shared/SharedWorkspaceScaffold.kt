@@ -47,7 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import io.github.marckuku.listentime.shared.ui.SharedSeekBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1484,9 +1484,10 @@ private fun WideDockProgressRow(
             maxLines = 1,
         )
         if (onSeekTo != null) {
-            Slider(
+            SharedSeekBar(
                 value = shownRatio,
                 enabled = durationMs > 0L,
+                compact = true,
                 onValueChange = { draggingRatio = it },
                 onValueChangeFinished = {
                     draggingRatio?.let { target ->
@@ -1494,7 +1495,7 @@ private fun WideDockProgressRow(
                     }
                     draggingRatio = null
                 },
-                modifier = Modifier.weight(1f).height(22.dp),
+                modifier = Modifier.weight(1f),
             )
         } else {
             LinearProgressIndicator(

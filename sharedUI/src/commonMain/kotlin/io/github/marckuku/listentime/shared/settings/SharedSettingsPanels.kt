@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -770,7 +771,7 @@ private fun SharedTextSizeDialog(
                         onClick = { onScale(1f) },
                     )
                 }
-                Slider(
+                SharedThinSlider(
                     value = scale.coerceIn(SharedMinTextScale, SharedMaxTextScale),
                     onValueChange = { raw ->
                         val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(SharedMinTextScale, SharedMaxTextScale)

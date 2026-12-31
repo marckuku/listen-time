@@ -39,7 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -970,7 +970,7 @@ fun WindowScope.DesktopAppRoot(
                                                                     color = MaterialTheme.colorScheme.primary,
                                                                 )
                                                             }
-                                                            Slider(
+                                                            SharedThinSlider(
                                                                 value = nowPlaying.volume,
                                                                 valueRange = 0f..1f,
                                                                 onValueChange = { playback.setVolume(it) },

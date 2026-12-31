@@ -31,6 +31,9 @@
     <string name="player_favorite">收藏</string>
     <string name="player_bookmarks">书签</string>
     <string name="bookmark_add">添加书签</string>
+    <string name="book_bookmark_added">已添加书签</string>
+    <string name="book_bookmark_removed">已移除书签</string>
+    <string name="book_bookmark_view">查看</string>
     <string name="bookmark_empty">本集暂无书签</string>
     <string name="bookmark_no_note">无备注</string>
     <string name="bookmark_edit_note">编辑备注</string>
