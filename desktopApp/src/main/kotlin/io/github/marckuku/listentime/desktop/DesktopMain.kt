@@ -25,6 +25,7 @@ import io.github.marckuku.listentime.core.data.desktopAppDirectories
 import io.github.marckuku.listentime.core.data.desktopKeyValueStoreFactory
 import io.github.marckuku.listentime.core.plugin.InstallFailure
 import io.github.marckuku.listentime.core.plugin.InstallResult
+import io.github.marckuku.listentime.desktop.native.DesktopAudioClipPlayer
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
@@ -110,10 +111,13 @@ fun main() {
     )
     val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
     val systemTts = DesktopSystemTts()
+    val audioClipPlayer = DesktopAudioClipPlayer(directories.cacheDir)
     val bookNarration = SharedBookNarrationCoordinator(
         books = graph.books,
         systemTts = systemTts,
         scope = graph.processScope,
+        audioClipPlayer = audioClipPlayer,
+        aiSettings = graph.aiSettings,
         onPauseExternalAudio = {
             if (playback.state.value.isPlaying) {
                 playback.togglePlayPause()
@@ -127,6 +131,7 @@ fun main() {
         runCatching { bookNarration.stop() }
         runCatching { runBlocking { playback.shutdown() } }
         runCatching { systemTts.release() }
+        runCatching { audioClipPlayer.release() }
         runCatching { runBlocking { graph.shutdown() } }
         runCatching { audioEngine.release() }
     }
@@ -342,13 +347,41 @@ fun main() {
                     mainWindowVisible = true
                     mainWindowMinimized = false
                 },
-                onPlayPause = playback::togglePlayPause,
-                onPrevious = playback::previous,
-                onNext = playback::next,
+                onPlayPause = {
+                    if (bookNarration.state.value.active && !playback.state.value.isPlaying) {
+                        bookNarration.togglePlayPause()
+                    } else {
+                        playback.togglePlayPause()
+                    }
+                },
+                onPrevious = {
+                    if (bookNarration.state.value.active && !playback.state.value.isPlaying) {
+                        bookNarration.previousParagraph()
+                    } else {
+                        playback.previous()
+                    }
+                },
+                onNext = {
+                    if (bookNarration.state.value.active && !playback.state.value.isPlaying) {
+                        bookNarration.nextParagraph()
+                    } else {
+                        playback.next()
+                    }
+                },
                 onToggleLyrics = { windowStore.updateLyrics { it.copy(visible = !it.visible) } },
                 onToggleLyricsLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
                 onQuit = ::quitApplication,
             )
+        }
+
+        // Mutual audio focus: starting audiobook/music playback pauses active novel narration.
+        LaunchedEffect(nowPlaying.isPlaying) {
+            if (nowPlaying.isPlaying) {
+                val n = bookNarration.state.value
+                if (n.active && n.speaking && !n.paused) {
+                    bookNarration.pause()
+                }
+            }
         }
 
         LaunchedEffect(Unit) {
@@ -366,13 +399,17 @@ fun main() {
             }
         }
 
-        val trayNowPlaying = nowPlaying.content?.title?.takeIf { it.isNotBlank() }
-            ?: narrationState.bookName.takeIf { narrationState.active && it.isNotBlank() }
-            ?: stringResource(Res.string.desktop_tray_idle)
+        val narrationTakingDock = narrationState.active && !nowPlaying.isPlaying
+        val trayNowPlaying = if (narrationTakingDock) {
+            narrationState.bookName.takeIf { it.isNotBlank() }
+        } else {
+            nowPlaying.content?.title?.takeIf { it.isNotBlank() }
+        } ?: stringResource(Res.string.desktop_tray_idle)
+        val trayPlaying = nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused)
         val trayLabels = DesktopTrayLabels(
             appTitle = stringResource(Res.string.app_name),
             nowPlaying = trayNowPlaying,
-            playPause = stringResource(if (nowPlaying.isPlaying) Res.string.action_pause else Res.string.action_play),
+            playPause = stringResource(if (trayPlaying) Res.string.action_pause else Res.string.action_play),
             previous = stringResource(Res.string.music_previous),
             next = stringResource(Res.string.music_next),
             toggleLyrics = stringResource(
@@ -427,9 +464,27 @@ fun main() {
                     false
                 } else {
                     when (action) {
-                        DesktopShortcutAction.TogglePlayPause -> playback.togglePlayPause()
-                        DesktopShortcutAction.PreviousItem -> playback.previous()
-                        DesktopShortcutAction.NextItem -> playback.next()
+                        DesktopShortcutAction.TogglePlayPause -> {
+                            if (narrationState.active && !nowPlaying.isPlaying) {
+                                bookNarration.togglePlayPause()
+                            } else {
+                                playback.togglePlayPause()
+                            }
+                        }
+                        DesktopShortcutAction.PreviousItem -> {
+                            if (narrationState.active && !nowPlaying.isPlaying) {
+                                bookNarration.previousParagraph()
+                            } else {
+                                playback.previous()
+                            }
+                        }
+                        DesktopShortcutAction.NextItem -> {
+                            if (narrationState.active && !nowPlaying.isPlaying) {
+                                bookNarration.nextParagraph()
+                            } else {
+                                playback.next()
+                            }
+                        }
                         DesktopShortcutAction.SeekBackward15s -> playback.skipBackward15s()
                         DesktopShortcutAction.SeekForward15s -> playback.skipForward15s()
                         DesktopShortcutAction.VolumeUp ->

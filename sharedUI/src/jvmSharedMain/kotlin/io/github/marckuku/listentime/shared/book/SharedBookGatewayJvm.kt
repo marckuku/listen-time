@@ -11,25 +11,40 @@ import io.github.marckuku.listentime.core.book.SourceImport
 import io.github.marckuku.listentime.core.book.SourceKind
 import io.github.marckuku.listentime.core.book.SourceLink
 import io.github.marckuku.listentime.core.book.engine.HttpTtsSynthesizer
+import io.github.marckuku.listentime.core.book.engine.ReadAloudTextSplitter
+import io.github.marckuku.listentime.core.book.engine.ReadAloudUtterance
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
+import io.github.marckuku.listentime.core.book.model.HttpTtsEmotion
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.RssArticle
 import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.narration.ChapterRoleScript
+import io.github.marckuku.listentime.core.book.narration.MultiRoleAssigner
+import io.github.marckuku.listentime.core.book.narration.RoleGender
+import io.github.marckuku.listentime.core.book.narration.ScriptLineRole
+import io.github.marckuku.listentime.core.book.narration.SegmentKind
+import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
+import io.github.marckuku.listentime.core.book.narration.VoiceRef
 import io.github.marckuku.listentime.core.book.store.ReplaceRule
+import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import io.github.marckuku.listentime.core.data.AppDirectories
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
@@ -122,6 +137,10 @@ class JvmSharedBookGateway(
     override val rssFavorites: StateFlow<List<RssArticle>> = manager.subscriptions.reading
         .map { it.favorites }
         .stateIn(stateScope, SharingStarted.Eagerly, manager.subscriptions.reading.value.favorites)
+
+    private val mutableHttpTtsConfigVersion = MutableStateFlow(0)
+    override val httpTtsConfigVersion: StateFlow<Int> = mutableHttpTtsConfigVersion.asStateFlow()
+    override val voicePool: StateFlow<VoicePoolConfig> = manager.multiRoleStore.voicePool
 
     override fun importSourcesFromText(rawJson: String): BookSourceImportResult =
         manager.importSourcesFromText(rawJson)
@@ -406,11 +425,261 @@ class JvmSharedBookGateway(
     }
 
     override fun saveHttpTtsSource(source: HttpTtsSource) {
-        manager.httpTtsStore.upsert(source)
+        manager.saveHttpTts(source)
+        mutableHttpTtsConfigVersion.value++
     }
 
     override fun deleteHttpTtsSource(id: Long) {
-        manager.httpTtsStore.remove(id)
+        manager.removeHttpTts(id)
+        mutableHttpTtsConfigVersion.value++
+    }
+
+    override fun clearHttpTtsSources() {
+        manager.clearHttpTts()
+        mutableHttpTtsConfigVersion.value++
+    }
+
+    override fun importHttpTtsFromText(rawJson: String): BookSourceImportResult {
+        val result = manager.importHttpTtsFromText(rawJson)
+        mutableHttpTtsConfigVersion.value++
+        return result
+    }
+
+    override suspend fun importHttpTtsFromUrl(url: String): Result<BookSourceImportResult> =
+        manager.importHttpTtsFromUrl(url).also {
+            if (it.isSuccess) mutableHttpTtsConfigVersion.value++
+        }
+
+    override suspend fun refreshHttpTtsSource(sourceId: Long): Result<SharedHttpTtsRefreshSummary> =
+        manager.refreshHttpTtsSource(sourceId).map { outcome ->
+            mutableHttpTtsConfigVersion.value++
+            SharedHttpTtsRefreshSummary(
+                addedSources = outcome.refreshDiff?.addedSources ?: outcome.importResult.added,
+                updatedSources = outcome.refreshDiff?.updatedSources ?: outcome.importResult.updated,
+                removedSources = outcome.refreshDiff?.removedSources ?: 0,
+                addedVoices = outcome.refreshDiff?.addedVoices ?: 0,
+                removedVoices = outcome.refreshDiff?.removedVoices ?: 0,
+                resetBindings = outcome.reconcile.totalResetCount,
+            )
+        }
+
+    override suspend fun refreshAllHttpTtsUrls(): Result<SharedHttpTtsRefreshSummary> =
+        manager.refreshAllHttpTtsUrls().map { outcome ->
+            mutableHttpTtsConfigVersion.value++
+            SharedHttpTtsRefreshSummary(
+                addedSources = outcome.refreshDiff?.addedSources ?: outcome.importResult.added,
+                updatedSources = outcome.refreshDiff?.updatedSources ?: outcome.importResult.updated,
+                removedSources = outcome.refreshDiff?.removedSources ?: 0,
+                addedVoices = outcome.refreshDiff?.addedVoices ?: 0,
+                removedVoices = outcome.refreshDiff?.removedVoices ?: 0,
+                resetBindings = outcome.reconcile.totalResetCount,
+            )
+        }
+
+    override fun exportHttpTtsSources(ids: Set<Long>?): String {
+        val items = if (ids == null) {
+            manager.httpTtsSources.value
+        } else {
+            manager.httpTtsSources.value.filter { it.id in ids }
+        }
+        return manager.httpTtsStore.exportJson(items)
+    }
+
+    override fun isHttpTtsSourceUsedByMultiRole(sourceId: Long): Boolean =
+        manager.multiRoleStore.countHttpSourceUsage(setOf(sourceId)).isUsed
+
+    override fun selectHttpTtsSpeaker(source: HttpTtsSource, toneId: String?) {
+        SourceStateStore.setSelectedToneId(source.getKey(), toneId?.takeIf { it.isNotBlank() })
+        mutableHttpTtsConfigVersion.value++
+    }
+
+    override fun selectHttpTtsEmotion(source: HttpTtsSource, emotionTag: String?) {
+        SourceStateStore.setSelectedEmotionTag(source.getKey(), emotionTag?.takeIf { it.isNotBlank() })
+        mutableHttpTtsConfigVersion.value++
+    }
+
+    override fun updateVoicePool(
+        syncGenderHint: RoleGender?,
+        transform: (VoicePoolConfig) -> VoicePoolConfig,
+    ) {
+        manager.multiRoleStore.updateVoicePool(syncGenderHint = syncGenderHint, transform = transform)
+    }
+
+    override fun clearForcedNarratorFallback() {
+        manager.multiRoleStore.clearForcedNarratorFallback()
+    }
+
+    override fun splitChapterForNarration(
+        title: String,
+        body: String,
+        multiRole: Boolean,
+    ): List<SharedNarrationUtterance> {
+        val items = if (multiRole) {
+            ReadAloudTextSplitter.splitChapterForMultiRole(title = title, body = body, includeTitle = true)
+        } else {
+            ReadAloudTextSplitter.splitChapter(title = title, body = body, includeTitle = true)
+        }
+        return items.map { u ->
+            SharedNarrationUtterance(
+                index = u.index,
+                paragraphIndex = u.paraIndex,
+                text = u.text,
+                kind = u.kind,
+            )
+        }
+    }
+
+    override fun heuristicAssignMultiRole(
+        bookUrl: String,
+        utterances: List<SharedNarrationUtterance>,
+    ): Map<Int, SharedNarrationLineRole> {
+        if (utterances.isEmpty()) return emptyMap()
+        val cast = manager.multiRoleStore.castFor(bookUrl)
+        if (cast.characters.isEmpty()) return emptyMap()
+        val coreUtterances = utterances.map {
+            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = 0, text = it.text, kind = it.kind)
+        }
+        return MultiRoleAssigner.heuristicAssign(coreUtterances, 0..coreUtterances.lastIndex, cast)
+            .mapValues { (_, role) ->
+                SharedNarrationLineRole(
+                    segmentIndex = role.segmentIndex,
+                    speaker = role.speaker,
+                    emotion = role.emotion,
+                )
+            }
+    }
+
+    override suspend fun assignMultiRoleForChapter(
+        book: Book,
+        chapterIndex: Int,
+        chapterTitle: String,
+        utterances: List<SharedNarrationUtterance>,
+        availableEmotions: List<String>,
+        onProgress: (done: Int, total: Int) -> Unit,
+        onPartialUpdate: (Map<Int, SharedNarrationLineRole>) -> Unit,
+    ): Result<Map<Int, SharedNarrationLineRole>> = withContext(Dispatchers.IO) {
+        val client = manager.aiClient ?: return@withContext Result.failure(IllegalStateException("ai_not_configured"))
+        val coreUtterances = utterances.map {
+            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = 0, text = it.text, kind = it.kind)
+        }
+        val dialogueCount = coreUtterances.count { it.kind == SegmentKind.Dialogue }
+        if (dialogueCount == 0) return@withContext Result.success(emptyMap())
+
+        val chapterHash = hashChapterForScript(book.bookUrl, chapterIndex, chapterTitle, coreUtterances)
+        val cached = manager.multiRoleStore.readScript(chapterHash)
+        val merged = LinkedHashMap<Int, ScriptLineRole>()
+        if (cached != null) {
+            merged.putAll(cached.assignments)
+            val cachedMap = merged.mapValues { (_, r) ->
+                SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion)
+            }
+            if (cachedMap.isNotEmpty()) onPartialUpdate(cachedMap)
+            if (cached.complete) {
+                return@withContext Result.success(cachedMap)
+            }
+        }
+
+        val ranges = if (coreUtterances.size <= MultiRoleAssigner.SingleShotMaxUtterances) {
+            listOf(0..coreUtterances.lastIndex)
+        } else {
+            val leadEnd = (MultiRoleAssigner.FirstWindowSize - 1).coerceAtMost(coreUtterances.lastIndex)
+            buildList {
+                add(0..leadEnd)
+                if (leadEnd + 1 <= coreUtterances.lastIndex) {
+                    addAll(MultiRoleAssigner.buildLargeChunks(coreUtterances, leadEnd + 1, coreUtterances.lastIndex))
+                }
+            }
+        }
+
+        var completedWindows = 0
+        val totalWindows = ranges.size
+        onProgress(0, totalWindows)
+
+        var lastError: Throwable? = null
+        var anySucceeded = false
+        for (range in ranges) {
+            val windowHasDialogue = range.any { coreUtterances[it].kind == SegmentKind.Dialogue }
+            if (!windowHasDialogue) {
+                completedWindows++
+                onProgress(completedWindows, totalWindows)
+                continue
+            }
+            val currentCast = manager.multiRoleStore.castFor(book.bookUrl)
+            val res = MultiRoleAssigner.assignWindow(
+                client = client,
+                bookName = book.name,
+                bookIntro = book.intro,
+                utterances = coreUtterances,
+                range = range,
+                existingCast = currentCast,
+                availableEmotions = availableEmotions,
+                previousAssignments = merged,
+            )
+            res.onSuccess { windowRes ->
+                anySucceeded = true
+                if (windowRes.discoveredCharacters.isNotEmpty()) {
+                    manager.multiRoleStore.mergeDiscoveredCharacters(book.bookUrl, book.name, windowRes.discoveredCharacters)
+                }
+                val speakers = windowRes.lineRoles.values.mapNotNull { it.speaker }
+                if (speakers.isNotEmpty()) {
+                    manager.multiRoleStore.ensureSpeakersRegistered(book.bookUrl, book.name, speakers)
+                }
+                windowRes.lineRoles.forEach { (idx, role) ->
+                    if (merged[idx]?.manualOverride != true) {
+                        merged[idx] = role
+                    }
+                }
+                onPartialUpdate(
+                    merged.mapValues { (_, r) ->
+                        SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion)
+                    },
+                )
+            }.onFailure { err ->
+                lastError = err
+            }
+            completedWindows++
+            onProgress(completedWindows, totalWindows)
+        }
+
+        if (!anySucceeded && lastError != null) {
+            return@withContext Result.failure(lastError)
+        }
+        manager.multiRoleStore.saveScript(
+            ChapterRoleScript(
+                chapterHash = chapterHash,
+                assignments = merged,
+                complete = lastError == null,
+            ),
+        )
+        Result.success(
+            merged.mapValues { (_, r) ->
+                SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion)
+            },
+        )
+    }
+
+    override fun resolveVoiceForUtterance(
+        bookUrl: String,
+        kind: SegmentKind,
+        speaker: String?,
+        avoidVoiceKeys: Set<String>,
+    ): VoiceRef? = manager.multiRoleStore.resolveVoiceForSegment(
+        kind = kind,
+        speakerName = speaker,
+        bookKey = bookUrl,
+        avoidVoiceKeys = avoidVoiceKeys,
+    )
+
+    private fun hashChapterForScript(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterTitle: String,
+        utterances: List<ReadAloudUtterance>,
+    ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update("$bookUrl|$chapterIndex|$chapterTitle|${utterances.size}|".toByteArray())
+        utterances.take(12).forEach { digest.update(it.text.take(40).toByteArray()) }
+        return digest.digest().take(12).joinToString("") { "%02x".format(it) }
     }
 
     override fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) =
@@ -484,8 +753,28 @@ class JvmSharedBookGateway(
         source: HttpTtsSource,
         text: String,
         rateMultiplier: Float,
+    ): Result<SharedHttpTtsAudio> = synthesizeHttpTts(
+        source = source,
+        text = text,
+        rateMultiplier = rateMultiplier,
+        speakerOverride = null,
+        emotionOverride = null,
+    )
+
+    override suspend fun synthesizeHttpTts(
+        source: HttpTtsSource,
+        text: String,
+        rateMultiplier: Float,
+        speakerOverride: HttpTtsSpeaker?,
+        emotionOverride: HttpTtsEmotion?,
     ): Result<SharedHttpTtsAudio> = runCatching {
-        val result = HttpTtsSynthesizer.synthesize(source = source, text = text, rateMultiplier = rateMultiplier)
+        val result = HttpTtsSynthesizer.synthesize(
+            source = source,
+            text = text,
+            rateMultiplier = rateMultiplier,
+            speakerOverride = speakerOverride,
+            emotionOverride = emotionOverride,
+        )
         SharedHttpTtsAudio(bytes = result.bytes, contentType = result.contentType)
     }
 }

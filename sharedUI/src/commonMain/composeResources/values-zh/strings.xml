@@ -1280,6 +1280,10 @@
     <string name="book_tts_http_speaker_summary">当前音色：%1$s</string>
     <string name="book_tts_http_speaker_all">全部</string>
     <string name="book_tts_http_emotion_default">默认</string>
+    <string name="book_tts_http_emotion_label">情绪风格</string>
+    <string name="book_tts_dock_return_reader">回到阅读</string>
+    <string name="book_tts_dock_chapter_progress">第 %1$d / %2$d 章</string>
+    <string name="book_tts_ai_unconfigured_hint">请先在“智能服务”中完成配置</string>
     <string name="book_tts_mode_single">单人朗读</string>
     <string name="book_tts_mode_multi">多角色配音</string>
     <string name="book_tts_source_library">音源库</string>

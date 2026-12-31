@@ -144,6 +144,8 @@ data class WideDockState(
     val progress: Float = 0f,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val leadingProgressText: String? = null,
+    val trailingProgressText: String? = null,
     val canPrevious: Boolean = true,
     val canNext: Boolean = true,
 )
@@ -1257,6 +1259,7 @@ fun SharedWidePlaybackDock(
     centerLeftAction: (@Composable () -> Unit)? = null,
     centerRightAction: (@Composable () -> Unit)? = null,
     trailingExtra: (@Composable () -> Unit)? = null,
+    showQueueButton: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
@@ -1400,6 +1403,8 @@ fun SharedWidePlaybackDock(
                         fallbackPositionMs = state.positionMs,
                         fallbackDurationMs = state.durationMs,
                         fallbackProgress = state.progress,
+                        leadingTextOverride = state.leadingProgressText,
+                        trailingTextOverride = state.trailingProgressText,
                         progressFlow = progressFlow,
                         onSeekTo = onSeekTo,
                     )
@@ -1411,13 +1416,15 @@ fun SharedWidePlaybackDock(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     trailingExtra?.invoke()
-                    IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = SharedIcons.Outlined.QueueMusic,
-                            contentDescription = stringResource(Res.string.player_queue),
-                            modifier = Modifier.size(20.dp),
-                            tint = colors.onSurfaceVariant,
-                        )
+                    if (showQueueButton) {
+                        IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = SharedIcons.Outlined.QueueMusic,
+                                contentDescription = stringResource(Res.string.player_queue),
+                                modifier = Modifier.size(20.dp),
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                     IconButton(onClick = onOpenPlayer, modifier = Modifier.size(36.dp)) {
                         Icon(
@@ -1451,6 +1458,8 @@ private fun WideDockProgressRow(
     fallbackPositionMs: Long,
     fallbackDurationMs: Long,
     fallbackProgress: Float,
+    leadingTextOverride: String?,
+    trailingTextOverride: String?,
     progressFlow: StateFlow<SharedPlaybackProgress>?,
     onSeekTo: ((Long) -> Unit)?,
 ) {
@@ -1469,7 +1478,7 @@ private fun WideDockProgressRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = formatDockTime(shownPosMs),
+            text = leadingTextOverride ?: formatDockTime(shownPosMs),
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = colors.onSurfaceVariant,
             maxLines = 1,
@@ -1500,7 +1509,7 @@ private fun WideDockProgressRow(
             )
         }
         Text(
-            text = formatDockTime(durationMs),
+            text = trailingTextOverride ?: formatDockTime(durationMs),
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = colors.onSurfaceVariant,
             maxLines = 1,

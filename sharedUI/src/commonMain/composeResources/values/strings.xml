@@ -1320,6 +1320,10 @@
     <string name="book_tts_http_speaker_summary">Voice: %1$s</string>
     <string name="book_tts_http_speaker_all">All</string>
     <string name="book_tts_http_emotion_default">Default</string>
+    <string name="book_tts_http_emotion_label">Emotion</string>
+    <string name="book_tts_dock_return_reader">Open reader</string>
+    <string name="book_tts_dock_chapter_progress">Chapter %1$d / %2$d</string>
+    <string name="book_tts_ai_unconfigured_hint">Configure Smart Service in Settings first</string>
     <string name="book_tts_mode_single">Single voice</string>
     <string name="book_tts_mode_multi">Multi-role</string>
     <string name="book_tts_source_library">Voice sources</string>

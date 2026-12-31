@@ -48,7 +48,7 @@ class DesktopSystemTts : PlatformSystemTts {
             onDone()
             return@withContext
         }
-        val cmd = buildSpeakCommand(text, rate, voiceName)
+        val cmd = buildSpeakCommand(text, rate, pitch, voiceName)
         if (cmd.isEmpty()) {
             onError("tts_unavailable")
             return@withContext
@@ -77,8 +77,9 @@ class DesktopSystemTts : PlatformSystemTts {
         stop()
     }
 
-    private fun buildSpeakCommand(text: String, rate: Float, voiceName: String): List<String> {
+    private fun buildSpeakCommand(text: String, rate: Float, pitch: Float, voiceName: String): List<String> {
         val clampedRate = rate.coerceIn(0.5f, 3.0f)
+        val clampedPitch = pitch.coerceIn(0.5f, 2.0f)
         return when (DesktopOs.current) {
             DesktopOs.Mac -> buildList {
                 add("/usr/bin/say")
@@ -107,6 +108,9 @@ class DesktopSystemTts : PlatformSystemTts {
                 val spdRate = ((clampedRate - 1f) * 50f).toInt().coerceIn(-100, 100)
                 add("-r")
                 add(spdRate.toString())
+                val spdPitch = ((clampedPitch - 1f) * 100f).toInt().coerceIn(-100, 100)
+                add("-p")
+                add(spdPitch.toString())
                 if (voiceName.isNotBlank()) {
                     add("-y")
                     add(voiceName)

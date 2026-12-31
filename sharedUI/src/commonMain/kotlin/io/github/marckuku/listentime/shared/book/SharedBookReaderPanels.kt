@@ -84,8 +84,12 @@ import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
 import io.github.marckuku.listentime.shared.generated.resources.appearance_color_default
+import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_analyzing
+import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_analyzing_progress
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_title
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_error
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_pick_speaker
 import io.github.marckuku.listentime.shared.generated.resources.book_cache_title
 import io.github.marckuku.listentime.shared.generated.resources.book_detail_toc_title
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_edit
@@ -1429,7 +1433,16 @@ internal fun ReaderReadAloudInspectorContent(
     onClose: () -> Unit,
 ) {
     val httpTtsSources by graph.books.httpTtsSources.collectAsState()
+    val httpConfigVersion by graph.books.httpTtsConfigVersion.collectAsState()
     val aiConfig by graph.aiSettings.config.collectAsState()
+    val activeHttpSource = remember(httpTtsSources, settings.ttsHttpSourceId, httpConfigVersion) {
+        if (settings.ttsEngineType == TtsEngineType.Http) {
+            settings.ttsHttpSourceId?.let { id -> httpTtsSources.firstOrNull { it.id == id } }
+                ?: httpTtsSources.firstOrNull()
+        } else {
+            null
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1445,9 +1458,16 @@ internal fun ReaderReadAloudInspectorContent(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (state.chapterTitle.isNotBlank()) {
+                val subtitleLine = buildString {
+                    if (!state.currentSpeaker.isNullOrBlank()) {
+                        append(state.currentSpeaker)
+                        if (state.chapterTitle.isNotBlank()) append(" · ") // ui-text: data
+                    }
+                    append(state.chapterTitle)
+                }
+                if (subtitleLine.isNotBlank()) {
                     Text(
-                        text = state.chapterTitle,
+                        text = subtitleLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1468,6 +1488,46 @@ internal fun ReaderReadAloudInspectorContent(
                     SharedIcons.Outlined.Close,
                     contentDescription = stringResource(Res.string.action_close),
                     modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        if (state.multiRoleAnalyzing) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (state.multiRoleProgressTotal > 0) {
+                        stringResource(
+                            Res.string.ai_multi_role_analyzing_progress,
+                            state.multiRoleProgressDone,
+                            state.multiRoleProgressTotal,
+                        )
+                    } else {
+                        stringResource(Res.string.ai_multi_role_analyzing)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        state.error?.takeIf { it.isNotBlank() }?.let { errText ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "${stringResource(Res.string.book_tts_error)} · $errText", // ui-text: data
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
         }
@@ -1585,14 +1645,14 @@ internal fun ReaderReadAloudInspectorContent(
                     item {
                         BookFilterPill(
                             label = stringResource(Res.string.book_tts_system_default),
-                            selected = state.voiceName.isBlank(),
+                            selected = settings.ttsEngineType == TtsEngineType.System && state.voiceName.isBlank(),
                             onClick = { narration.selectSystemVoice("") },
                         )
                     }
                     items(voices.take(18), key = { "${it.name}:${it.localeTag}" }) { voice ->
                         BookFilterPill(
                             label = voice.displayName,
-                            selected = state.voiceName == voice.name,
+                            selected = settings.ttsEngineType == TtsEngineType.System && state.voiceName == voice.name,
                             onClick = { narration.selectSystemVoice(voice.name) },
                         )
                     }
@@ -1613,10 +1673,29 @@ internal fun ReaderReadAloudInspectorContent(
                         BookFilterPill(
                             label = src.name,
                             selected = selected,
+                            onClick = { narration.selectHttpTtsSource(src.id) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activeHttpSource != null && activeHttpSource.speakers.isNotEmpty()) {
+            val activeSpeaker = remember(activeHttpSource, httpConfigVersion) { activeHttpSource.activeSpeaker() }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(Res.string.book_tts_http_pick_speaker),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(activeHttpSource.speakers.take(24), key = { it.toneID }) { sp ->
+                        BookFilterPill(
+                            label = sp.speakerName,
+                            selected = activeSpeaker?.toneID == sp.toneID,
                             onClick = {
-                                graph.books.updateReaderSettings {
-                                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = src.id)
-                                }
+                                graph.books.selectHttpTtsSpeaker(activeHttpSource, sp.toneID)
+                                narration.onHttpTtsConfigChanged()
                             },
                         )
                     }

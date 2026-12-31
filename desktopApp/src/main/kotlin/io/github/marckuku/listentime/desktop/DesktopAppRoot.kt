@@ -96,6 +96,8 @@ import io.github.marckuku.listentime.shared.SharedNavItem
 import io.github.marckuku.listentime.shared.SharedNavSection
 import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
 import io.github.marckuku.listentime.shared.SharedWorkspaceScaffold
+import io.github.marckuku.listentime.shared.WideDockState
+import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
 import io.github.marckuku.listentime.shared.backup.SharedBackupScreen
 import io.github.marckuku.listentime.shared.book.SharedBookDetailScreen
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
@@ -112,8 +114,16 @@ import io.github.marckuku.listentime.shared.generated.resources.app_name
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_dark
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_light
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_system
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_next_chapter
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_prev_chapter
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_sources_empty
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_sources_hint
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_dock_return_reader
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_chapter
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_minutes
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_off
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_timer
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_stop
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_behavior
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_minimize_tray
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_quit
@@ -193,6 +203,7 @@ import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.LocalSharedTextInputFocusTracker
 import io.github.marckuku.listentime.shared.ui.SharedKeepAliveTabHost
 import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -324,6 +335,8 @@ fun WindowScope.DesktopAppRoot(
     val closeBehavior by windowStore.closeBehavior.collectAsState()
     val lyricsState by windowStore.lyrics.collectAsState()
     val nowPlaying by playback.state.collectAsState()
+    val narrationState by bookNarration.state.collectAsState()
+    val bookShelf by graph.books.shelf.collectAsState()
     val accountsState by graph.accounts.state.collectAsState()
     val installedPlugins by graph.plugins.plugins.collectAsState()
     val bookSources by graph.books.sources.collectAsState()
@@ -354,7 +367,7 @@ fun WindowScope.DesktopAppRoot(
             LocalDesktopRenderingPaused provides renderingPaused,
             LocalSharedRenderingPaused provides renderingPaused,
             LocalSharedTextInputFocusTracker provides focusTracker,
-            LocalSharedPlaybackRunning provides nowPlaying.isPlaying,
+            LocalSharedPlaybackRunning provides (nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused)),
         ) {
             val focusManager = LocalFocusManager.current
             LaunchedEffect(clearFocusNonce) {
@@ -447,7 +460,59 @@ fun WindowScope.DesktopAppRoot(
                         )
                     }
 
+                    val narrationDockActive = narrationState.active && !nowPlaying.isPlaying
                     val dockState = remember(nowPlaying) { nowPlaying.toWideDockState() }
+                    val narrationDockState = remember(narrationState) {
+                        if (!narrationState.active) {
+                            null
+                        } else {
+                            val totalParas = narrationState.totalParagraphs.coerceAtLeast(1)
+                            val paraRatio = ((narrationState.paragraphIndex + 1).toFloat() / totalParas.toFloat()).coerceIn(0f, 1f)
+                            val sub = buildString {
+                                if (!narrationState.currentSpeaker.isNullOrBlank()) {
+                                    append(narrationState.currentSpeaker)
+                                    append(" · ") // ui-text: data
+                                }
+                                if (narrationState.chapterTitle.isNotBlank()) {
+                                    append(narrationState.chapterTitle)
+                                }
+                                if (narrationState.currentText.isNotBlank()) {
+                                    if (isNotEmpty()) append(" · ") // ui-text: data
+                                    append(narrationState.currentText)
+                                }
+                            }
+                            WideDockState(
+                                title = narrationState.bookName,
+                                subtitle = sub,
+                                isPlaying = narrationState.speaking && !narrationState.paused,
+                                isBusy = narrationState.loading,
+                                progress = paraRatio,
+                                leadingProgressText = "${(narrationState.paragraphIndex + 1).coerceAtMost(totalParas)}/$totalParas", // ui-text: data
+                                trailingProgressText = if (narrationState.totalChapters > 0) {
+                                    "${narrationState.chapterIndex + 1}/${narrationState.totalChapters}" // ui-text: data
+                                } else {
+                                    null
+                                },
+                                canPrevious = true,
+                                canNext = true,
+                            )
+                        }
+                    }
+                    fun reopenNarrationReader() {
+                        val book = bookNarration.currentBook()
+                            ?: bookShelf.firstOrNull { it.bookUrl == narrationState.bookUrl }
+                            ?: Book(
+                                bookUrl = narrationState.bookUrl,
+                                origin = "",
+                                originName = "",
+                                name = narrationState.bookName,
+                                coverUrl = narrationState.bookCoverUrl,
+                                durChapterIndex = narrationState.chapterIndex,
+                                durChapterTitle = narrationState.chapterTitle,
+                                totalChapterNum = narrationState.totalChapters,
+                            )
+                        onOpenReader(book, narrationState.chapterIndex)
+                    }
                     val animate = rememberPlatformAnimationsEnabled()
                     val motion = MaterialTheme.motionScheme
 
@@ -575,9 +640,153 @@ fun WindowScope.DesktopAppRoot(
                                     }
                                     else -> null
                                 },
-                                wideDock = dockState?.let { activeDock ->
-                                    {
-                                        var showDockVolumeMenu by remember { mutableStateOf(false) }
+                                wideDock = when {
+                                    narrationDockActive && narrationDockState != null -> {
+                                        {
+                                            var showNarrationSpeedMenu by remember { mutableStateOf(false) }
+                                            var showNarrationSleepMenu by remember { mutableStateOf(false) }
+                                            val hasSleep = narrationState.sleepTimer.active || narrationState.stopAfterChapter
+                                            SharedWidePlaybackDock(
+                                                state = narrationDockState,
+                                                artwork = {
+                                                    SharedArtworkImage(
+                                                        url = narrationState.bookCoverUrl,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        fallbackIcon = SharedIcons.Outlined.MenuBook,
+                                                        modifier = Modifier.size(44.dp),
+                                                    )
+                                                },
+                                                onOpenPlayer = ::reopenNarrationReader,
+                                                onPrevious = bookNarration::previousParagraph,
+                                                onTogglePlay = bookNarration::togglePlayPause,
+                                                onNext = bookNarration::nextParagraph,
+                                                onOpenQueue = ::reopenNarrationReader,
+                                                showQueueButton = false,
+                                                centerLeftAction = {
+                                                    TextButton(
+                                                        onClick = bookNarration::previousChapter,
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(Res.string.book_reader_prev_chapter),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                        )
+                                                    }
+                                                },
+                                                centerRightAction = {
+                                                    TextButton(
+                                                        onClick = bookNarration::nextChapter,
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(Res.string.book_reader_next_chapter),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                        )
+                                                    }
+                                                },
+                                                trailingExtra = {
+                                                    Box {
+                                                        SharedSettingsPillButton(
+                                                            label = stringResource(
+                                                                Res.string.player_speed_value,
+                                                                formatSpeedTag(narrationState.speechRate),
+                                                            ),
+                                                            onClick = { showNarrationSpeedMenu = true },
+                                                        )
+                                                        SharedMenu(
+                                                            expanded = showNarrationSpeedMenu,
+                                                            onDismissRequest = { showNarrationSpeedMenu = false },
+                                                        ) {
+                                                            listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.8f, 2.0f, 2.5f).forEach { speed ->
+                                                                val isCurrentSpeed = kotlin.math.abs(narrationState.speechRate - speed) < 0.04f
+                                                                SharedMenuItem(
+                                                                    text = stringResource(Res.string.player_speed_value, formatSpeedTag(speed)),
+                                                                    icon = if (isCurrentSpeed) SharedIcons.Outlined.Check else null,
+                                                                    onClick = {
+                                                                        showNarrationSpeedMenu = false
+                                                                        bookNarration.setSpeechRate(speed)
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Box {
+                                                        IconButton(
+                                                            onClick = { showNarrationSleepMenu = true },
+                                                            modifier = Modifier.size(34.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (hasSleep) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
+                                                                contentDescription = stringResource(Res.string.book_tts_sleep_timer),
+                                                                tint = if (hasSleep) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(19.dp),
+                                                            )
+                                                        }
+                                                        SharedMenu(
+                                                            expanded = showNarrationSleepMenu,
+                                                            onDismissRequest = { showNarrationSleepMenu = false },
+                                                        ) {
+                                                            SharedMenuItem(
+                                                                text = stringResource(Res.string.book_tts_sleep_off),
+                                                                icon = if (!hasSleep) SharedIcons.Outlined.Check else null,
+                                                                onClick = {
+                                                                    showNarrationSleepMenu = false
+                                                                    bookNarration.cancelSleepTimer()
+                                                                },
+                                                            )
+                                                            listOf(15, 30, 60).forEach { mins ->
+                                                                val isSelectedMin = narrationState.sleepTimer.active &&
+                                                                    !narrationState.stopAfterChapter &&
+                                                                    narrationState.sleepPresetMinutes == mins
+                                                                SharedMenuItem(
+                                                                    text = stringResource(Res.string.book_tts_sleep_minutes, mins),
+                                                                    icon = if (isSelectedMin) SharedIcons.Outlined.Check else null,
+                                                                    onClick = {
+                                                                        showNarrationSleepMenu = false
+                                                                        bookNarration.startSleepMinutes(mins)
+                                                                    },
+                                                                )
+                                                            }
+                                                            SharedMenuItem(
+                                                                text = stringResource(Res.string.book_tts_sleep_chapter),
+                                                                icon = if (narrationState.stopAfterChapter) SharedIcons.Outlined.Check else null,
+                                                                onClick = {
+                                                                    showNarrationSleepMenu = false
+                                                                    bookNarration.stopAfterCurrentChapter()
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                    IconButton(
+                                                        onClick = { windowStore.updateLyrics { it.copy(visible = !it.visible) } },
+                                                        modifier = Modifier.size(34.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SharedIcons.Outlined.Lyrics,
+                                                            contentDescription = stringResource(Res.string.desktop_lyrics_title),
+                                                            tint = if (lyricsState.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = bookNarration::stop,
+                                                        modifier = Modifier.size(34.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SharedIcons.Outlined.Close,
+                                                            contentDescription = stringResource(Res.string.book_tts_stop),
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                    dockState != null -> {
+                                        {
+                                            val activeDock = dockState
+                                            var showDockVolumeMenu by remember { mutableStateOf(false) }
                                         val activeSongContent = nowPlaying.content as? SharedPlaybackContent.Song
                                         val isPlayingSong = activeSongContent != null
                                         SharedWidePlaybackDock(
@@ -785,32 +994,56 @@ fun WindowScope.DesktopAppRoot(
                                                 }
                                             },
                                         )
+                                        }
                                     }
+                                    else -> null
                                 },
-                                compactMiniPlayer = dockState?.let { activeDock ->
-                                    {
-                                        SharedCompactMiniPlayer(
-                                            state = activeDock,
-                                            progressFlow = playback.progress,
-                                            artwork = {
-                                                SharedArtworkImage(
-                                                    url = nowPlaying.content?.artworkUrl,
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    fallbackIcon = if (currentSong != null) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
-                                                    modifier = Modifier.size(38.dp),
-                                                )
-                                            },
-                                            onOpenPlayer = {
-                                                playerInitialTab = null
-                                                onShowPlayerOverlay(true)
-                                            },
-                                            onTogglePlay = playback::togglePlayPause,
-                                            onOpenQueue = {
-                                                playerInitialTab = SharedPlayerCompanionTab.Queue
-                                                onShowPlayerOverlay(true)
-                                            },
-                                        )
+                                compactMiniPlayer = when {
+                                    narrationDockActive && narrationDockState != null -> {
+                                        {
+                                            SharedCompactMiniPlayer(
+                                                state = narrationDockState,
+                                                artwork = {
+                                                    SharedArtworkImage(
+                                                        url = narrationState.bookCoverUrl,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        fallbackIcon = SharedIcons.Outlined.MenuBook,
+                                                        modifier = Modifier.size(38.dp),
+                                                    )
+                                                },
+                                                onOpenPlayer = ::reopenNarrationReader,
+                                                onTogglePlay = bookNarration::togglePlayPause,
+                                                onOpenQueue = bookNarration::stop,
+                                            )
+                                        }
                                     }
+                                    dockState != null -> {
+                                        {
+                                            val activeDock = dockState
+                                            SharedCompactMiniPlayer(
+                                                state = activeDock,
+                                                progressFlow = playback.progress,
+                                                artwork = {
+                                                    SharedArtworkImage(
+                                                        url = nowPlaying.content?.artworkUrl,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        fallbackIcon = if (currentSong != null) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
+                                                        modifier = Modifier.size(38.dp),
+                                                    )
+                                                },
+                                                onOpenPlayer = {
+                                                    playerInitialTab = null
+                                                    onShowPlayerOverlay(true)
+                                                },
+                                                onTogglePlay = playback::togglePlayPause,
+                                                onOpenQueue = {
+                                                    playerInitialTab = SharedPlayerCompanionTab.Queue
+                                                    onShowPlayerOverlay(true)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    else -> null
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -1090,6 +1323,7 @@ fun WindowScope.DesktopAppRoot(
 
                                     DesktopTab.Me -> DesktopMePane(
                                         graph = graph,
+                                        bookNarration = bookNarration,
                                         selectedSection = selectedMeSection,
                                         onSelectSection = onSelectMeSection,
                                         contentModules = contentModules,
@@ -1239,6 +1473,7 @@ private fun WindowCaptionButton(
 @Composable
 private fun DesktopMePane(
     graph: AppGraph,
+    bookNarration: SharedBookNarrationCoordinator,
     selectedSection: DesktopMeSection,
     onSelectSection: (DesktopMeSection) -> Unit,
     contentModules: SharedContentModules,
@@ -1565,6 +1800,7 @@ private fun DesktopMePane(
                 DesktopMeSection.Book -> {
                     SharedBookSettingsPanel(
                         graph = graph,
+                        narration = bookNarration,
                         onRequestImportSourceFile = onRequestImportBookSourceFile,
                     )
                 }

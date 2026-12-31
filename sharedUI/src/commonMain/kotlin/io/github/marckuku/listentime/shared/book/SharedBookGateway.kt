@@ -7,13 +7,20 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
+import io.github.marckuku.listentime.core.book.model.HttpTtsEmotion
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.RssArticle
 import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.narration.RoleGender
+import io.github.marckuku.listentime.core.book.narration.SegmentKind
+import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
+import io.github.marckuku.listentime.core.book.narration.VoiceRef
 import io.github.marckuku.listentime.core.data.AppDirectories
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Progressive aggregated book search state shared across platforms. */
@@ -50,6 +57,34 @@ data class SharedChapterText(
 data class SharedHttpTtsAudio(
     val bytes: ByteArray,
     val contentType: String?,
+)
+
+/** Summary returned when refreshing one or all linked HTTP TTS subscription URLs. */
+data class SharedHttpTtsRefreshSummary(
+    val addedSources: Int = 0,
+    val updatedSources: Int = 0,
+    val removedSources: Int = 0,
+    val addedVoices: Int = 0,
+    val removedVoices: Int = 0,
+    val resetBindings: Int = 0,
+) {
+    val changed: Boolean
+        get() = addedSources > 0 || updatedSources > 0 || removedSources > 0 || addedVoices > 0 || removedVoices > 0
+}
+
+/** One speakable chunk produced by chapter narration splitting. */
+data class SharedNarrationUtterance(
+    val index: Int,
+    val paragraphIndex: Int,
+    val text: String,
+    val kind: SegmentKind = SegmentKind.Narration,
+)
+
+/** Speaker/emotion assignment for one dialogue utterance during AI multi-role narration. */
+data class SharedNarrationLineRole(
+    val segmentIndex: Int,
+    val speaker: String? = null,
+    val emotion: String? = null,
 )
 
 /** Cross-platform text cleanup rule mirrored from Legado `ReplaceRule`. */
@@ -125,6 +160,10 @@ interface SharedBookGateway {
     val cacheTasks: StateFlow<Map<String, SharedBookCacheTask>>
     val rssFeeds: StateFlow<List<RssSource>>
     val rssFavorites: StateFlow<List<RssArticle>>
+    val httpTtsConfigVersion: StateFlow<Int>
+        get() = DefaultZeroFlow
+    val voicePool: StateFlow<VoicePoolConfig>
+        get() = DefaultVoicePoolFlow
 
     fun enabledTextSourcesCount(): Int = sources.value.count { it.enabled && it.isTextSource() }
 
@@ -220,6 +259,64 @@ interface SharedBookGateway {
 
     fun saveHttpTtsSource(source: HttpTtsSource)
     fun deleteHttpTtsSource(id: Long)
+    fun clearHttpTtsSources() = Unit
+    fun importHttpTtsFromText(rawJson: String): BookSourceImportResult = BookSourceImportResult(0, 0, 0)
+    suspend fun importHttpTtsFromUrl(url: String): Result<BookSourceImportResult> =
+        Result.failure(UnsupportedOperationException("unsupported"))
+    suspend fun refreshHttpTtsSource(sourceId: Long): Result<SharedHttpTtsRefreshSummary> =
+        Result.failure(UnsupportedOperationException("unsupported"))
+    suspend fun refreshAllHttpTtsUrls(): Result<SharedHttpTtsRefreshSummary> =
+        Result.failure(UnsupportedOperationException("unsupported"))
+    fun exportHttpTtsSources(ids: Set<Long>? = null): String = "[]"
+    fun isHttpTtsSourceUsedByMultiRole(sourceId: Long): Boolean = false
+    fun selectHttpTtsSpeaker(source: HttpTtsSource, toneId: String?) = Unit
+    fun selectHttpTtsEmotion(source: HttpTtsSource, emotionTag: String?) = Unit
+
+    fun updateVoicePool(
+        syncGenderHint: RoleGender? = null,
+        transform: (VoicePoolConfig) -> VoicePoolConfig,
+    ) = Unit
+    fun clearForcedNarratorFallback() = Unit
+
+    fun splitChapterForNarration(
+        title: String,
+        body: String,
+        multiRole: Boolean,
+    ): List<SharedNarrationUtterance> {
+        val out = ArrayList<SharedNarrationUtterance>()
+        var seq = 0
+        if (title.isNotBlank()) {
+            out += SharedNarrationUtterance(index = seq++, paragraphIndex = -1, text = title.trim())
+        }
+        splitChapterParagraphs(body).forEachIndexed { idx, para ->
+            splitSpeakableChunks(para).forEach { chunk ->
+                out += SharedNarrationUtterance(index = seq++, paragraphIndex = idx, text = chunk)
+            }
+        }
+        return out
+    }
+
+    fun heuristicAssignMultiRole(
+        bookUrl: String,
+        utterances: List<SharedNarrationUtterance>,
+    ): Map<Int, SharedNarrationLineRole> = emptyMap()
+
+    suspend fun assignMultiRoleForChapter(
+        book: Book,
+        chapterIndex: Int,
+        chapterTitle: String,
+        utterances: List<SharedNarrationUtterance>,
+        availableEmotions: List<String> = emptyList(),
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onPartialUpdate: (Map<Int, SharedNarrationLineRole>) -> Unit = {},
+    ): Result<Map<Int, SharedNarrationLineRole>> = Result.success(emptyMap())
+
+    fun resolveVoiceForUtterance(
+        bookUrl: String,
+        kind: SegmentKind,
+        speaker: String?,
+        avoidVoiceKeys: Set<String> = emptySet(),
+    ): VoiceRef? = null
 
     fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings)
     fun setPurificationEnabled(enabled: Boolean)
@@ -235,7 +332,18 @@ interface SharedBookGateway {
         text: String,
         rateMultiplier: Float,
     ): Result<SharedHttpTtsAudio>
+
+    suspend fun synthesizeHttpTts(
+        source: HttpTtsSource,
+        text: String,
+        rateMultiplier: Float,
+        speakerOverride: HttpTtsSpeaker?,
+        emotionOverride: HttpTtsEmotion?,
+    ): Result<SharedHttpTtsAudio> = synthesizeHttpTts(source, text, rateMultiplier)
 }
+
+private val DefaultZeroFlow: StateFlow<Int> = MutableStateFlow(0)
+private val DefaultVoicePoolFlow: StateFlow<VoicePoolConfig> = MutableStateFlow(VoicePoolConfig())
 
 expect fun createSharedBookGateway(
     directories: AppDirectories,

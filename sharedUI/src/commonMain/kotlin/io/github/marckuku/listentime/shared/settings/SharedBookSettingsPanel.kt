@@ -59,6 +59,7 @@ import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimation
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
 import io.github.marckuku.listentime.shared.book.SharedPurifyRule
 import io.github.marckuku.listentime.shared.generated.resources.Res
@@ -187,6 +188,7 @@ private fun PageAnimMode.icon(): ImageVector = when (this) {
 @Composable
 fun SharedBookSettingsPanel(
     graph: AppGraph,
+    narration: SharedBookNarrationCoordinator? = null,
     onRequestImportSourceFile: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -256,6 +258,8 @@ fun SharedBookSettingsPanel(
             }
             BookSettingsSubPage.Tts -> {
                 SharedBookTtsSubPage(
+                    graph = graph,
+                    narration = narration,
                     settings = settings,
                     httpSources = httpTtsSources,
                     onBack = { subPage = BookSettingsSubPage.Overview },
@@ -1024,156 +1028,6 @@ private fun SharedBookPurifySubPage(
                 )
             },
         )
-    }
-}
-
-@Composable
-private fun SharedBookTtsSubPage(
-    settings: ReaderSettings,
-    httpSources: List<io.github.marckuku.listentime.core.book.model.HttpTtsSource>,
-    onBack: () -> Unit,
-    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
-) {
-    val palette = rememberSharedSettingsPalette()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = LocalSharedBottomInset.current),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SharedTopGlassIconButton(
-                icon = SharedIcons.Outlined.ArrowBack,
-                contentDescription = stringResource(Res.string.action_back),
-                onClick = onBack,
-            )
-            Text(
-                text = stringResource(Res.string.book_tts_settings_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-
-        SharedSplicedSettingsGroup {
-            item { shape ->
-                Surface(shape = shape, color = palette.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Box(Modifier.padding(14.dp)) {
-                        SharedSlidingSegments(
-                            labels = listOf(
-                                stringResource(Res.string.book_tts_engine_system),
-                                stringResource(Res.string.book_tts_engine_http),
-                            ),
-                            selected = if (settings.ttsEngineType == TtsEngineType.System) 0 else 1,
-                            onSelect = { idx ->
-                                onUpdateSettings {
-                                    it.copy(
-                                        ttsEngineType = if (idx == 0) TtsEngineType.System else TtsEngineType.Http,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            item { shape ->
-                Surface(shape = shape, color = palette.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val ttsSpeedLabel = stringResource(Res.string.book_tts_speed)
-                        val ttsSpeedValue = "${formatOneDecimalLocal(settings.ttsSpeechRate.toDouble())}×"
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(text = ttsSpeedLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(text = ttsSpeedValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        }
-                        Slider(
-                            value = settings.ttsSpeechRate,
-                            onValueChange = { r -> onUpdateSettings { it.copy(ttsSpeechRate = r.coerceIn(0.5f, 3.0f)) } },
-                            valueRange = 0.5f..3.0f,
-                        )
-                        val ttsPitchLabel = stringResource(Res.string.book_tts_pitch)
-                        val ttsPitchValue = "${formatOneDecimalLocal(settings.ttsPitch.toDouble())}×"
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(text = ttsPitchLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(text = ttsPitchValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        }
-                        Slider(
-                            value = settings.ttsPitch,
-                            onValueChange = { p -> onUpdateSettings { it.copy(ttsPitch = p.coerceIn(0.5f, 2.0f)) } },
-                            valueRange = 0.5f..2.0f,
-                        )
-                    }
-                }
-            }
-            item { shape ->
-                SharedSplicedSettingsRow(
-                    shape = shape,
-                    icon = SharedIcons.Outlined.Tune,
-                    tone = SharedSettingsTone.Neutral,
-                    title = stringResource(Res.string.book_tts_auto_next_chapter),
-                    checked = settings.ttsAutoNextChapter,
-                    onClick = { onUpdateSettings { it.copy(ttsAutoNextChapter = !it.ttsAutoNextChapter) } },
-                    trailing = {
-                        SharedXmSwitch(
-                            checked = settings.ttsAutoNextChapter,
-                            onCheckedChange = { on -> onUpdateSettings { it.copy(ttsAutoNextChapter = on) } },
-                        )
-                    },
-                )
-            }
-            item { shape ->
-                SharedSplicedSettingsRow(
-                    shape = shape,
-                    icon = SharedIcons.Outlined.MenuBook,
-                    tone = SharedSettingsTone.Neutral,
-                    title = stringResource(Res.string.book_tts_follow_page),
-                    checked = settings.ttsFollowPage,
-                    onClick = { onUpdateSettings { it.copy(ttsFollowPage = !it.ttsFollowPage) } },
-                    trailing = {
-                        SharedXmSwitch(
-                            checked = settings.ttsFollowPage,
-                            onCheckedChange = { on -> onUpdateSettings { it.copy(ttsFollowPage = on) } },
-                        )
-                    },
-                )
-            }
-        }
-
-        SharedSplicedSettingsGroup(label = stringResource(Res.string.book_tts_http_section)) {
-            if (httpSources.isEmpty()) {
-                item { shape ->
-                    SharedSplicedSettingsRow(
-                        shape = shape,
-                        title = stringResource(Res.string.book_tts_http_empty),
-                    )
-                }
-            } else {
-                httpSources.forEach { src ->
-                    item { shape ->
-                        Surface(shape = shape, color = palette.cardSurface, modifier = Modifier.fillMaxWidth()) {
-                            SharedSettingsChoiceRow(
-                                label = src.name,
-                                selected = settings.ttsHttpSourceId == src.id,
-                                onClick = {
-                                    onUpdateSettings {
-                                        it.copy(
-                                            ttsEngineType = TtsEngineType.Http,
-                                            ttsHttpSourceId = src.id,
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

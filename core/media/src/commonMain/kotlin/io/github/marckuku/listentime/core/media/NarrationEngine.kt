@@ -54,6 +54,21 @@ interface PlatformSystemTts {
     fun release()
 }
 
+/**
+ * Lightweight cross-platform audio clip player dedicated to HTTP TTS novel read-aloud.
+ * Kept strictly separate from audiobook/music [PlatformAudioEngine] and Ximalaya `UsageLedger`.
+ */
+interface PlatformAudioClipPlayer {
+    suspend fun playClip(
+        bytes: ByteArray,
+        contentType: String? = null,
+        onStart: () -> Unit = {},
+    ): Result<Unit>
+
+    fun stop()
+    fun release()
+}
+
 /** Lightweight cross-platform chapter narration playback state used by [NarrationCoordinator]. */
 data class NarrationProgress(
     val active: Boolean = false,
