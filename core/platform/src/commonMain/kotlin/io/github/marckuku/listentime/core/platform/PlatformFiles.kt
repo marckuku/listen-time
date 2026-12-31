@@ -6,7 +6,7 @@ import okio.Path.Companion.toPath
 
 /** Cross-platform atomic file operations built on Okio's SYSTEM FileSystem. */
 object PlatformFiles {
-    val fs: FileSystem get() = FileSystem.SYSTEM
+    val fs: FileSystem get() = platformSystemFileSystem()
 
     fun path(path: String): Path = path.toPath()
 
@@ -92,6 +92,8 @@ object PlatformFiles {
 }
 
 expect fun platformFreeSpaceBytes(path: String): Long
+
+expect fun platformSystemFileSystem(): FileSystem
 
 /** Lightweight cross-platform diagnostic logger. Android app shell may attach android.util.Log at startup. */
 object PlatformLog {
