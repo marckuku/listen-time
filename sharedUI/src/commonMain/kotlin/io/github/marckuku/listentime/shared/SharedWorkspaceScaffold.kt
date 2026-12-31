@@ -52,15 +52,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -162,6 +166,50 @@ enum class SharedImmersiveKind {
  */
 val LocalSharedBottomInset = compositionLocalOf { 24.dp }
 
+/**
+ * LIFO back-action registry used on desktop & cross-platform shells so `Esc` cleanly dismisses
+ * nested panels, search bars, multi-select toolbars, and drill-in subpages in top-down order.
+ */
+class SharedBackDispatcher {
+    private val handlers = mutableListOf<() -> Boolean>()
+
+    fun register(handler: () -> Boolean): () -> Unit {
+        handlers.add(handler)
+        return { handlers.remove(handler) }
+    }
+
+    fun dispatch(): Boolean {
+        for (i in handlers.lastIndex downTo 0) {
+            if (handlers[i].invoke()) return true
+        }
+        return false
+    }
+}
+
+val LocalSharedBackDispatcher = compositionLocalOf<SharedBackDispatcher?> { null }
+
+/** Registers a layered back/Escape consumer active while [enabled] is true. */
+@Composable
+fun SharedBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit,
+) {
+    val dispatcher = LocalSharedBackDispatcher.current ?: return
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnBack by rememberUpdatedState(onBack)
+    DisposableEffect(dispatcher) {
+        val unregister = dispatcher.register {
+            if (currentEnabled) {
+                currentOnBack()
+                true
+            } else {
+                false
+            }
+        }
+        onDispose { unregister() }
+    }
+}
+
 private val CollapsedRailWidth = 74.dp
 private val ExpandedRailWidth = 208.dp
 private val FloatingRailShape = RoundedCornerShape(22.dp)
@@ -227,12 +275,16 @@ fun SharedWorkspaceScaffold(
         } else {
             fadeOut(snap())
         }
+        val density = LocalDensity.current
+        var measuredWideDockPx by remember { mutableIntStateOf(0) }
+        val measuredWideDockDp = with(density) { measuredWideDockPx.toDp() }
         val bottomInset = when {
-            windowSpec.isDualPane && wideDock != null -> 124.dp
-            !windowSpec.useSideNav && compactMiniPlayer != null -> 156.dp
-            !windowSpec.useSideNav -> 92.dp
-            compactMiniPlayer != null -> 96.dp
-            else -> 24.dp
+            windowSpec.isDualPane && wideDock != null ->
+                maxOf(144.dp, if (measuredWideDockPx > 0) measuredWideDockDp + 44.dp else 144.dp)
+            !windowSpec.useSideNav && compactMiniPlayer != null -> 168.dp
+            !windowSpec.useSideNav -> 96.dp
+            compactMiniPlayer != null -> 104.dp
+            else -> 28.dp
         }
 
         Box(modifier.fillMaxSize()) {
@@ -268,7 +320,12 @@ fun SharedWorkspaceScaffold(
                                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                                     .padding(horizontal = 24.dp, vertical = 14.dp),
                             ) {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { measuredWideDockPx = it.height },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     (wideDock ?: lastWideDock)?.invoke()
                                 }
                             }

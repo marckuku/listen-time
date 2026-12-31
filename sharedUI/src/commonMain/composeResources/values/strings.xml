@@ -1804,4 +1804,7 @@
     <string name="book_shelf_sort_added">Added</string>
     <string name="book_detail_latest_chapter">Latest: %1$s</string>
     <string name="batch_invert_selection">Invert</string>
+    <string name="downloads_open_folder">Open folder</string>
+    <string name="downloads_reveal_file">Show in folder</string>
+    <string name="library_sheet_songs_empty">No songs in this playlist yet</string>
 </resources>

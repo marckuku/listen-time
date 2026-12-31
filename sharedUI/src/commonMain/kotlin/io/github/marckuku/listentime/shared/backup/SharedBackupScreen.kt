@@ -13,14 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +32,7 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.downloads.formatHumanBytes
+import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
@@ -175,7 +171,7 @@ fun SharedBackupScreen(
                     trailing = {
                         SharedXmSwitch(
                             checked = includeLogins,
-                            onCheckedChange = { includeLogins = it },
+                            onCheckedChange = null,
                             enabled = !busy,
                         )
                     },
@@ -203,7 +199,7 @@ fun SharedBackupScreen(
                         {
                             SharedXmSwitch(
                                 checked = includeLocalBooks,
-                                onCheckedChange = { includeLocalBooks = it },
+                                onCheckedChange = null,
                                 enabled = !busy,
                             )
                         }
@@ -211,60 +207,65 @@ fun SharedBackupScreen(
                 )
             }
             item { shape ->
-                Surface(
+                SharedSplicedSettingsRow(
                     shape = shape,
-                    color = palette.cardSurface,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            enabled = !busy,
-                            onClick = {
-                                if (includeLogins) {
-                                    showLoginWarningDialog = true
-                                } else {
-                                    executeExport()
-                                }
-                            },
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            } else {
-                                Icon(SharedIcons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(Res.string.backup_export))
+                    icon = SharedIcons.Outlined.CloudUpload,
+                    tone = SharedSettingsTone.Listen,
+                    title = stringResource(Res.string.backup_export),
+                    enabled = !busy,
+                    onClick = {
+                        if (includeLogins) {
+                            showLoginWarningDialog = true
+                        } else {
+                            executeExport()
                         }
-                    }
-                }
+                    },
+                    trailing = {
+                        if (busy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            SharedSettingsPillButton(
+                                label = stringResource(Res.string.backup_export),
+                                primary = true,
+                                enabled = !busy,
+                                onClick = {
+                                    if (includeLogins) showLoginWarningDialog = true else executeExport()
+                                },
+                            )
+                        }
+                    },
+                )
             }
         }
 
         // Restore Card
         SharedSplicedSettingsGroup(label = stringResource(Res.string.backup_restore)) {
             item { shape ->
-                Surface(
+                SharedSplicedSettingsRow(
                     shape = shape,
-                    color = palette.cardSurface,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.backup_restore_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FilledTonalButton(
+                    icon = SharedIcons.Outlined.Download,
+                    tone = SharedSettingsTone.Book,
+                    title = stringResource(Res.string.backup_restore),
+                    supporting = stringResource(Res.string.backup_restore_hint),
+                    supportingMaxLines = 3,
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            val sourcePath = onPickImportPath() ?: return@launch
+                            busy = true
+                            val inspected = runCatching { graph.backup.inspectFile(sourcePath) }
+                            busy = false
+                            inspected.onSuccess { draft ->
+                                previewDraft?.cleanup()
+                                previewDraft = draft
+                            }.onFailure { err ->
+                                onShowMessage(resolveBackupErrorMessage(err))
+                            }
+                        }
+                    },
+                    trailing = {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.backup_restore),
                             enabled = !busy,
                             onClick = {
                                 scope.launch {
@@ -280,13 +281,9 @@ fun SharedBackupScreen(
                                     }
                                 }
                             },
-                        ) {
-                            Icon(SharedIcons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(Res.string.backup_restore))
-                        }
-                    }
-                }
+                        )
+                    },
+                )
             }
         }
     }
@@ -297,19 +294,21 @@ fun SharedBackupScreen(
             title = { Text(stringResource(Res.string.backup_export_logins_title)) },
             text = { Text(stringResource(Res.string.backup_export_logins_body)) },
             confirmButton = {
-                Button(
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.backup_export_confirm),
+                    primary = true,
                     onClick = {
                         showLoginWarningDialog = false
                         executeExport()
                     },
-                ) {
-                    Text(stringResource(Res.string.backup_export_confirm))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showLoginWarningDialog = false }) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    neutral = true,
+                    onClick = { showLoginWarningDialog = false },
+                )
             },
         )
     }
@@ -444,22 +443,23 @@ fun SharedBackupRestorePreviewDialog(
             }
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = onConfirmRestore) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                } else {
-                    Text(stringResource(Res.string.backup_restore_confirm))
-                }
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.backup_restore_confirm),
+                    primary = true,
+                    onClick = onConfirmRestore,
+                )
             }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) {
-                Text(stringResource(Res.string.action_cancel))
-            }
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_cancel),
+                neutral = true,
+                enabled = !busy,
+                onClick = onDismiss,
+            )
         },
     )
 }

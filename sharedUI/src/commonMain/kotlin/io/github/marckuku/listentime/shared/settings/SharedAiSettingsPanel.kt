@@ -49,6 +49,8 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_api_key_place
 import io.github.marckuku.listentime.shared.generated.resources.ai_api_key_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_base_url_label
 import io.github.marckuku.listentime.shared.generated.resources.ai_field_unset
+import io.github.marckuku.listentime.shared.generated.resources.ai_master_enable_hint
+import io.github.marckuku.listentime.shared.generated.resources.ai_master_enable_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_model_input_placeholder
 import io.github.marckuku.listentime.shared.generated.resources.ai_model_picker_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_model_title
@@ -84,6 +86,7 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_cust
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_custom_placeholder
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_mode_auto
+import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_mode_auto_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_mode_custom
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_mode_enable_false
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_mode_none
@@ -97,6 +100,8 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_summ
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_title
 import io.github.marckuku.listentime.shared.generated.resources.settings_ai_service
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
+import io.github.marckuku.listentime.shared.ui.SharedFieldSize
+import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceRow
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -189,12 +194,36 @@ fun SharedAiSettingsPanel(
         else -> stringResource(Res.string.ai_status_untested)
     }
 
-    val maskedKey = remember(config.apiKey) {
-        val raw = config.apiKey.trim()
-        when {
-            raw.isEmpty() -> null
-            raw.length <= 8 -> "••••••••"
-            else -> "${raw.take(4)}••••${raw.takeLast(4)}"
+    val maskedKey = remember(config.apiKey) { config.maskedKey().ifBlank { null } }
+
+    fun triggerConnectionTest() {
+        if (testing || !config.hasValidConnection) return
+        val snapshotProvider = config.provider
+        val snapshotUrl = config.effectiveBaseUrl
+        val snapshotModel = config.effectiveModel
+        val snapshotKey = config.apiKey
+        scope.launch {
+            testing = true
+            resetTestFeedback()
+            val res = graph.aiClient.testConnection()
+            testing = false
+            val latest = graph.aiSettings.config.value
+            val sameTarget = latest.provider == snapshotProvider &&
+                latest.effectiveBaseUrl == snapshotUrl &&
+                latest.effectiveModel == snapshotModel &&
+                latest.apiKey == snapshotKey
+            if (!sameTarget) return@launch
+            res.fold(
+                onSuccess = { outcome ->
+                    lastTestThinking = outcome.thinkingDetected
+                    lastTestReasoningTokens = outcome.reasoningTokens
+                    graph.aiSettings.update { it.copy(lastTestLatencyMs = outcome.latencyMs) }
+                },
+                onFailure = { err ->
+                    testError = err.message ?: ""
+                    graph.aiSettings.update { it.copy(lastTestLatencyMs = null) }
+                },
+            )
         }
     }
 
@@ -217,20 +246,14 @@ fun SharedAiSettingsPanel(
                     shape = shape,
                     icon = SharedIcons.Outlined.AutoAwesome,
                     tone = SharedSettingsTone.Book,
-                    title = stringResource(Res.string.settings_ai_service),
-                    supporting = sharedAiSummaryText(config),
-                    enabled = config.hasValidConnection,
+                    title = stringResource(Res.string.ai_master_enable_title),
+                    supporting = stringResource(Res.string.ai_master_enable_hint),
                     checked = config.enabled,
-                    onClick = {
-                        if (config.hasValidConnection) {
-                            graph.aiSettings.update { it.copy(enabled = !it.enabled) }
-                        }
-                    },
+                    onClick = { graph.aiSettings.update { it.copy(enabled = !it.enabled) } },
                     trailing = {
                         SharedXmSwitch(
-                            checked = config.enabled && config.hasValidConnection,
-                            enabled = config.hasValidConnection,
-                            onCheckedChange = { on -> graph.aiSettings.update { it.copy(enabled = on) } },
+                            checked = config.enabled,
+                            onCheckedChange = null,
                         )
                     },
                 )
@@ -263,7 +286,9 @@ fun SharedAiSettingsPanel(
                     icon = SharedIcons.Outlined.VisibilityOff,
                     tone = SharedSettingsTone.Neutral,
                     title = stringResource(Res.string.ai_api_key_title),
-                    supporting = maskedKey ?: stringResource(Res.string.ai_api_key_optional),
+                    supporting = maskedKey ?: stringResource(
+                        if (config.requiresApiKey) Res.string.ai_field_unset else Res.string.ai_api_key_optional,
+                    ),
                     showChevron = true,
                     onClick = { showKeyDialog = true },
                 )
@@ -303,6 +328,8 @@ fun SharedAiSettingsPanel(
                     title = stringResource(Res.string.ai_status_title),
                     supporting = connSupporting,
                     supportingMaxLines = 3,
+                    enabled = config.hasValidConnection && !testing,
+                    onClick = if (config.hasValidConnection && !testing) ::triggerConnectionTest else null,
                     trailing = {
                         if (testing) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -310,28 +337,7 @@ fun SharedAiSettingsPanel(
                             SharedSettingsPillButton(
                                 label = stringResource(Res.string.ai_action_test),
                                 enabled = config.hasValidConnection,
-                                onClick = {
-                                    if (testing || !config.hasValidConnection) return@SharedSettingsPillButton
-                                    scope.launch {
-                                        testing = true
-                                        resetTestFeedback()
-                                        val res = graph.aiClient.testConnection()
-                                        testing = false
-                                        res.fold(
-                                            onSuccess = { outcome ->
-                                                lastTestThinking = outcome.thinkingDetected
-                                                lastTestReasoningTokens = outcome.reasoningTokens
-                                                graph.aiSettings.update {
-                                                    it.copy(lastTestLatencyMs = outcome.latencyMs, enabled = true)
-                                                }
-                                            },
-                                            onFailure = { err ->
-                                                testError = err.message ?: ""
-                                                graph.aiSettings.update { it.copy(lastTestLatencyMs = null) }
-                                            },
-                                        )
-                                    }
-                                },
+                                onClick = ::triggerConnectionTest,
                             )
                         }
                     },
@@ -352,7 +358,7 @@ fun SharedAiSettingsPanel(
                     trailing = {
                         SharedXmSwitch(
                             checked = config.smartPurifyEnabled,
-                            onCheckedChange = { on -> graph.aiSettings.update { it.copy(smartPurifyEnabled = on) } },
+                            onCheckedChange = null,
                         )
                     },
                 )
@@ -369,7 +375,7 @@ fun SharedAiSettingsPanel(
                     trailing = {
                         SharedXmSwitch(
                             checked = config.multiRoleEnabled,
-                            onCheckedChange = { on -> graph.aiSettings.update { it.copy(multiRoleEnabled = on) } },
+                            onCheckedChange = null,
                         )
                     },
                 )
@@ -387,7 +393,7 @@ fun SharedAiSettingsPanel(
             onSelect = { provider ->
                 resetTestFeedback()
                 graph.aiClient.clearThinkingCache()
-                graph.aiSettings.update { it.copy(provider = provider, lastTestLatencyMs = null) }
+                graph.aiSettings.update { it.withProvider(provider) }
             },
             onDismiss = { showProviderDialog = false },
         )
@@ -395,6 +401,19 @@ fun SharedAiSettingsPanel(
 
     if (showUrlDialog) {
         var draft by remember(config.baseUrl) { mutableStateOf(config.baseUrl) }
+        fun saveUrl() {
+            val trimmed = draft.trim()
+            resetTestFeedback()
+            graph.aiClient.clearThinkingCache()
+            graph.aiSettings.update {
+                if (trimmed != it.baseUrl) {
+                    it.copy(baseUrl = trimmed, cachedModels = emptyList(), lastTestLatencyMs = null)
+                } else {
+                    it
+                }
+            }
+            showUrlDialog = false
+        }
         XmAlertDialog(
             onDismissRequest = { showUrlDialog = false },
             title = { Text(stringResource(Res.string.ai_base_url_label)) },
@@ -404,18 +423,14 @@ fun SharedAiSettingsPanel(
                     onValueChange = { draft = it },
                     placeholder = "https://api.openai.com/v1", // ui-text: data
                     imeAction = ImeAction.Done,
-                    onImeAction = {
-                        resetTestFeedback()
-                        graph.aiClient.clearThinkingCache()
-                        graph.aiSettings.update { it.copy(baseUrl = draft.trim(), lastTestLatencyMs = null) }
-                        showUrlDialog = false
-                    },
+                    onImeAction = ::saveUrl,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             dismissButton = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
+                    neutral = true,
                     onClick = { showUrlDialog = false },
                 )
             },
@@ -423,12 +438,7 @@ fun SharedAiSettingsPanel(
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_confirm),
                     primary = true,
-                    onClick = {
-                        resetTestFeedback()
-                        graph.aiClient.clearThinkingCache()
-                        graph.aiSettings.update { it.copy(baseUrl = draft.trim(), lastTestLatencyMs = null) }
-                        showUrlDialog = false
-                    },
+                    onClick = ::saveUrl,
                 )
             },
         )
@@ -497,64 +507,65 @@ fun SharedAiSettingsPanel(
             title = { Text(stringResource(Res.string.ai_model_picker_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SharedXmTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        placeholder = stringResource(Res.string.ai_model_input_placeholder),
-                        imeAction = ImeAction.Done,
-                        onImeAction = {
-                            resetTestFeedback()
-                            graph.aiClient.clearThinkingCache()
-                            graph.aiSettings.update { it.copy(model = draft.trim(), lastTestLatencyMs = null) }
-                            showModelDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
+                        SharedXmTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            placeholder = stringResource(Res.string.ai_model_input_placeholder),
+                            size = SharedFieldSize.Compact,
+                            imeAction = ImeAction.Done,
+                            onImeAction = {
+                                resetTestFeedback()
+                                graph.aiClient.clearThinkingCache()
+                                graph.aiSettings.update { it.copy(model = draft.trim(), lastTestLatencyMs = null) }
+                                showModelDialog = false
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        SharedInlineActionButton(
+                            label = stringResource(Res.string.ai_action_fetch_models),
+                            size = SharedFieldSize.Compact,
+                            alignWithLabelField = false,
+                            primary = false,
+                            enabled = config.effectiveBaseUrl.isNotBlank() && !fetching,
+                            onClick = {
+                                scope.launch {
+                                    fetching = true
+                                    fetchHint = null
+                                    val res = graph.aiClient.listModels()
+                                    fetching = false
+                                    res.fold(
+                                        onSuccess = { list ->
+                                            graph.aiSettings.update { it.copy(cachedModels = list) }
+                                            fetchHint = if (list.isEmpty()) {
+                                                getString(Res.string.ai_models_empty)
+                                            } else {
+                                                getString(Res.string.ai_models_fetched_count, list.size)
+                                            }
+                                        },
+                                        onFailure = { err ->
+                                            val msg = err.message.orEmpty().trim()
+                                            fetchHint = if (msg.isNotEmpty()) {
+                                                getString(Res.string.ai_models_fetch_failed_detail, msg)
+                                            } else {
+                                                getString(Res.string.ai_models_fetch_failed)
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    if (!fetchHint.isNullOrBlank()) {
                         Text(
                             text = fetchHint.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
                         )
-                        if (fetching) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            SharedSettingsPillButton(
-                                label = stringResource(Res.string.ai_action_fetch_models),
-                                enabled = config.effectiveBaseUrl.isNotBlank(),
-                                onClick = {
-                                    scope.launch {
-                                        fetching = true
-                                        fetchHint = null
-                                        val res = graph.aiClient.listModels()
-                                        fetching = false
-                                        res.fold(
-                                            onSuccess = { list ->
-                                                graph.aiSettings.update { it.copy(cachedModels = list) }
-                                                fetchHint = if (list.isEmpty()) {
-                                                    getString(Res.string.ai_models_empty)
-                                                } else {
-                                                    getString(Res.string.ai_models_fetched_count, list.size)
-                                                }
-                                            },
-                                            onFailure = { err ->
-                                                val msg = err.message.orEmpty().trim()
-                                                fetchHint = if (msg.isNotEmpty()) {
-                                                    getString(Res.string.ai_models_fetch_failed_detail, msg)
-                                                } else {
-                                                    getString(Res.string.ai_models_fetch_failed)
-                                                }
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        }
                     }
                     if (filtered.isNotEmpty()) {
                         LazyColumn(
@@ -597,9 +608,11 @@ fun SharedAiSettingsPanel(
         var thinkingOn by remember(config.thinkingEnabled) { mutableStateOf(config.thinkingEnabled) }
         var offMode by remember(config.effectiveThinkingOffMode) { mutableStateOf(config.effectiveThinkingOffMode) }
         var customJson by remember(config.thinkingCustomJson) { mutableStateOf(config.thinkingCustomJson) }
+        val supportedModes = remember(config.provider) {
+            AiThinkingOffMode.entries.filter { it.isSupportedBy(config.provider) }
+        }
         val customValid = offMode != AiThinkingOffMode.Custom ||
-            customJson.isBlank() ||
-            AiConfig.parseCustomThinkingJson(customJson) != null
+            (customJson.isNotBlank() && AiConfig.parseCustomThinkingJson(customJson) != null)
 
         XmAlertDialog(
             onDismissRequest = { showThinkingDialog = false },
@@ -634,9 +647,12 @@ fun SharedAiSettingsPanel(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        AiThinkingOffMode.entries.forEach { mode ->
+                        supportedModes.forEach { mode ->
                             SharedSettingsChoiceRow(
                                 label = stringResource(mode.labelRes()),
+                                supporting = if (mode == AiThinkingOffMode.Auto) {
+                                    stringResource(Res.string.ai_thinking_mode_auto_hint)
+                                } else null,
                                 selected = offMode == mode,
                                 onClick = { offMode = mode },
                             )

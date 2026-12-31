@@ -10,9 +10,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -26,7 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +51,15 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear_cache
+import io.github.marckuku.listentime.shared.generated.resources.settings_action_done
+import io.github.marckuku.listentime.shared.generated.resources.settings_cache_limit_dialog_hint
+import io.github.marckuku.listentime.shared.generated.resources.settings_cache_limit_dialog_hint_unknown
+import io.github.marckuku.listentime.shared.generated.resources.settings_cache_limit_pill
+import io.github.marckuku.listentime.shared.generated.resources.settings_cache_percent
+import io.github.marckuku.listentime.shared.generated.resources.settings_cache_used_ratio
+import org.jetbrains.compose.resources.stringResource
 
 /** Visual tone for 36×36 rounded icon badges inside UI v4.0 M3 Expressive spliced settings rows. */
 enum class SharedSettingsTone {
@@ -223,6 +239,47 @@ fun SharedSettingsToneBadge(
 }
 
 /**
+ * 36×36 circular avatar badge matching Android `SettingsAvatarBadge` (`ui.md` §6.4),
+ * used for the Ximalaya account entry inside Listen settings.
+ */
+@Composable
+fun SharedSettingsAvatarBadge(
+    initial: String?,
+    fallbackIcon: ImageVector = SharedIcons.Outlined.Person,
+    tone: SharedSettingsTone = SharedSettingsTone.Listen,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberSharedSettingsPalette()
+    val bg = animateSharedColor(palette.badgeBg(tone), "sharedAvatarBg")
+    val fg = animateSharedColor(palette.badgeFg(tone), "sharedAvatarFg")
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        val glyph = initial?.trim()?.take(1)?.uppercase().orEmpty()
+        if (glyph.isNotEmpty()) {
+            Text(
+                text = glyph,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = fg,
+            )
+        }
+    }
+}
+
+/**
  * Compact 46×26 tactile M3 Expressive switch matching Android `XmSwitch` (`ui.md` §2.1 & `desktop.md` §1)
  * with zero Material ripple and spring thumb transition.
  */
@@ -361,6 +418,7 @@ fun SharedSplicedSettingsRow(
     icon: ImageVector? = null,
     tone: SharedSettingsTone = SharedSettingsTone.Neutral,
     leading: (@Composable () -> Unit)? = null,
+    statusDotColor: Color? = null,
     supporting: String? = null,
     supportingMaxLines: Int = 2,
     endValue: String? = null,
@@ -428,15 +486,28 @@ fun SharedSplicedSettingsRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = title,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) scheme.primary else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (statusDotColor != null) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor),
+                        )
+                    }
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) scheme.primary else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (!supporting.isNullOrBlank()) {
                     Text(
                         text = supporting,
@@ -622,4 +693,248 @@ fun <T> SharedSettingsChoiceDialog(
         confirmButton = confirmButton,
         dismissButton = dismissButton,
     )
+}
+
+/**
+ * Reusable M3 Expressive storage card + cap selector modal matching Android `StorageUsageSplicedCard` (`ui.md` §6.4).
+ * Never renders a fake 0% fill while [usedBytes] is still loading (< 0).
+ */
+@Composable
+fun SharedStorageUsageSplicedCard(
+    shape: Shape,
+    title: String,
+    supporting: String,
+    dialogTitle: String,
+    usedBytes: Long,
+    limitBytes: Long,
+    limits: List<Long>,
+    formatSize: (Long) -> String,
+    onSelectLimit: (Long) -> Unit,
+    onClear: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    var open by rememberSaveable { mutableStateOf(false) }
+
+    val knownUsage = usedBytes >= 0L
+    val limitText = formatSize(limitBytes)
+    val usedText = if (knownUsage) formatSize(usedBytes) else ""
+    val ratio = if (knownUsage && limitBytes > 0L) (usedBytes.toFloat() / limitBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val pct = (ratio * 100f).toInt().coerceIn(0, 100)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = palette.cardSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sharedQuietClickable(role = Role.Button, onClick = { open = true })
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SharedSettingsToneBadge(icon = SharedIcons.Outlined.Storage, tone = SharedSettingsTone.Amber)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = supporting,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.settings_cache_limit_pill, limitText),
+                    neutral = true,
+                    trailingIcon = SharedIcons.Filled.ArrowDropDown,
+                    onClick = { open = true },
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (knownUsage) {
+                            stringResource(Res.string.settings_cache_used_ratio, usedText, limitText)
+                        } else {
+                            stringResource(Res.string.settings_cache_limit_pill, limitText)
+                        },
+                        fontSize = 11.5.sp,
+                        color = scheme.onSurfaceVariant,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    if (knownUsage) {
+                        Text(
+                            text = stringResource(Res.string.settings_cache_percent, pct),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(palette.softSurface),
+                ) {
+                    if (knownUsage && ratio > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(ratio.coerceAtLeast(0.02f))
+                                .clip(CircleShape)
+                                .background(scheme.primary),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (open) {
+        SharedSettingsChoiceDialog(
+            title = dialogTitle,
+            supporting = if (knownUsage) {
+                stringResource(Res.string.settings_cache_limit_dialog_hint, usedText)
+            } else {
+                stringResource(Res.string.settings_cache_limit_dialog_hint_unknown)
+            },
+            options = limits.map { option ->
+                SharedChoiceOption(value = option, label = formatSize(option))
+            },
+            selected = limitBytes,
+            onSelect = onSelectLimit,
+            onDismiss = { open = false },
+            tabular = true,
+            dismissOnSelect = false,
+            dismissButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.settings_action_clear_cache),
+                    danger = true,
+                    enabled = usedBytes != 0L,
+                    onClick = {
+                        onClear()
+                        open = false
+                    },
+                )
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.settings_action_done),
+                    primary = true,
+                    onClick = { open = false },
+                )
+            },
+        )
+    }
+}
+
+/**
+ * Full-width segmented settings card matching Android `QualitySegmentedCard` (`ui.md` §6.4):
+ * header row with 36×36 badge above, full-width [SharedSlidingSegments] below that wraps to 2×2
+ * automatically on narrow widths or large font scales when [wrapFourToTwoByTwo] is enabled.
+ */
+@Composable
+fun SharedSegmentedSettingsCard(
+    shape: Shape,
+    icon: ImageVector,
+    tone: SharedSettingsTone,
+    title: String,
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    wrapFourToTwoByTwo: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val fontScale = LocalDensity.current.fontScale
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = palette.cardSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SharedSettingsToneBadge(icon = icon, tone = tone)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!supporting.isNullOrBlank()) {
+                        Text(
+                            text = supporting,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 48.dp),
+            ) {
+                val columns = if (wrapFourToTwoByTwo && labels.size == 4 && maxWidth < (312f * fontScale).dp) 2 else labels.size
+                SharedSlidingSegments(
+                    labels = labels,
+                    selected = selected,
+                    onSelect = onSelect,
+                    columns = columns,
+                )
+            }
+        }
+    }
 }

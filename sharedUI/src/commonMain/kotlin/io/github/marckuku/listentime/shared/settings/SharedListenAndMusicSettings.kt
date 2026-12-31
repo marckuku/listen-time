@@ -6,13 +6,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -39,11 +36,13 @@ import io.github.marckuku.listentime.core.media.HistoryUploadFeedback
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.account_quota_duration
+import io.github.marckuku.listentime.shared.generated.resources.account_quota_less_minute
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
-import io.github.marckuku.listentime.shared.generated.resources.action_clear
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_confirm_body
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_confirm_title
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_done
@@ -51,15 +50,14 @@ import io.github.marckuku.listentime.shared.generated.resources.history_upload_e
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_failed
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_off_hint
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_on_hint
-import io.github.marckuku.listentime.shared.generated.resources.history_upload_retry
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_sending
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_setting_error
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_sign_in
 import io.github.marckuku.listentime.shared.generated.resources.history_upload_title
+import io.github.marckuku.listentime.shared.generated.resources.history_upload_waiting
 import io.github.marckuku.listentime.shared.generated.resources.music_cache_hint
 import io.github.marckuku.listentime.shared.generated.resources.music_cache_limit_dialog_title
 import io.github.marckuku.listentime.shared.generated.resources.music_cache_section_label
-import io.github.marckuku.listentime.shared.generated.resources.music_cache_usage
 import io.github.marckuku.listentime.shared.generated.resources.music_download_quality
 import io.github.marckuku.listentime.shared.generated.resources.music_download_quality_hint
 import io.github.marckuku.listentime.shared.generated.resources.music_play_quality
@@ -69,12 +67,10 @@ import io.github.marckuku.listentime.shared.generated.resources.music_quality_lo
 import io.github.marckuku.listentime.shared.generated.resources.music_quality_standard
 import io.github.marckuku.listentime.shared.generated.resources.music_quality_super
 import io.github.marckuku.listentime.shared.generated.resources.plugins_title
-import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_retry
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_sync_now
 import io.github.marckuku.listentime.shared.generated.resources.settings_episode_cache
 import io.github.marckuku.listentime.shared.generated.resources.settings_episode_cache_hint
-import io.github.marckuku.listentime.shared.generated.resources.settings_episode_cache_usage
 import io.github.marckuku.listentime.shared.generated.resources.settings_listen_account_sync
 import io.github.marckuku.listentime.shared.generated.resources.settings_listen_settings
 import io.github.marckuku.listentime.shared.generated.resources.settings_me_plugins_empty
@@ -91,13 +87,13 @@ import io.github.marckuku.listentime.shared.generated.resources.settings_ximalay
 import io.github.marckuku.listentime.shared.generated.resources.settings_ximalaya_signed_out_hint
 import io.github.marckuku.listentime.shared.listen.SharedXimalayaAccountPanel
 import io.github.marckuku.listentime.shared.music.SharedPluginsScreen
-import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
-import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
+import io.github.marckuku.listentime.shared.ui.SharedSegmentedSettingsCard
+import io.github.marckuku.listentime.shared.ui.SharedSettingsAvatarBadge
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
-import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedStorageUsageSplicedCard
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.rememberSharedPageSlideSpec
@@ -148,13 +144,13 @@ fun SharedListenSettingsPanel(
 
     var showAccounts by rememberSaveable { mutableStateOf(false) }
     var showUploadConfirm by rememberSaveable { mutableStateOf(false) }
-    var showCacheLimitDialog by rememberSaveable { mutableStateOf(false) }
-    var showClearCacheDialog by rememberSaveable { mutableStateOf(false) }
-    var usedBytes by remember { mutableLongStateOf(0L) }
+    var usedBytes by remember { mutableLongStateOf(-1L) }
+
+    SharedBackHandler(enabled = showAccounts) { showAccounts = false }
 
     LaunchedEffect(showAccounts) {
         if (!showAccounts) {
-            usedBytes = runCatching { graph.episodeStreamCache.totalBytes() }.getOrDefault(0L)
+            usedBytes = runCatching { graph.episodeStreamCache.totalBytes() }.getOrDefault(-1L)
         }
     }
 
@@ -212,11 +208,23 @@ fun SharedListenSettingsPanel(
                     primary == null -> stringResource(Res.string.settings_ximalaya_signed_out_hint)
                     primary.expired -> stringResource(Res.string.settings_ximalaya_expired_summary, primary.uid)
                     else -> {
-                        val quotaText = primary.quota?.let { "${it.remainingSeconds / 60L} min" } ?: "--"
+                        val quotaText = primary.quota?.let { q ->
+                            val totalMinutes = (q.remainingSeconds.coerceAtLeast(0L)) / 60L
+                            if (totalMinutes <= 0L) {
+                                stringResource(Res.string.account_quota_less_minute)
+                            } else {
+                                stringResource(
+                                    Res.string.account_quota_duration,
+                                    (totalMinutes / 60L).toString(),
+                                    (totalMinutes % 60L).toString(),
+                                )
+                            }
+                        } ?: "--"
                         stringResource(Res.string.settings_ximalaya_primary_summary, primary.uid, quotaText)
                     }
                 }
             }
+            val avatarInitial = primary?.uid?.takeLast(1)
 
             Column(
                 modifier = Modifier
@@ -235,8 +243,12 @@ fun SharedListenSettingsPanel(
                     item { shape ->
                         SharedSplicedSettingsRow(
                             shape = shape,
-                            icon = SharedIcons.Outlined.Person,
-                            tone = accountTone,
+                            leading = {
+                                SharedSettingsAvatarBadge(
+                                    initial = avatarInitial,
+                                    tone = accountTone,
+                                )
+                            },
                             title = stringResource(Res.string.settings_ximalaya_account),
                             supporting = accountSummary,
                             showChevron = true,
@@ -244,21 +256,14 @@ fun SharedListenSettingsPanel(
                         )
                     }
                     item { shape ->
-                        val uploadHint = when {
-                            uploadState.consentError -> stringResource(Res.string.history_upload_setting_error)
-                            uploadState.sending -> stringResource(Res.string.history_upload_sending)
-                            uploadState.feedback == HistoryUploadFeedback.Uploaded -> stringResource(Res.string.history_upload_done)
-                            uploadState.feedback == HistoryUploadFeedback.Failed -> stringResource(Res.string.history_upload_failed)
-                            uploadState.feedback == HistoryUploadFeedback.SignIn -> stringResource(Res.string.history_upload_sign_in)
-                            uploadState.enabled -> stringResource(Res.string.history_upload_on_hint)
-                            else -> stringResource(Res.string.history_upload_off_hint)
-                        }
                         SharedSplicedSettingsRow(
                             shape = shape,
                             icon = SharedIcons.Outlined.CloudUpload,
                             tone = SharedSettingsTone.Listen,
                             title = stringResource(Res.string.history_upload_title),
-                            supporting = uploadHint,
+                            supporting = stringResource(
+                                if (uploadState.enabled) Res.string.history_upload_on_hint else Res.string.history_upload_off_hint,
+                            ),
                             enabled = uploadState.ready && !uploadState.saving,
                             checked = uploadState.enabled,
                             onClick = {
@@ -274,35 +279,58 @@ fun SharedListenSettingsPanel(
                                 SharedXmSwitch(
                                     checked = uploadState.enabled,
                                     enabled = uploadState.ready && !uploadState.saving,
-                                    onCheckedChange = { enable ->
-                                        if (enable) showUploadConfirm = true else graph.historyUploader.setEnabled(false)
-                                    },
+                                    onCheckedChange = null,
                                 )
                             },
                         )
                     }
-                    if (uploadState.enabled || uploadState.consentError) {
+                    if (uploadState.consentError) {
                         item { shape ->
                             SharedSplicedSettingsRow(
                                 shape = shape,
                                 icon = SharedIcons.Outlined.Sync,
-                                tone = SharedSettingsTone.Neutral,
-                                title = stringResource(Res.string.history_upload_retry),
-                                enabled = !uploadState.sending && !uploadState.saving,
-                                onClick = {
-                                    if (uploadState.consentError) graph.historyUploader.retryConsent()
-                                    else graph.historyUploader.retry()
-                                },
+                                tone = SharedSettingsTone.Danger,
+                                statusDotColor = MaterialTheme.colorScheme.error,
+                                title = stringResource(Res.string.history_upload_setting_error),
+                                enabled = !uploadState.saving,
+                                onClick = { graph.historyUploader.retryConsent() },
                                 trailing = {
                                     SharedSettingsPillButton(
-                                        label = stringResource(
-                                            if (uploadState.consentError) Res.string.settings_action_retry else Res.string.settings_action_sync_now,
-                                        ),
+                                        label = stringResource(Res.string.settings_action_retry),
+                                        enabled = !uploadState.saving,
+                                        onClick = { graph.historyUploader.retryConsent() },
+                                    )
+                                },
+                            )
+                        }
+                    } else if (uploadState.enabled) {
+                        item { shape ->
+                            val statusTitle = when {
+                                uploadState.sending -> stringResource(Res.string.history_upload_sending)
+                                uploadState.feedback == HistoryUploadFeedback.Uploaded -> stringResource(Res.string.history_upload_done)
+                                uploadState.feedback == HistoryUploadFeedback.Failed -> stringResource(Res.string.history_upload_failed)
+                                uploadState.feedback == HistoryUploadFeedback.SignIn -> stringResource(Res.string.history_upload_sign_in)
+                                else -> stringResource(Res.string.history_upload_waiting)
+                            }
+                            val dotColor = when {
+                                uploadState.feedback == HistoryUploadFeedback.Failed ||
+                                    uploadState.feedback == HistoryUploadFeedback.SignIn -> MaterialTheme.colorScheme.error
+                                uploadState.sending || uploadState.feedback == HistoryUploadFeedback.Uploaded -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Sync,
+                                tone = SharedSettingsTone.Neutral,
+                                statusDotColor = dotColor,
+                                title = statusTitle,
+                                enabled = !uploadState.sending && !uploadState.saving,
+                                onClick = { graph.historyUploader.retry() },
+                                trailing = {
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.settings_action_sync_now),
                                         enabled = !uploadState.sending && !uploadState.saving,
-                                        onClick = {
-                                            if (uploadState.consentError) graph.historyUploader.retryConsent()
-                                            else graph.historyUploader.retry()
-                                        },
+                                        onClick = { graph.historyUploader.retry() },
                                     )
                                 },
                             )
@@ -312,38 +340,27 @@ fun SharedListenSettingsPanel(
 
                 SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_storage_cache)) {
                     item { shape ->
-                        SharedSplicedSettingsRow(
+                        SharedStorageUsageSplicedCard(
                             shape = shape,
-                            icon = SharedIcons.Outlined.Storage,
-                            tone = SharedSettingsTone.Amber,
                             title = stringResource(Res.string.settings_episode_cache),
-                            supporting = stringResource(
-                                Res.string.settings_episode_cache_usage,
-                                formatStorageSize(usedBytes),
-                                formatStorageSize(limitBytes),
-                            ) + " · " + stringResource(Res.string.settings_episode_cache_hint),
-                            endValue = formatStorageSize(limitBytes),
-                            showDropdownCaret = true,
-                            onClick = { showCacheLimitDialog = true },
-                        )
-                    }
-                    item { shape ->
-                        val hasCache = usedBytes > 0L
-                        SharedSplicedSettingsRow(
-                            shape = shape,
-                            icon = SharedIcons.Outlined.Delete,
-                            tone = SharedSettingsTone.Danger,
-                            title = stringResource(Res.string.settings_action_clear),
-                            supporting = formatStorageSize(usedBytes),
-                            enabled = hasCache,
-                            onClick = if (hasCache) ({ showClearCacheDialog = true }) else null,
-                            trailing = {
-                                SharedSettingsPillButton(
-                                    label = stringResource(Res.string.settings_action_clear),
-                                    danger = true,
-                                    enabled = hasCache,
-                                    onClick = { showClearCacheDialog = true },
-                                )
+                            supporting = stringResource(Res.string.settings_episode_cache_hint),
+                            dialogTitle = stringResource(Res.string.settings_episode_cache),
+                            usedBytes = usedBytes,
+                            limitBytes = limitBytes,
+                            limits = SharedCacheLimitsStore.LimitOptionsBytes,
+                            formatSize = ::formatStorageSize,
+                            onSelectLimit = { bytes ->
+                                graph.cacheLimits.setEpisodeLimitBytes(bytes)
+                                scope.launch {
+                                    graph.episodeStreamCache.setLimitBytes(bytes)
+                                    usedBytes = runCatching { graph.episodeStreamCache.totalBytes() }.getOrDefault(-1L)
+                                }
+                            },
+                            onClear = {
+                                scope.launch {
+                                    graph.episodeStreamCache.clear()
+                                    usedBytes = 0L
+                                }
                             },
                         )
                     }
@@ -360,6 +377,7 @@ fun SharedListenSettingsPanel(
             dismissButton = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
+                    neutral = true,
                     onClick = { showUploadConfirm = false },
                 )
             },
@@ -370,61 +388,6 @@ fun SharedListenSettingsPanel(
                     onClick = {
                         showUploadConfirm = false
                         graph.historyUploader.setEnabled(true)
-                    },
-                )
-            },
-        )
-    }
-
-    if (showCacheLimitDialog) {
-        SharedSettingsChoiceDialog(
-            title = stringResource(Res.string.settings_episode_cache),
-            supporting = stringResource(Res.string.settings_episode_cache_hint),
-            options = SharedCacheLimitsStore.LimitOptionsBytes.map { bytes ->
-                SharedChoiceOption(value = bytes, label = formatStorageSize(bytes))
-            },
-            selected = limitBytes,
-            tabular = true,
-            onSelect = { bytes ->
-                graph.cacheLimits.setEpisodeLimitBytes(bytes)
-                scope.launch {
-                    graph.episodeStreamCache.setLimitBytes(bytes)
-                    usedBytes = runCatching { graph.episodeStreamCache.totalBytes() }.getOrDefault(0L)
-                }
-            },
-            onDismiss = { showCacheLimitDialog = false },
-        )
-    }
-
-    if (showClearCacheDialog) {
-        XmAlertDialog(
-            onDismissRequest = { showClearCacheDialog = false },
-            title = { Text(stringResource(Res.string.settings_episode_cache)) },
-            text = {
-                Text(
-                    stringResource(
-                        Res.string.settings_episode_cache_usage,
-                        formatStorageSize(usedBytes),
-                        formatStorageSize(limitBytes),
-                    ),
-                )
-            },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    onClick = { showClearCacheDialog = false },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_clear),
-                    danger = true,
-                    onClick = {
-                        showClearCacheDialog = false
-                        scope.launch {
-                            graph.episodeStreamCache.clear()
-                            usedBytes = 0L
-                        }
                     },
                 )
             },
@@ -453,13 +416,13 @@ fun SharedMusicSettingsPanel(
     val slideSpec = rememberSharedPageSlideSpec()
 
     var showPlugins by rememberSaveable { mutableStateOf(false) }
-    var showCacheLimitDialog by rememberSaveable { mutableStateOf(false) }
-    var showClearCacheDialog by rememberSaveable { mutableStateOf(false) }
-    var usedBytes by remember { mutableLongStateOf(0L) }
+    var usedBytes by remember { mutableLongStateOf(-1L) }
+
+    SharedBackHandler(enabled = showPlugins) { showPlugins = false }
 
     LaunchedEffect(showPlugins) {
         if (!showPlugins) {
-            usedBytes = runCatching { graph.musicStreamCache.totalBytes() }.getOrDefault(0L)
+            usedBytes = runCatching { graph.musicStreamCache.totalBytes() }.getOrDefault(-1L)
         }
     }
 
@@ -526,137 +489,61 @@ fun SharedMusicSettingsPanel(
 
                 SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_music_section_quality)) {
                     item { shape ->
-                        SharedSplicedSettingsRow(
+                        SharedSegmentedSettingsCard(
                             shape = shape,
                             icon = SharedIcons.Outlined.GraphicEq,
                             tone = SharedSettingsTone.Music,
                             title = stringResource(Res.string.music_play_quality),
                             supporting = stringResource(Res.string.music_play_quality_hint),
-                            trailing = {
-                                Box(Modifier.width(260.dp)) {
-                                    SharedSlidingSegments(
-                                        labels = qualityLabels,
-                                        selected = qualities.indexOf(playQuality).coerceAtLeast(0),
-                                        onSelect = { idx -> graph.musicQuality.setPlay(qualities[idx]) },
-                                    )
-                                }
-                            },
+                            labels = qualityLabels,
+                            selected = qualities.indexOf(playQuality).coerceAtLeast(0),
+                            onSelect = { idx -> graph.musicQuality.setPlay(qualities[idx]) },
+                            wrapFourToTwoByTwo = true,
                         )
                     }
                     item { shape ->
-                        SharedSplicedSettingsRow(
+                        SharedSegmentedSettingsCard(
                             shape = shape,
                             icon = SharedIcons.Outlined.Download,
                             tone = SharedSettingsTone.Listen,
                             title = stringResource(Res.string.music_download_quality),
                             supporting = stringResource(Res.string.music_download_quality_hint),
-                            trailing = {
-                                Box(Modifier.width(260.dp)) {
-                                    SharedSlidingSegments(
-                                        labels = qualityLabels,
-                                        selected = qualities.indexOf(downloadQuality).coerceAtLeast(0),
-                                        onSelect = { idx -> graph.musicQuality.setDownload(qualities[idx]) },
-                                    )
-                                }
-                            },
+                            labels = qualityLabels,
+                            selected = qualities.indexOf(downloadQuality).coerceAtLeast(0),
+                            onSelect = { idx -> graph.musicQuality.setDownload(qualities[idx]) },
+                            wrapFourToTwoByTwo = true,
                         )
                     }
                 }
 
                 SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_storage_cache)) {
                     item { shape ->
-                        SharedSplicedSettingsRow(
+                        SharedStorageUsageSplicedCard(
                             shape = shape,
-                            icon = SharedIcons.Outlined.Storage,
-                            tone = SharedSettingsTone.Amber,
                             title = stringResource(Res.string.music_cache_section_label),
-                            supporting = stringResource(
-                                Res.string.music_cache_usage,
-                                formatStorageSize(usedBytes),
-                                formatStorageSize(limitBytes),
-                            ) + " · " + stringResource(Res.string.music_cache_hint),
-                            endValue = formatStorageSize(limitBytes),
-                            showDropdownCaret = true,
-                            onClick = { showCacheLimitDialog = true },
-                        )
-                    }
-                    item { shape ->
-                        val hasCache = usedBytes > 0L
-                        SharedSplicedSettingsRow(
-                            shape = shape,
-                            icon = SharedIcons.Outlined.Delete,
-                            tone = SharedSettingsTone.Danger,
-                            title = stringResource(Res.string.settings_action_clear),
-                            supporting = formatStorageSize(usedBytes),
-                            enabled = hasCache,
-                            onClick = if (hasCache) ({ showClearCacheDialog = true }) else null,
-                            trailing = {
-                                SharedSettingsPillButton(
-                                    label = stringResource(Res.string.settings_action_clear),
-                                    danger = true,
-                                    enabled = hasCache,
-                                    onClick = { showClearCacheDialog = true },
-                                )
+                            supporting = stringResource(Res.string.music_cache_hint),
+                            dialogTitle = stringResource(Res.string.music_cache_limit_dialog_title),
+                            usedBytes = usedBytes,
+                            limitBytes = limitBytes,
+                            limits = SharedCacheLimitsStore.LimitOptionsBytes,
+                            formatSize = ::formatStorageSize,
+                            onSelectLimit = { bytes ->
+                                graph.cacheLimits.setMusicLimitBytes(bytes)
+                                scope.launch {
+                                    graph.musicStreamCache.setLimitBytes(bytes)
+                                    usedBytes = runCatching { graph.musicStreamCache.totalBytes() }.getOrDefault(-1L)
+                                }
+                            },
+                            onClear = {
+                                scope.launch {
+                                    graph.musicStreamCache.clear()
+                                    usedBytes = 0L
+                                }
                             },
                         )
                     }
                 }
             }
         }
-    }
-
-    if (showCacheLimitDialog) {
-        SharedSettingsChoiceDialog(
-            title = stringResource(Res.string.music_cache_limit_dialog_title),
-            supporting = stringResource(Res.string.music_cache_hint),
-            options = SharedCacheLimitsStore.LimitOptionsBytes.map { bytes ->
-                SharedChoiceOption(value = bytes, label = formatStorageSize(bytes))
-            },
-            selected = limitBytes,
-            tabular = true,
-            onSelect = { bytes ->
-                graph.cacheLimits.setMusicLimitBytes(bytes)
-                scope.launch {
-                    graph.musicStreamCache.setLimitBytes(bytes)
-                    usedBytes = runCatching { graph.musicStreamCache.totalBytes() }.getOrDefault(0L)
-                }
-            },
-            onDismiss = { showCacheLimitDialog = false },
-        )
-    }
-
-    if (showClearCacheDialog) {
-        XmAlertDialog(
-            onDismissRequest = { showClearCacheDialog = false },
-            title = { Text(stringResource(Res.string.music_cache_section_label)) },
-            text = {
-                Text(
-                    stringResource(
-                        Res.string.music_cache_usage,
-                        formatStorageSize(usedBytes),
-                        formatStorageSize(limitBytes),
-                    ),
-                )
-            },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    onClick = { showClearCacheDialog = false },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_clear),
-                    danger = true,
-                    onClick = {
-                        showClearCacheDialog = false
-                        scope.launch {
-                            graph.musicStreamCache.clear()
-                            usedBytes = 0L
-                        }
-                    },
-                )
-            },
-        )
     }
 }

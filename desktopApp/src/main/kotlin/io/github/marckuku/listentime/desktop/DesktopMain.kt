@@ -75,6 +75,7 @@ import io.github.marckuku.listentime.shared.generated.resources.plugin_install_s
 import io.github.marckuku.listentime.shared.generated.resources.plugin_installed
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
+import io.github.marckuku.listentime.shared.SharedBackDispatcher
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import io.github.marckuku.listentime.shared.settings.SharedContentModule
 import io.github.marckuku.listentime.shared.ui.SharedTextInputFocusTracker
@@ -175,8 +176,10 @@ fun main() {
         var restoringDroppedBackup by remember { mutableStateOf(false) }
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
         var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
+        var librarySearchTriggerNonce by remember { mutableIntStateOf(0) }
         var toggleRailNonce by remember { mutableIntStateOf(0) }
         val focusTracker = remember { SharedTextInputFocusTracker() }
+        val backDispatcher = remember { SharedBackDispatcher() }
         var clearFocusNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
         val uiScope = rememberCoroutineScope()
@@ -504,6 +507,10 @@ fun main() {
                                         bookDetailStack = listOf(DesktopBookRoute.Search)
                                     }
                                 }
+                                DesktopTab.Library -> {
+                                    libraryDetailStack = emptyList()
+                                    librarySearchTriggerNonce++
+                                }
                                 else -> {
                                     selectedTab = DesktopTab.Discover
                                     listenDetailStack = emptyList()
@@ -523,6 +530,7 @@ fun main() {
                             when {
                                 activeReaderSession != null -> activeReaderSession = null
                                 showPlayerOverlay -> showPlayerOverlay = false
+                                backDispatcher.dispatch() -> Unit
                                 selectedTab == DesktopTab.Book && bookDetailStack.isNotEmpty() ->
                                     bookDetailStack = bookDetailStack.dropLast(1)
                                 selectedTab == DesktopTab.Music && musicDetailStack.isNotEmpty() ->
@@ -671,6 +679,7 @@ fun main() {
                 onRequestImportBookSourceFile = { pickBookSourceFile(window) },
                 onRequestImportPluginFile = { pickPluginFile(window) },
                 onOpenExternalUrl = ::openExternalUrl,
+                onRevealPath = ::revealPathInFileManager,
                 onPickBackupExportPath = {
                     val title = getString(Res.string.backup_save_dialog_title)
                     withContext(Dispatchers.IO) {
@@ -692,8 +701,10 @@ fun main() {
                 },
                 searchTriggerNonce = searchTriggerNonce,
                 musicSearchTriggerNonce = musicSearchTriggerNonce,
+                librarySearchTriggerNonce = librarySearchTriggerNonce,
                 toggleRailNonce = toggleRailNonce,
                 focusTracker = focusTracker,
+                backDispatcher = backDispatcher,
                 clearFocusNonce = clearFocusNonce,
                 showPlayerOverlay = showPlayerOverlay,
                 onShowPlayerOverlay = { showPlayerOverlay = it },
@@ -819,4 +830,35 @@ private fun saveFileWithNativeDialog(owner: Frame, title: String, defaultFileNam
     val rawName = dialog.file ?: return null
     val finalName = if (rawName.endsWith(".zip", ignoreCase = true)) rawName else "$rawName.zip"
     return File(dir, finalName)
+}
+
+private fun revealPathInFileManager(path: String) {
+    runCatching {
+        val target = File(path)
+        if (!target.exists()) return
+        when (DesktopOs.current) {
+            DesktopOs.Mac -> {
+                if (target.isDirectory) {
+                    ProcessBuilder("open", target.absolutePath).start()
+                } else {
+                    ProcessBuilder("open", "-R", target.absolutePath).start()
+                }
+            }
+            DesktopOs.Windows -> {
+                if (target.isDirectory) {
+                    Desktop.getDesktop().open(target)
+                } else {
+                    ProcessBuilder("explorer.exe", "/select,${target.absolutePath}").start()
+                }
+            }
+            DesktopOs.Linux -> {
+                val dir = if (target.isDirectory) target else target.parentFile ?: target
+                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                    Desktop.getDesktop().open(dir)
+                } else {
+                    ProcessBuilder("xdg-open", dir.absolutePath).start()
+                }
+            }
+        }
+    }
 }

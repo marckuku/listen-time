@@ -25,18 +25,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.marckuku.listentime.shared.ui.SharedThinSlider
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +69,7 @@ import io.github.marckuku.listentime.core.designsystem.XmColors
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.about_app_name
@@ -234,7 +233,7 @@ fun SharedAppearancePanel(
                     checked = oledBlack,
                     onClick = { onOledBlack(!oledBlack) },
                     trailing = {
-                        SharedXmSwitch(checked = oledBlack, onCheckedChange = onOledBlack)
+                        SharedXmSwitch(checked = oledBlack, onCheckedChange = null)
                     },
                 )
             }
@@ -580,16 +579,17 @@ private fun SharedColorEditorDialog(
         dismissButton = {
             SharedSettingsPillButton(
                 label = stringResource(Res.string.action_cancel),
+                neutral = true,
                 onClick = onDismiss,
             )
         },
         confirmButton = {
-            Button(
-                onClick = { onApply(draft) },
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.appearance_color_apply),
+                primary = true,
                 enabled = valid,
-            ) {
-                Text(stringResource(Res.string.appearance_color_apply))
-            }
+                onClick = { onApply(draft) },
+            )
         },
     )
 }
@@ -651,18 +651,57 @@ private fun pickSv(pos: Offset, size: IntSize, onPick: (Float, Float) -> Unit) {
 private fun SharedHueSlider(hue: Float, onPick: (Float) -> Unit) {
     val rainbow = remember { Brush.horizontalGradient(List(13) { Color.hsv(it * 30f, 1f, 1f) }) }
     val desc = stringResource(Res.string.appearance_hue)
-    Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(rainbow))
-        Slider(
-            value = hue,
-            onValueChange = onPick,
-            valueRange = 0f..360f,
-            colors = SliderDefaults.colors(
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-            ),
-            modifier = Modifier.semantics { contentDescription = desc },
-        )
+    var barWidth by remember { mutableStateOf(0) }
+    val thumbColor = hsvColor(hue, 1f, 1f)
+
+    fun emit(x: Float) {
+        if (barWidth <= 0) return
+        val fraction = (x / barWidth.toFloat()).coerceIn(0f, 1f)
+        onPick(fraction * 360f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .onSizeChanged { barWidth = it.width }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    emit(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        emit(change.position.x)
+                        change.consume()
+                    }
+                }
+            }
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val trackH = 12.dp.toPx()
+            val trackTop = (size.height - trackH) / 2f
+            val r = trackH / 2f
+            drawRoundRect(
+                brush = rainbow,
+                topLeft = Offset(0f, trackTop),
+                size = Size(size.width, trackH),
+                cornerRadius = CornerRadius(r, r),
+            )
+            val thumbR = 10.dp.toPx()
+            val cx = ((hue / 360f).coerceIn(0f, 1f) * (size.width - thumbR * 2f)) + thumbR
+            val center = Offset(cx, size.height / 2f)
+            drawCircle(Color.Black.copy(alpha = 0.22f), radius = thumbR + 1.5.dp.toPx(), center = center)
+            drawCircle(Color.White, radius = thumbR, center = center)
+            drawCircle(thumbColor, radius = thumbR - 3.dp.toPx(), center = center)
+        }
     }
 }
 
@@ -726,9 +765,18 @@ private fun SharedTextSizeDialog(
     onScale: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
     val density = LocalDensity.current
-    val percent = (scale * 100f).roundToInt().coerceIn(80, 150)
+    var draftScale by remember(scale) { mutableFloatStateOf(scale.coerceIn(SharedMinTextScale, SharedMaxTextScale)) }
+    val percent = (draftScale * 100f).roundToInt().coerceIn(80, 150)
+    val presets = remember { listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.25f, 1.50f) }
+
+    fun applyStepped(next: Float) {
+        val stepped = ((next * 20f).roundToInt() / 20f).coerceIn(SharedMinTextScale, SharedMaxTextScale)
+        draftScale = stepped
+        onScale(stepped)
+    }
 
     XmAlertDialog(
         onDismissRequest = onDismiss,
@@ -738,7 +786,7 @@ private fun SharedTextSizeDialog(
                 Text(
                     text = stringResource(Res.string.appearance_text_size_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -746,7 +794,7 @@ private fun SharedTextSizeDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     CompositionLocalProvider(
-                        LocalDensity provides Density(density.density, fontScale = scale),
+                        LocalDensity provides Density(density.density, fontScale = draftScale),
                     ) {
                         Text(
                             text = stringResource(Res.string.appearance_text_preview),
@@ -760,33 +808,100 @@ private fun SharedTextSizeDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    SharedSettingsPillButton(
+                        label = "−5%", // ui-text: data
+                        neutral = true,
+                        enabled = draftScale > SharedMinTextScale + 0.005f,
+                        onClick = { applyStepped(draftScale - 0.05f) },
+                    )
                     Text(
                         text = stringResource(Res.string.appearance_text_size_value, percent),
-                        style = MaterialTheme.typography.titleMedium.sharedTabular(),
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.primary,
+                        style = MaterialTheme.typography.headlineSmall.sharedTabular(),
                     )
                     SharedSettingsPillButton(
-                        label = stringResource(Res.string.appearance_text_size_reset),
-                        enabled = abs(scale - 1f) > 0.01f,
-                        onClick = { onScale(1f) },
+                        label = "+5%", // ui-text: data
+                        neutral = true,
+                        enabled = draftScale < SharedMaxTextScale - 0.005f,
+                        onClick = { applyStepped(draftScale + 0.05f) },
                     )
                 }
-                SharedThinSlider(
-                    value = scale.coerceIn(SharedMinTextScale, SharedMaxTextScale),
-                    onValueChange = { raw ->
-                        val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(SharedMinTextScale, SharedMaxTextScale)
-                        onScale(stepped)
-                    },
-                    valueRange = SharedMinTextScale..SharedMaxTextScale,
-                    steps = 13,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SharedThinSlider(
+                        value = draftScale,
+                        onValueChange = { raw ->
+                            draftScale = ((raw * 20f).roundToInt() / 20f).coerceIn(SharedMinTextScale, SharedMaxTextScale)
+                        },
+                        onValueChangeFinished = { onScale(draftScale) },
+                        valueRange = SharedMinTextScale..SharedMaxTextScale,
+                        steps = 13,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        listOf("80%", "100%", "125%", "150%").forEach { tick ->
+                            Text(
+                                text = tick, // ui-text: data
+                                style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            row.forEach { preset ->
+                                val selected = abs(draftScale - preset) < 0.01f
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) scheme.primaryContainer else palette.softSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .sharedQuietSelectable(
+                                            selected = selected,
+                                            role = Role.RadioButton,
+                                            onClick = { applyStepped(preset) },
+                                        ),
+                                ) {
+                                    Text(
+                                        text = "${(preset * 100f).roundToInt()}%", // ui-text: data
+                                        style = MaterialTheme.typography.labelLarge.sharedTabular(),
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        },
+        dismissButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.appearance_text_size_reset),
+                neutral = true,
+                enabled = abs(draftScale - 1f) > 0.01f,
+                onClick = { applyStepped(1f) },
+            )
         },
         confirmButton = {
             SharedSettingsPillButton(
                 label = stringResource(Res.string.action_confirm),
                 primary = true,
-                onClick = onDismiss,
+                onClick = {
+                    if (abs(draftScale - scale) > 0.005f) onScale(draftScale)
+                    onDismiss()
+                },
             )
         },
     )
@@ -806,6 +921,8 @@ fun SharedAboutPanel(
     val motion = MaterialTheme.motionScheme
     val slideSpec = rememberSharedPageSlideSpec()
     var showLicenses by rememberSaveable { mutableStateOf(false) }
+
+    SharedBackHandler(enabled = showLicenses) { showLicenses = false }
 
     AnimatedContent(
         targetState = showLicenses,
@@ -828,7 +945,7 @@ fun SharedAboutPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 96.dp),
+                    .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(

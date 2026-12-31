@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReadMode
+import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
@@ -58,6 +59,7 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
@@ -73,12 +75,25 @@ import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_scroll
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_slide
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_font_size
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent_none
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent_one
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent_two
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_justify
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_keep_screen_on
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_letter_spacing
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_line_spacing
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_margin_horizontal
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_paragraph_spacing
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_auto
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_label
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_single
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_spread
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_bold
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_light
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_medium
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_normal
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_clear_body
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_clear_title
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_concurrency
@@ -95,6 +110,7 @@ import io.github.marckuku.listentime.shared.generated.resources.book_settings_pr
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_preview_adjust
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_preview_label
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_preview_sample
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_reset_done
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_reset_reader
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_section_cache
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_section_layout
@@ -113,6 +129,7 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_pitch
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_settings_title
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_speed
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_http
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_multi_role
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_system
 import io.github.marckuku.listentime.shared.generated.resources.purify_after
 import io.github.marckuku.listentime.shared.generated.resources.purify_before
@@ -137,6 +154,7 @@ import io.github.marckuku.listentime.shared.generated.resources.purify_title
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear
 import io.github.marckuku.listentime.shared.generated.resources.settings_book_settings
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
+import io.github.marckuku.listentime.shared.ui.SharedSegmentedSettingsCard
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceRow
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -152,8 +170,10 @@ import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedBackTransform
 import io.github.marckuku.listentime.shared.ui.sharedOpenTransform
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private enum class BookSettingsSubPage {
@@ -190,11 +210,13 @@ fun SharedBookSettingsPanel(
     graph: AppGraph,
     narration: SharedBookNarrationCoordinator? = null,
     onRequestImportSourceFile: (() -> Unit)? = null,
+    onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val sources by graph.books.sources.collectAsState()
     val httpTtsSources by graph.books.httpTtsSources.collectAsState()
     val settings by graph.books.readerSettings.collectAsState()
+    val aiConfig by graph.aiSettings.config.collectAsState()
     val purifyEnabled by graph.books.purificationEnabled.collectAsState()
     val removeDup by graph.books.removeDuplicateTitle.collectAsState()
     val purifyRules by graph.books.purificationRules.collectAsState()
@@ -217,6 +239,10 @@ fun SharedBookSettingsPanel(
         if (subPage == BookSettingsSubPage.Overview) {
             cacheBytes = runCatching { graph.books.chapterCacheTotalBytes() }.getOrDefault(0L)
         }
+    }
+
+    SharedBackHandler(enabled = subPage != BookSettingsSubPage.Overview) {
+        subPage = BookSettingsSubPage.Overview
     }
 
     AnimatedContent(
@@ -269,12 +295,15 @@ fun SharedBookSettingsPanel(
             BookSettingsSubPage.Overview -> {
                 val enabledTextSources = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
                 val activeHttpTts = settings.ttsHttpSourceId?.let { id -> httpTtsSources.firstOrNull { it.id == id } }
-                val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
-                    val spk = activeHttpTts.activeSpeaker()
-                    val name = if (spk != null) "${activeHttpTts.name} · ${spk.speakerName}" else activeHttpTts.name
-                    stringResource(Res.string.book_tts_summary_http, name, settings.ttsSpeechRate)
-                } else {
-                    stringResource(Res.string.book_tts_summary_system, settings.ttsSpeechRate)
+                val ttsSummary = when {
+                    aiConfig.isConfigured && aiConfig.multiRoleEnabled ->
+                        stringResource(Res.string.book_tts_summary_multi_role, settings.ttsSpeechRate)
+                    settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null -> {
+                        val spk = activeHttpTts.activeSpeaker()
+                        val name = if (spk != null) "${activeHttpTts.name} · ${spk.speakerName}" else activeHttpTts.name
+                        stringResource(Res.string.book_tts_summary_http, name, settings.ttsSpeechRate)
+                    }
+                    else -> stringResource(Res.string.book_tts_summary_system, settings.ttsSpeechRate)
                 }
 
                 Column(
@@ -354,34 +383,28 @@ fun SharedBookSettingsPanel(
                             )
                         }
                         item { shape ->
-                            SharedSplicedSettingsRow(
+                            SharedSegmentedSettingsCard(
                                 shape = shape,
                                 icon = SharedIcons.Outlined.MenuBook,
                                 tone = SharedSettingsTone.Book,
                                 title = stringResource(Res.string.book_reader_two_page_label),
-                                trailing = {
-                                    Box(Modifier.width(236.dp)) {
-                                        SharedSlidingSegments(
-                                            labels = listOf(
-                                                stringResource(Res.string.book_reader_two_page_auto),
-                                                stringResource(Res.string.book_reader_two_page_single),
-                                                stringResource(Res.string.book_reader_two_page_spread),
-                                            ),
-                                            selected = when (settings.twoPageMode) {
-                                                ReaderTwoPageMode.Auto -> 0
-                                                ReaderTwoPageMode.Single -> 1
-                                                ReaderTwoPageMode.Always -> 2
-                                            },
-                                            onSelect = { idx ->
-                                                graph.books.updateReaderSettings {
-                                                    it.copy(
-                                                        twoPageMode = when (idx) {
-                                                            0 -> ReaderTwoPageMode.Auto
-                                                            1 -> ReaderTwoPageMode.Single
-                                                            else -> ReaderTwoPageMode.Always
-                                                        },
-                                                    )
-                                                }
+                                labels = listOf(
+                                    stringResource(Res.string.book_reader_two_page_auto),
+                                    stringResource(Res.string.book_reader_two_page_single),
+                                    stringResource(Res.string.book_reader_two_page_spread),
+                                ),
+                                selected = when (settings.twoPageMode) {
+                                    ReaderTwoPageMode.Auto -> 0
+                                    ReaderTwoPageMode.Single -> 1
+                                    ReaderTwoPageMode.Always -> 2
+                                },
+                                onSelect = { idx ->
+                                    graph.books.updateReaderSettings {
+                                        it.copy(
+                                            twoPageMode = when (idx) {
+                                                0 -> ReaderTwoPageMode.Auto
+                                                1 -> ReaderTwoPageMode.Single
+                                                else -> ReaderTwoPageMode.Always
                                             },
                                         )
                                     }
@@ -399,7 +422,7 @@ fun SharedBookSettingsPanel(
                                 trailing = {
                                     SharedXmSwitch(
                                         checked = settings.showFooterInfo,
-                                        onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(showFooterInfo = on) } },
+                                        onCheckedChange = null,
                                     )
                                 },
                             )
@@ -415,7 +438,7 @@ fun SharedBookSettingsPanel(
                                 trailing = {
                                     SharedXmSwitch(
                                         checked = settings.keepScreenOn,
-                                        onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(keepScreenOn = on) } },
+                                        onCheckedChange = null,
                                     )
                                 },
                             )
@@ -431,7 +454,7 @@ fun SharedBookSettingsPanel(
                                 trailing = {
                                     SharedXmSwitch(
                                         checked = settings.immersiveStatusBar,
-                                        onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(immersiveStatusBar = on) } },
+                                        onCheckedChange = null,
                                     )
                                 },
                             )
@@ -462,6 +485,9 @@ fun SharedBookSettingsPanel(
                                             ttsAutoNextChapter = cur.ttsAutoNextChapter,
                                             ttsFollowPage = cur.ttsFollowPage,
                                         )
+                                    }
+                                    scope.launch {
+                                        onShowMessage?.invoke(getString(Res.string.book_settings_reset_done))
                                     }
                                 },
                             )
@@ -536,35 +562,118 @@ fun SharedBookSettingsPanel(
             onDismissRequest = { showTypographyDialog = false },
             title = { Text(stringResource(Res.string.book_settings_section_layout)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val fontSizeLabel = stringResource(Res.string.book_reader_font_size)
-                    val fontSizeValue = "${settings.fontSizeSp.toInt()} sp"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(text = fontSizeLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = fontSizeValue, style = MaterialTheme.typography.labelLarge)
+                        Text(text = "${settings.fontSizeSp.toInt()} sp", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
                     }
                     SharedThinSlider(
-                        value = settings.fontSizeSp,
+                        value = settings.fontSizeSp.coerceIn(12f, 36f),
                         onValueChange = { next ->
-                            graph.books.updateReaderSettings { it.copy(fontSizeSp = next.coerceIn(12f, 32f)) }
+                            graph.books.updateReaderSettings { it.copy(fontSizeSp = next.coerceIn(12f, 36f)) }
                         },
-                        valueRange = 12f..32f,
+                        valueRange = 12f..36f,
                         label = fontSizeLabel,
                     )
+
+                    Text(text = stringResource(Res.string.book_reader_weight), style = MaterialTheme.typography.labelLarge)
+                    SharedSlidingSegments(
+                        labels = listOf(
+                            stringResource(Res.string.book_reader_weight_light),
+                            stringResource(Res.string.book_reader_weight_normal),
+                            stringResource(Res.string.book_reader_weight_medium),
+                            stringResource(Res.string.book_reader_weight_bold),
+                        ),
+                        selected = ReaderFontWeight.entries.indexOf(settings.fontWeight).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            graph.books.updateReaderSettings { it.copy(fontWeight = ReaderFontWeight.entries[idx]) }
+                        },
+                    )
+
                     val lineSpacingLabel = stringResource(Res.string.book_reader_line_spacing)
-                    val lineSpacingValue = "${formatOneDecimalLocal(settings.lineHeightMultiplier.toDouble())}×"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(text = lineSpacingLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = lineSpacingValue, style = MaterialTheme.typography.labelLarge)
+                        Text(text = "${formatOneDecimalLocal(settings.lineHeightMultiplier.toDouble())}×", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
                     }
                     SharedThinSlider(
-                        value = settings.lineHeightMultiplier,
+                        value = settings.lineHeightMultiplier.coerceIn(1.2f, 2.4f),
                         onValueChange = { next ->
                             graph.books.updateReaderSettings { it.copy(lineHeightMultiplier = next.coerceIn(1.2f, 2.4f)) }
                         },
                         valueRange = 1.2f..2.4f,
                         label = lineSpacingLabel,
                     )
+
+                    val paraLabel = stringResource(Res.string.book_reader_paragraph_spacing)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = paraLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(text = "${settings.paragraphSpacingDp.toInt()} dp", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
+                    }
+                    SharedThinSlider(
+                        value = settings.paragraphSpacingDp.coerceIn(0f, 32f),
+                        onValueChange = { next ->
+                            graph.books.updateReaderSettings { it.copy(paragraphSpacingDp = next.coerceIn(0f, 32f)) }
+                        },
+                        valueRange = 0f..32f,
+                        label = paraLabel,
+                    )
+
+                    val letterLabel = stringResource(Res.string.book_reader_letter_spacing)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = letterLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(text = "${formatOneDecimalLocal((settings.letterSpacingEm * 10f).toDouble())}", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
+                    }
+                    SharedThinSlider(
+                        value = settings.letterSpacingEm.coerceIn(0f, 0.2f),
+                        onValueChange = { next ->
+                            graph.books.updateReaderSettings { it.copy(letterSpacingEm = next.coerceIn(0f, 0.2f)) }
+                        },
+                        valueRange = 0f..0.2f,
+                        label = letterLabel,
+                    )
+
+                    val marginLabel = stringResource(Res.string.book_reader_margin_horizontal)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = marginLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(text = "${settings.horizontalPaddingDp.toInt()} dp", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
+                    }
+                    SharedThinSlider(
+                        value = settings.horizontalPaddingDp.coerceIn(8f, 48f),
+                        onValueChange = { next ->
+                            graph.books.updateReaderSettings { it.copy(horizontalPaddingDp = next.coerceIn(8f, 48f)) }
+                        },
+                        valueRange = 8f..48f,
+                        label = marginLabel,
+                    )
+
+                    Text(text = stringResource(Res.string.book_reader_indent), style = MaterialTheme.typography.labelLarge)
+                    SharedSlidingSegments(
+                        labels = listOf(
+                            stringResource(Res.string.book_reader_indent_none),
+                            stringResource(Res.string.book_reader_indent_one),
+                            stringResource(Res.string.book_reader_indent_two),
+                        ),
+                        selected = settings.paragraphIndent.coerceIn(0, 2),
+                        onSelect = { idx ->
+                            graph.books.updateReaderSettings { it.copy(paragraphIndent = idx) }
+                        },
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(text = stringResource(Res.string.book_reader_justify), style = MaterialTheme.typography.bodyMedium)
+                        SharedXmSwitch(
+                            checked = settings.justifyText,
+                            onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(justifyText = on) } },
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -730,10 +839,17 @@ private fun SharedReaderLayoutPreviewCard(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 val previewSize = settings.fontSizeSp.coerceIn(12f, 24f)
+                val previewWeight = when (settings.fontWeight) {
+                    ReaderFontWeight.Light -> FontWeight.Light
+                    ReaderFontWeight.Normal -> FontWeight.Normal
+                    ReaderFontWeight.Medium -> FontWeight.Medium
+                    ReaderFontWeight.Bold -> FontWeight.Bold
+                }
                 Text(
                     text = stringResource(Res.string.book_settings_preview_sample),
                     color = paperText,
                     fontSize = previewSize.sp,
+                    fontWeight = previewWeight,
                     lineHeight = (previewSize * settings.lineHeightMultiplier).sp,
                     letterSpacing = settings.letterSpacingEm.em,
                 )
@@ -813,7 +929,7 @@ private fun SharedBookPurifySubPage(
                     title = stringResource(Res.string.purify_default),
                     checked = enabled,
                     onClick = { onToggleEnabled(!enabled) },
-                    trailing = { SharedXmSwitch(checked = enabled, onCheckedChange = onToggleEnabled) },
+                    trailing = { SharedXmSwitch(checked = enabled, onCheckedChange = null) },
                 )
             }
             item { shape ->
@@ -824,7 +940,7 @@ private fun SharedBookPurifySubPage(
                     title = stringResource(Res.string.purify_duplicate),
                     checked = removeDuplicateTitle,
                     onClick = { onToggleDuplicate(!removeDuplicateTitle) },
-                    trailing = { SharedXmSwitch(checked = removeDuplicateTitle, onCheckedChange = onToggleDuplicate) },
+                    trailing = { SharedXmSwitch(checked = removeDuplicateTitle, onCheckedChange = null) },
                 )
             }
         }

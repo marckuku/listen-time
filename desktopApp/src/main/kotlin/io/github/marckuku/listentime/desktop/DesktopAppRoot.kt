@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -51,8 +53,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,9 +89,12 @@ import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.AppLocaleOption
+import io.github.marckuku.listentime.shared.LocalSharedBackDispatcher
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedArtworkImage
+import io.github.marckuku.listentime.shared.SharedBackDispatcher
+import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedCompactMiniPlayer
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -165,6 +172,8 @@ import io.github.marckuku.listentime.shared.generated.resources.settings_content
 import io.github.marckuku.listentime.shared.generated.resources.settings_data_other_section
 import io.github.marckuku.listentime.shared.generated.resources.settings_general_section
 import io.github.marckuku.listentime.shared.generated.resources.settings_listen_settings
+import io.github.marckuku.listentime.shared.generated.resources.settings_me_listen_error
+import io.github.marckuku.listentime.shared.generated.resources.settings_me_listen_loading
 import io.github.marckuku.listentime.shared.generated.resources.settings_me_listen_signed_out
 import io.github.marckuku.listentime.shared.generated.resources.settings_me_plugins_empty
 import io.github.marckuku.listentime.shared.generated.resources.settings_me_plugins_summary
@@ -201,9 +210,12 @@ import io.github.marckuku.listentime.shared.settings.sharedAiSummaryText
 import io.github.marckuku.listentime.shared.ui.LocalSharedPlaybackRunning
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.LocalSharedTextInputFocusTracker
+import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
 import io.github.marckuku.listentime.shared.ui.SharedKeepAliveTabHost
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.SharedSegmentedSettingsCard
+import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -308,14 +320,17 @@ fun WindowScope.DesktopAppRoot(
     onRequestImportBookSourceFile: () -> Unit,
     onRequestImportPluginFile: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
+    onRevealPath: (String) -> Unit = {},
     onPickBackupExportPath: suspend () -> String?,
     onPickBackupImportPath: suspend () -> String?,
     onBeforeBackupRestore: suspend () -> Unit,
     onShowSnackbar: (String) -> Unit,
     searchTriggerNonce: Int,
     musicSearchTriggerNonce: Int,
+    librarySearchTriggerNonce: Int = 0,
     toggleRailNonce: Int,
     focusTracker: SharedTextInputFocusTracker,
+    backDispatcher: SharedBackDispatcher,
     clearFocusNonce: Int,
     showPlayerOverlay: Boolean,
     onShowPlayerOverlay: (Boolean) -> Unit,
@@ -326,6 +341,7 @@ fun WindowScope.DesktopAppRoot(
     onRequestClose: () -> Unit,
 ) {
     val localeOption by graph.localeController.option.collectAsState()
+    val appScope = rememberCoroutineScope()
     val themeMode by windowStore.themeMode.collectAsState()
     val seedColorArgb by windowStore.seedColor.collectAsState()
     val oledBlack by windowStore.oledBlack.collectAsState()
@@ -345,7 +361,7 @@ fun WindowScope.DesktopAppRoot(
     val readyAccounts = (accountsState as? AccountsState.Ready)?.accounts.orEmpty()
     val primaryAccountId = readyAccounts.firstOrNull { it.primary }?.uid
     val pluginList = installedPlugins.orEmpty()
-    val enabledBookSourceCount = bookSources.count { it.enabled }
+    val enabledBookSourceCount = bookSources.count { it.enabled && it.isTextSource() }
     val totalBookSourceCount = bookSources.size
     val currentEpisodeId = (nowPlaying.content as? SharedPlaybackContent.Episode)?.track?.id
     val currentSong = (nowPlaying.content as? SharedPlaybackContent.Song)?.item
@@ -367,6 +383,7 @@ fun WindowScope.DesktopAppRoot(
             LocalDesktopRenderingPaused provides renderingPaused,
             LocalSharedRenderingPaused provides renderingPaused,
             LocalSharedTextInputFocusTracker provides focusTracker,
+            LocalSharedBackDispatcher provides backDispatcher,
             LocalSharedPlaybackRunning provides (nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused)),
         ) {
             val focusManager = LocalFocusManager.current
@@ -390,6 +407,25 @@ fun WindowScope.DesktopAppRoot(
                             SharedContentModule.Book -> DesktopTab.Book
                         },
                     )
+                }
+            }
+
+            // If user disables the content module currently open in Me settings, redirect to an active section.
+            LaunchedEffect(contentModules, selectedMeSection) {
+                val sectionDisabled = when (selectedMeSection) {
+                    DesktopMeSection.Listen -> SharedContentModule.Listen !in contentModules.enabled
+                    DesktopMeSection.Music -> SharedContentModule.Music !in contentModules.enabled
+                    DesktopMeSection.Book -> SharedContentModule.Book !in contentModules.enabled
+                    DesktopMeSection.Language -> true
+                    else -> false
+                }
+                if (sectionDisabled) {
+                    val fallback = when (contentModules.first) {
+                        SharedContentModule.Listen -> DesktopMeSection.Listen
+                        SharedContentModule.Music -> DesktopMeSection.Music
+                        SharedContentModule.Book -> DesktopMeSection.Book
+                    }
+                    onSelectMeSection(fallback)
                 }
             }
 
@@ -1197,7 +1233,13 @@ fun WindowScope.DesktopAppRoot(
                                                     graph = graph,
                                                     currentTrackId = currentEpisodeId,
                                                     currentSongKey = currentSongKey,
+                                                    searchTriggerNonce = librarySearchTriggerNonce,
+                                                    onShowSnackbar = onShowSnackbar,
                                                     onResumeRecord = { record ->
+                                                        val resumePos = if (
+                                                            record.durationMs > 0L &&
+                                                            record.positionMs >= (record.durationMs - 1_000L).coerceAtLeast(0L)
+                                                        ) 0L else record.positionMs
                                                         when (record.kind) {
                                                             ContentKind.Episode -> {
                                                                 val album = Album(
@@ -1215,14 +1257,27 @@ fun WindowScope.DesktopAppRoot(
                                                                     durationSeconds = record.durationMs / 1000.0,
                                                                     coverUrl = record.coverUrl,
                                                                 )
-                                                                playback.playEpisode(album, track, listOf(track), record.positionMs)
+                                                                playback.playEpisode(album, track, listOf(track), resumePos)
                                                             }
                                                             ContentKind.Song -> {
-                                                                record.song?.let { song ->
-                                                                    playback.playSong(song, listOf(song), startPositionMs = record.positionMs)
+                                                                appScope.launch {
+                                                                    val resumed = graph.listens.resume(record)
+                                                                    if (resumed != null && resumed.songs.isNotEmpty()) {
+                                                                        val target = resumed.songs.getOrElse(resumed.index) { resumed.songs.first() }
+                                                                        playback.playSong(target, resumed.songs, startPositionMs = resumePos)
+                                                                    } else {
+                                                                        record.song?.let { song ->
+                                                                            playback.playSong(song, listOf(song), startPositionMs = resumePos)
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
-                                                            ContentKind.Narration -> Unit
+                                                            ContentKind.Narration -> {
+                                                                val book = bookShelf.firstOrNull { it.bookUrl == record.albumId }
+                                                                if (book != null) {
+                                                                    onOpenReader(book, record.trackId.toIntOrNull())
+                                                                }
+                                                            }
                                                         }
                                                     },
                                                     onPlaySong = { song, queue ->
@@ -1252,6 +1307,9 @@ fun WindowScope.DesktopAppRoot(
                                                     },
                                                     onOpenAlbum = { album ->
                                                         onPushLibraryRoute(DesktopLibraryRoute.AlbumDetail(album.id))
+                                                    },
+                                                    onOpenAnchor = { uid ->
+                                                        onPushLibraryRoute(DesktopLibraryRoute.AnchorDetail(uid))
                                                     },
                                                     onPlayTrack = { track, positionMs ->
                                                         val album = Album(
@@ -1330,7 +1388,7 @@ fun WindowScope.DesktopAppRoot(
                                         onToggleModule = graph.contentModules::toggle,
                                         onSetFirstModule = graph.contentModules::setFirst,
                                         aiSummary = sharedAiSummaryText(aiConfig),
-                                        primaryAccountId = primaryAccountId,
+                                        accountsState = accountsState,
                                         pluginCount = pluginList.count { it.enabled },
                                         enabledBookSourceCount = enabledBookSourceCount,
                                         totalBookSourceCount = totalBookSourceCount,
@@ -1338,12 +1396,20 @@ fun WindowScope.DesktopAppRoot(
                                         onRequestImportBookSourceFile = onRequestImportBookSourceFile,
                                         onRequestImportPluginFile = onRequestImportPluginFile,
                                         onOpenExternalUrl = onOpenExternalUrl,
-                                        onPlayOfflineEpisode = { album, track ->
-                                            playback.playEpisode(album, track, listOf(track))
+                                        onRevealPath = onRevealPath,
+                                        onOpenAlbumFromDownloads = { albumId ->
+                                            onSelectTab(DesktopTab.Discover)
+                                            onPushListenRoute(DesktopListenRoute.AlbumDetail(albumId))
                                         },
-                                        onPlayOfflineSong = { song ->
-                                            playback.playSong(song, listOf(song))
+                                        onPlayOfflineEpisode = { album, track, queue ->
+                                            playback.playEpisode(album, track, queue)
                                         },
+                                        onPlayOfflineSongs = { songs, startIndex ->
+                                            val first = songs.getOrNull(startIndex) ?: return@DesktopMePane
+                                            playback.playSong(first, songs)
+                                        },
+                                        playingTrackId = currentEpisodeId,
+                                        playingSongKey = currentSongKey,
                                         onPickBackupExportPath = onPickBackupExportPath,
                                         onPickBackupImportPath = onPickBackupImportPath,
                                         onBeforeBackupRestore = onBeforeBackupRestore,
@@ -1480,7 +1546,7 @@ private fun DesktopMePane(
     onToggleModule: (SharedContentModule) -> Unit,
     onSetFirstModule: (SharedContentModule) -> Unit,
     aiSummary: String,
-    primaryAccountId: String?,
+    accountsState: AccountsState,
     pluginCount: Int,
     enabledBookSourceCount: Int,
     totalBookSourceCount: Int,
@@ -1488,8 +1554,12 @@ private fun DesktopMePane(
     onRequestImportBookSourceFile: () -> Unit,
     onRequestImportPluginFile: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
-    onPlayOfflineEpisode: (Album, Track) -> Unit,
-    onPlayOfflineSong: (io.github.marckuku.listentime.core.model.MusicItem) -> Unit,
+    onRevealPath: (String) -> Unit,
+    onOpenAlbumFromDownloads: (String) -> Unit,
+    onPlayOfflineEpisode: (Album, Track, List<Track>) -> Unit,
+    onPlayOfflineSongs: (List<io.github.marckuku.listentime.core.model.MusicItem>, Int) -> Unit,
+    playingTrackId: String?,
+    playingSongKey: String?,
     onPickBackupExportPath: suspend () -> String?,
     onPickBackupImportPath: suspend () -> String?,
     onBeforeBackupRestore: suspend () -> Unit,
@@ -1515,10 +1585,24 @@ private fun DesktopMePane(
     val spec = LocalWindowSpec.current
     var compactShowingDetail by remember { mutableStateOf(false) }
     var showModulesDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+
+    SharedBackHandler(enabled = !spec.isDualPane && compactShowingDetail) {
+        compactShowingDetail = false
+    }
 
     fun openSection(section: DesktopMeSection) {
         onSelectSection(section)
         if (!spec.isDualPane) compactShowingDetail = true
+    }
+
+    val listenAccountSummary = when (accountsState) {
+        AccountsState.Loading -> stringResource(Res.string.settings_me_listen_loading)
+        AccountsState.Unavailable -> stringResource(Res.string.settings_me_listen_error)
+        is AccountsState.Ready -> {
+            val primary = accountsState.accounts.firstOrNull { it.primary }
+            primary?.uid ?: stringResource(Res.string.settings_me_listen_signed_out)
+        }
     }
 
     val listPane: @Composable () -> Unit = {
@@ -1546,7 +1630,7 @@ private fun DesktopMePane(
                                 icon = SharedIcons.Outlined.Headphones,
                                 tone = SharedSettingsTone.Listen,
                                 title = stringResource(Res.string.settings_listen_settings),
-                                supporting = primaryAccountId ?: stringResource(Res.string.settings_me_listen_signed_out),
+                                supporting = listenAccountSummary,
                                 selected = spec.isDualPane && selectedSection == DesktopMeSection.Listen,
                                 showChevron = !spec.isDualPane,
                                 onClick = { openSection(DesktopMeSection.Listen) },
@@ -1667,9 +1751,8 @@ private fun DesktopMePane(
                                     AppLocaleOption.English -> Res.string.language_en
                                 },
                             ),
-                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Language,
-                            showChevron = !spec.isDualPane,
-                            onClick = { openSection(DesktopMeSection.Language) },
+                            showDropdownCaret = true,
+                            onClick = { showLanguageDialog = true },
                         )
                     }
                     item { shape ->
@@ -1744,11 +1827,18 @@ private fun DesktopMePane(
     val motion = MaterialTheme.motionScheme
     val slideSpec = rememberSharedPageSlideSpec()
     val detailPane: @Composable () -> Unit = {
+        val maxDetailWidth = if (selectedSection == DesktopMeSection.Downloads) 780.dp else 660.dp
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopStart,
+        ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxHeight()
+                .widthIn(max = maxDetailWidth)
+                .fillMaxWidth()
                 .padding(start = spec.pagePadding, end = spec.pagePadding, top = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!spec.isDualPane) {
                 Row(
@@ -1761,7 +1851,20 @@ private fun DesktopMePane(
                         onClick = { compactShowingDetail = false },
                     )
                     Text(
-                        text = stringResource(Res.string.tab_me),
+                        text = stringResource(
+                            when (selectedSection) {
+                                DesktopMeSection.Listen -> Res.string.settings_listen_settings
+                                DesktopMeSection.Music -> Res.string.settings_music_settings
+                                DesktopMeSection.Book -> Res.string.settings_book_settings
+                                DesktopMeSection.Downloads -> Res.string.downloads_title
+                                DesktopMeSection.Ai -> Res.string.settings_ai_service
+                                DesktopMeSection.Desktop -> Res.string.desktop_settings_title
+                                DesktopMeSection.Appearance -> Res.string.settings_appearance
+                                DesktopMeSection.Language -> Res.string.setting_language
+                                DesktopMeSection.Backup -> Res.string.settings_backup
+                                DesktopMeSection.About -> Res.string.settings_about
+                            },
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1802,13 +1905,19 @@ private fun DesktopMePane(
                         graph = graph,
                         narration = bookNarration,
                         onRequestImportSourceFile = onRequestImportBookSourceFile,
+                        onShowMessage = onShowSnackbar,
                     )
                 }
                 DesktopMeSection.Downloads -> {
                     SharedDownloadsScreen(
                         graph = graph,
                         onPlayOfflineEpisode = onPlayOfflineEpisode,
-                        onPlayOfflineSong = onPlayOfflineSong,
+                        onPlayOfflineSongs = onPlayOfflineSongs,
+                        onOpenAlbum = onOpenAlbumFromDownloads,
+                        onRevealPath = onRevealPath,
+                        onShowSnackbar = onShowSnackbar,
+                        playingTrackId = playingTrackId,
+                        playingSongKey = playingSongKey,
                     )
                 }
                 DesktopMeSection.Ai -> {
@@ -1840,32 +1949,26 @@ private fun DesktopMePane(
                                 trailing = {
                                     SharedXmSwitch(
                                         checked = lyricsVisible,
-                                        onCheckedChange = onToggleLyrics,
+                                        onCheckedChange = null,
                                     )
                                 },
                             )
                         }
                         item { shape ->
-                            SharedSplicedSettingsRow(
+                            SharedSegmentedSettingsCard(
                                 shape = shape,
                                 icon = SharedIcons.Outlined.Tune,
                                 tone = SharedSettingsTone.Neutral,
                                 title = stringResource(Res.string.desktop_close_behavior),
-                                trailing = {
-                                    Box(Modifier.width(236.dp)) {
-                                        SharedSlidingSegments(
-                                            labels = listOf(
-                                                stringResource(Res.string.desktop_close_minimize_tray),
-                                                stringResource(Res.string.desktop_close_quit),
-                                            ),
-                                            selected = if (closeBehavior == CloseBehavior.MinimizeToTray) 0 else 1,
-                                            onSelect = { idx ->
-                                                onCloseBehavior(
-                                                    if (idx == 0) CloseBehavior.MinimizeToTray else CloseBehavior.QuitImmediately,
-                                                )
-                                            },
-                                        )
-                                    }
+                                labels = listOf(
+                                    stringResource(Res.string.desktop_close_minimize_tray),
+                                    stringResource(Res.string.desktop_close_quit),
+                                ),
+                                selected = if (closeBehavior == CloseBehavior.MinimizeToTray) 0 else 1,
+                                onSelect = { idx ->
+                                    onCloseBehavior(
+                                        if (idx == 0) CloseBehavior.MinimizeToTray else CloseBehavior.QuitImmediately,
+                                    )
                                 },
                             )
                         }
@@ -1901,7 +2004,7 @@ private fun DesktopMePane(
                     }
                     }
                 }
-                DesktopMeSection.Appearance -> {
+                DesktopMeSection.Appearance, DesktopMeSection.Language -> {
                     SharedAppearancePanel(
                         themeMode = when (themeMode) {
                             DesktopThemeMode.System -> SharedThemeMode.System
@@ -1925,56 +2028,6 @@ private fun DesktopMePane(
                         onTextScale = onTextScale,
                     )
                 }
-                DesktopMeSection.Language -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = LocalSharedBottomInset.current),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                    Text(
-                        text = stringResource(Res.string.setting_language),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    SharedSplicedSettingsGroup {
-                        item { shape ->
-                            SharedSplicedSettingsRow(
-                                shape = shape,
-                                icon = SharedIcons.Outlined.Language,
-                                tone = SharedSettingsTone.Neutral,
-                                title = stringResource(Res.string.setting_language),
-                                trailing = {
-                                    Box(Modifier.width(260.dp)) {
-                                        SharedSlidingSegments(
-                                            labels = listOf(
-                                                stringResource(Res.string.language_system),
-                                                stringResource(Res.string.language_zh),
-                                                stringResource(Res.string.language_en),
-                                            ),
-                                            selected = when (localeOption) {
-                                                AppLocaleOption.System -> 0
-                                                AppLocaleOption.Chinese -> 1
-                                                AppLocaleOption.English -> 2
-                                            },
-                                            onSelect = { idx ->
-                                                onLocaleOption(
-                                                    when (idx) {
-                                                        0 -> AppLocaleOption.System
-                                                        1 -> AppLocaleOption.Chinese
-                                                        else -> AppLocaleOption.English
-                                                    },
-                                                )
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    }
-                }
                 DesktopMeSection.Backup -> {
                     SharedBackupScreen(
                         graph = graph,
@@ -1995,6 +2048,21 @@ private fun DesktopMePane(
             }
             }
         }
+        }
+    }
+
+    if (showLanguageDialog) {
+        SharedSettingsChoiceDialog(
+            title = stringResource(Res.string.setting_language),
+            options = listOf(
+                SharedChoiceOption(AppLocaleOption.System, stringResource(Res.string.language_system)),
+                SharedChoiceOption(AppLocaleOption.Chinese, stringResource(Res.string.language_zh)),
+                SharedChoiceOption(AppLocaleOption.English, stringResource(Res.string.language_en)),
+            ),
+            selected = localeOption,
+            onSelect = onLocaleOption,
+            onDismiss = { showLanguageDialog = false },
+        )
     }
 
     if (showModulesDialog) {
@@ -2039,7 +2107,7 @@ private fun DesktopMePane(
                                         SharedXmSwitch(
                                             checked = checked,
                                             enabled = canChange,
-                                            onCheckedChange = { onToggleModule(module) },
+                                            onCheckedChange = null,
                                         )
                                     },
                                 )
