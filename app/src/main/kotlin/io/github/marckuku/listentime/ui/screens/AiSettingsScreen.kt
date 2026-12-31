@@ -1,8 +1,14 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +52,7 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.ai.AiConfig
 import io.github.marckuku.listentime.core.ai.AiProviderType
 import io.github.marckuku.listentime.core.ai.AiSettingsStore
+import io.github.marckuku.listentime.core.ai.AiThinkingOffMode
 import io.github.marckuku.listentime.core.ai.LlmClient
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.BrowsePage
@@ -60,6 +69,7 @@ import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.softPanelEdges
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
@@ -68,6 +78,18 @@ import kotlinx.coroutines.launch
 internal fun AiProviderType.labelRes(): Int = when (this) {
     AiProviderType.OpenAI -> R.string.ai_provider_openai
     AiProviderType.Anthropic -> R.string.ai_provider_anthropic
+}
+
+@StringRes
+private fun AiThinkingOffMode.labelRes(): Int = when (this) {
+    AiThinkingOffMode.Auto -> R.string.ai_thinking_mode_auto
+    AiThinkingOffMode.ReasoningEffortNone -> R.string.ai_thinking_mode_reasoning_none
+    AiThinkingOffMode.ReasoningEffortOff -> R.string.ai_thinking_mode_reasoning_off
+    AiThinkingOffMode.ThinkingDisabled -> R.string.ai_thinking_mode_thinking_disabled
+    AiThinkingOffMode.EnableThinkingFalse -> R.string.ai_thinking_mode_enable_false
+    AiThinkingOffMode.ReasoningEnabledFalse -> R.string.ai_thinking_mode_reasoning_disabled
+    AiThinkingOffMode.None -> R.string.ai_thinking_mode_none
+    AiThinkingOffMode.Custom -> R.string.ai_thinking_mode_custom
 }
 
 @Composable
@@ -99,10 +121,20 @@ internal fun AiSettingsPage(
     var showUrlDialog by rememberSaveable { mutableStateOf(false) }
     var showKeyDialog by rememberSaveable { mutableStateOf(false) }
     var showModelSheet by rememberSaveable { mutableStateOf(false) }
+    var showThinkingSheet by rememberSaveable { mutableStateOf(false) }
 
     var testing by remember { mutableStateOf(false) }
     var testError by remember { mutableStateOf<String?>(null) }
+    var lastTestThinking by remember { mutableStateOf<Boolean?>(null) }
+    var lastTestReasoningTokens by remember { mutableStateOf<Int?>(null) }
 
+    fun resetTestFeedback() {
+        testError = null
+        lastTestThinking = null
+        lastTestReasoningTokens = null
+    }
+
+    val stillThinkingWarning = !config.thinkingEnabled && lastTestThinking == true
     val connSupporting = when {
         !config.hasValidConnection -> stringResource(R.string.ai_status_incomplete)
         testing -> stringResource(R.string.ai_status_testing)
@@ -112,7 +144,19 @@ internal fun AiSettingsPage(
             else stringResource(R.string.ai_status_failed)
         }
         !config.enabled -> stringResource(R.string.ai_status_disabled)
-        config.lastTestLatencyMs != null -> stringResource(R.string.ai_status_connected, config.lastTestLatencyMs ?: 0L)
+        config.lastTestLatencyMs != null -> {
+            val ms = config.lastTestLatencyMs ?: 0L
+            when {
+                stillThinkingWarning && (lastTestReasoningTokens ?: 0) > 0 ->
+                    stringResource(R.string.ai_status_connected_still_thinking_tokens, ms, lastTestReasoningTokens ?: 0)
+                stillThinkingWarning ->
+                    stringResource(R.string.ai_status_connected_still_thinking, ms)
+                !config.thinkingEnabled && lastTestThinking == false ->
+                    stringResource(R.string.ai_status_connected_no_thinking, ms)
+                else ->
+                    stringResource(R.string.ai_status_connected, ms)
+            }
+        }
         else -> stringResource(R.string.ai_status_untested)
     }
 
@@ -120,23 +164,44 @@ internal fun AiSettingsPage(
         if (testing || !config.hasValidConnection) return
         val snapshot = config
         testing = true
-        testError = null
+        resetTestFeedback()
         scope.launch {
             val result = client.testConnection(snapshot)
             val current = store.config.value
             val sameTarget = current.provider == snapshot.provider &&
                 current.effectiveBaseUrl == snapshot.effectiveBaseUrl &&
                 current.apiKey.trim() == snapshot.apiKey.trim() &&
-                current.effectiveModel == snapshot.effectiveModel
+                current.effectiveModel == snapshot.effectiveModel &&
+                current.thinkingEnabled == snapshot.thinkingEnabled &&
+                current.effectiveThinkingOffMode == snapshot.effectiveThinkingOffMode &&
+                current.thinkingCustomJson.trim() == snapshot.thinkingCustomJson.trim()
             testing = false
             if (!sameTarget) return@launch
-            result.onSuccess { latency ->
+            result.onSuccess { outcome ->
                 testError = null
-                store.update { it.copy(lastTestLatencyMs = latency) }
-                snackbar?.showSnackbar(resources.getString(R.string.ai_status_connected, latency))
+                lastTestThinking = outcome.thinkingDetected
+                lastTestReasoningTokens = outcome.reasoningTokens
+                store.update { it.copy(lastTestLatencyMs = outcome.latencyMs) }
+                val message = when {
+                    !snapshot.thinkingEnabled && outcome.thinkingDetected == true && (outcome.reasoningTokens ?: 0) > 0 ->
+                        resources.getString(
+                            R.string.ai_status_connected_still_thinking_tokens,
+                            outcome.latencyMs,
+                            outcome.reasoningTokens ?: 0,
+                        )
+                    !snapshot.thinkingEnabled && outcome.thinkingDetected == true ->
+                        resources.getString(R.string.ai_status_connected_still_thinking, outcome.latencyMs)
+                    !snapshot.thinkingEnabled && outcome.thinkingDetected == false ->
+                        resources.getString(R.string.ai_status_connected_no_thinking, outcome.latencyMs)
+                    else ->
+                        resources.getString(R.string.ai_status_connected, outcome.latencyMs)
+                }
+                snackbar?.showSnackbar(message)
             }.onFailure { err ->
                 val detail = err.message?.trim()?.take(80).orEmpty()
                 testError = detail
+                lastTestThinking = null
+                lastTestReasoningTokens = null
                 store.update { it.copy(lastTestLatencyMs = null) }
                 snackbar?.showSnackbar(
                     if (detail.isNotBlank()) {
@@ -217,20 +282,28 @@ internal fun AiSettingsPage(
                     )
                 }
                 item { shape ->
+                    val thinkingSummary = if (config.thinkingEnabled) {
+                        stringResource(R.string.ai_thinking_summary_on)
+                    } else {
+                        stringResource(
+                            R.string.ai_thinking_summary_off,
+                            stringResource(config.effectiveThinkingOffMode.labelRes()),
+                        )
+                    }
                     SplicedSettingsRow(
                         shape = shape,
                         title = stringResource(R.string.ai_thinking_title),
                         icon = XmIcons.Outlined.AutoAwesome,
                         tone = SettingsTone.Book,
-                        supporting = stringResource(R.string.ai_thinking_hint),
-                        checked = config.thinkingEnabled,
-                        onClick = { store.update { it.copy(thinkingEnabled = !it.thinkingEnabled) } },
-                        trailing = { XmSwitch(checked = config.thinkingEnabled, onCheckedChange = null) },
+                        supporting = thinkingSummary,
+                        showChevron = true,
+                        onClick = { showThinkingSheet = true },
                     )
                 }
                 item { shape ->
                     val statusTone = when {
                         testError != null -> SettingsTone.Danger
+                        stillThinkingWarning -> SettingsTone.Amber
                         config.hasValidConnection && config.lastTestLatencyMs != null -> SettingsTone.Listen
                         else -> SettingsTone.Neutral
                     }
@@ -309,7 +382,8 @@ internal fun AiSettingsPage(
             },
             selected = config.provider,
             onSelect = { type ->
-                testError = null
+                resetTestFeedback()
+                client.clearThinkingCache()
                 store.update { it.withProvider(type) }
                 showProviderDialog = false
             },
@@ -327,7 +401,8 @@ internal fun AiSettingsPage(
             onDismiss = { showUrlDialog = false },
             onSave = { value ->
                 val trimmed = value.trim()
-                testError = null
+                resetTestFeedback()
+                client.clearThinkingCache()
                 store.update { cur ->
                     val changed = trimmed != cur.baseUrl.trim()
                     cur.copy(
@@ -351,7 +426,7 @@ internal fun AiSettingsPage(
             onDismiss = { showKeyDialog = false },
             onSave = { value ->
                 val trimmed = value.trim()
-                testError = null
+                resetTestFeedback()
                 store.update { cur ->
                     val changed = trimmed != cur.apiKey.trim()
                     cur.copy(
@@ -374,7 +449,8 @@ internal fun AiSettingsPage(
             onDismiss = { showModelSheet = false },
             onSelect = { model ->
                 val trimmed = model.trim()
-                testError = null
+                resetTestFeedback()
+                client.clearThinkingCache()
                 store.update { cur ->
                     val changed = trimmed != cur.model.trim()
                     cur.copy(
@@ -385,6 +461,246 @@ internal fun AiSettingsPage(
                 showModelSheet = false
             },
         )
+    }
+
+    if (showThinkingSheet) {
+        AiThinkingSheet(
+            config = config,
+            onDismiss = { showThinkingSheet = false },
+            onSave = { enabled, offMode, customJson ->
+                resetTestFeedback()
+                client.clearThinkingCache()
+                store.update { cur ->
+                    cur.copy(
+                        thinkingEnabled = enabled,
+                        thinkingOffMode = offMode,
+                        thinkingCustomJson = customJson.trim(),
+                        lastTestLatencyMs = null,
+                    )
+                }
+                showThinkingSheet = false
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiThinkingSheet(
+    config: AiConfig,
+    onDismiss: () -> Unit,
+    onSave: (enabled: Boolean, offMode: AiThinkingOffMode, customJson: String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val animations = rememberAnimationsEnabled()
+
+    var enabled by remember(config) { mutableStateOf(config.thinkingEnabled) }
+    var offMode by remember(config) { mutableStateOf(config.effectiveThinkingOffMode) }
+    var customJson by remember(config) { mutableStateOf(config.thinkingCustomJson) }
+
+    val availableModes = remember(config.provider) {
+        when (config.provider) {
+            AiProviderType.OpenAI -> listOf(
+                AiThinkingOffMode.Auto,
+                AiThinkingOffMode.ReasoningEffortNone,
+                AiThinkingOffMode.ReasoningEffortOff,
+                AiThinkingOffMode.ThinkingDisabled,
+                AiThinkingOffMode.EnableThinkingFalse,
+                AiThinkingOffMode.ReasoningEnabledFalse,
+                AiThinkingOffMode.None,
+                AiThinkingOffMode.Custom,
+            )
+            AiProviderType.Anthropic -> listOf(
+                AiThinkingOffMode.Auto,
+                AiThinkingOffMode.ThinkingDisabled,
+                AiThinkingOffMode.None,
+                AiThinkingOffMode.Custom,
+            )
+        }
+    }
+    val customValid = AiConfig.parseCustomThinkingJson(customJson) != null
+    val canSave = enabled || offMode != AiThinkingOffMode.Custom || customValid
+    val scrollState = rememberScrollState()
+
+    FloatingSheet(
+        onDismiss = onDismiss,
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.ai_thinking_title),
+            onDismiss = dismiss,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .softPanelEdges(scrollState)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .quietClickable(role = Role.Switch) { enabled = !enabled },
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ai_thinking_title),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_thinking_hint),
+                            fontSize = 12.5.sp,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    XmSwitch(checked = enabled, onCheckedChange = null)
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !enabled,
+                enter = if (animations) {
+                    fadeIn(motion.fastEffectsSpec()) + expandVertically(motion.defaultSpatialSpec())
+                } else {
+                    fadeIn(androidx.compose.animation.core.snap())
+                },
+                exit = if (animations) {
+                    fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
+                } else {
+                    fadeOut(androidx.compose.animation.core.snap())
+                },
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ai_thinking_off_section),
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurfaceVariant,
+                    )
+                    availableModes.forEach { mode ->
+                        val selected = offMode == mode
+                        val subtitle = if (mode == AiThinkingOffMode.Auto) {
+                            stringResource(R.string.ai_thinking_mode_auto_hint)
+                        } else {
+                            null
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .quietClickable(role = Role.RadioButton) { offMode = mode },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(mode.labelRes()),
+                                        fontSize = 14.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                    )
+                                    if (subtitle != null) {
+                                        Text(
+                                            text = subtitle,
+                                            fontSize = 12.sp,
+                                            color = if (selected) {
+                                                colors.onPrimaryContainer.copy(alpha = 0.8f)
+                                            } else {
+                                                colors.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                                SettingsRadioDot(selected = selected)
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = offMode == AiThinkingOffMode.Custom,
+                        enter = if (animations) {
+                            fadeIn(motion.fastEffectsSpec()) + expandVertically(motion.defaultSpatialSpec())
+                        } else {
+                            fadeIn(androidx.compose.animation.core.snap())
+                        },
+                        exit = if (animations) {
+                            fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
+                        } else {
+                            fadeOut(androidx.compose.animation.core.snap())
+                        },
+                    ) {
+                        val showInvalid = customJson.isNotBlank() && !customValid
+                        XmTextField(
+                            value = customJson,
+                            onValueChange = { customJson = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            label = stringResource(R.string.ai_thinking_custom_label),
+                            placeholder = stringResource(R.string.ai_thinking_custom_placeholder),
+                            supportingText = stringResource(
+                                if (showInvalid) R.string.ai_thinking_custom_invalid else R.string.ai_thinking_custom_hint,
+                            ),
+                            isError = showInvalid,
+                            minLines = 3,
+                            maxLines = 5,
+                            autoCorrect = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                neutral = true,
+                onClick = dismiss,
+            )
+            SettingsPillButton(
+                label = stringResource(R.string.purify_save),
+                primary = true,
+                enabled = canSave,
+                onClick = { onSave(enabled, offMode, customJson) },
+            )
+        }
     }
 }
 

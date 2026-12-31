@@ -1525,6 +1525,22 @@
     <string name="ai_master_enable_hint">Turn off to pause all smart features while keeping your setup</string>
     <string name="ai_thinking_title">Deep thinking</string>
     <string name="ai_thinking_hint">Off by default for faster responses and lower usage</string>
+    <string name="ai_thinking_summary_on">On</string>
+    <string name="ai_thinking_summary_off">Off · %1$s</string>
+    <string name="ai_thinking_off_section">Suppression method</string>
+    <string name="ai_thinking_mode_auto">Auto</string>
+    <string name="ai_thinking_mode_auto_hint">Tries common parameters and detects whether thinking stopped</string>
+    <string name="ai_thinking_mode_reasoning_none">reasoning_effort: none</string>
+    <string name="ai_thinking_mode_reasoning_off">reasoning_effort: off</string>
+    <string name="ai_thinking_mode_thinking_disabled">thinking: disabled</string>
+    <string name="ai_thinking_mode_enable_false">enable_thinking: false</string>
+    <string name="ai_thinking_mode_reasoning_disabled">reasoning: enabled = false</string>
+    <string name="ai_thinking_mode_none">No extra parameter</string>
+    <string name="ai_thinking_mode_custom">Custom JSON</string>
+    <string name="ai_thinking_custom_label">Custom request parameters</string>
+    <string name="ai_thinking_custom_placeholder">{\"reasoning_effort\": \"off\"}</string>
+    <string name="ai_thinking_custom_hint">Merged into the request body as-is</string>
+    <string name="ai_thinking_custom_invalid">Enter a valid JSON object, e.g. {\"reasoning_effort\": \"off\"}</string>
     <string name="ai_provider_openai">OpenAI compatible</string>
     <string name="ai_provider_anthropic">Anthropic</string>
     <string name="ai_section_connection">Connection</string>
@@ -1542,6 +1558,9 @@
     <string name="ai_status_testing">Testing connection</string>
     <string name="ai_status_failed">Connection failed</string>
     <string name="ai_status_connected">Connected · %1$dms</string>
+    <string name="ai_status_connected_no_thinking">Connected · %1$dms (no thinking)</string>
+    <string name="ai_status_connected_still_thinking">Connected · %1$dms (still thinking)</string>
+    <string name="ai_status_connected_still_thinking_tokens">Connected · %1$dms (still thinking · %2$d tokens)</string>
     <string name="ai_status_untested">Not tested</string>
     <string name="ai_status_disabled">Turned off</string>
     <string name="ai_required_title_unconfigured">Smart service needed</string>

@@ -1485,6 +1485,22 @@
     <string name="ai_master_enable_hint">关闭后暂停所有智能功能，保留已填配置</string>
     <string name="ai_thinking_title">深度思考</string>
     <string name="ai_thinking_hint">默认关闭以加快速度并节省用量</string>
+    <string name="ai_thinking_summary_on">已开启</string>
+    <string name="ai_thinking_summary_off">已关闭 · %1$s</string>
+    <string name="ai_thinking_off_section">关闭方式</string>
+    <string name="ai_thinking_mode_auto">自动适配</string>
+    <string name="ai_thinking_mode_auto_hint">自动尝试常用参数，并检测是否真正关闭思考</string>
+    <string name="ai_thinking_mode_reasoning_none">reasoning_effort: none</string>
+    <string name="ai_thinking_mode_reasoning_off">reasoning_effort: off</string>
+    <string name="ai_thinking_mode_thinking_disabled">thinking: disabled</string>
+    <string name="ai_thinking_mode_enable_false">enable_thinking: false</string>
+    <string name="ai_thinking_mode_reasoning_disabled">reasoning: enabled = false</string>
+    <string name="ai_thinking_mode_none">不附加参数</string>
+    <string name="ai_thinking_mode_custom">自定义参数</string>
+    <string name="ai_thinking_custom_label">自定义 JSON 参数</string>
+    <string name="ai_thinking_custom_placeholder">{\"reasoning_effort\": \"off\"}</string>
+    <string name="ai_thinking_custom_hint">原样合并到请求体顶层，不做自动改写</string>
+    <string name="ai_thinking_custom_invalid">请输入合法的 JSON 对象，如 {\"reasoning_effort\": \"off\"}</string>
     <string name="ai_provider_openai">OpenAI 兼容</string>
     <string name="ai_provider_anthropic">Anthropic</string>
     <string name="ai_section_connection">模型连接</string>
@@ -1502,6 +1518,9 @@
     <string name="ai_status_testing">正在测试连接</string>
     <string name="ai_status_failed">连接失败</string>
     <string name="ai_status_connected">已连接 · %1$dms</string>
+    <string name="ai_status_connected_no_thinking">已连接 · %1$dms（未思考）</string>
+    <string name="ai_status_connected_still_thinking">已连接 · %1$dms（仍在思考，建议切换关闭方式）</string>
+    <string name="ai_status_connected_still_thinking_tokens">已连接 · %1$dms（仍在思考 · %2$d tokens）</string>
     <string name="ai_status_untested">未测试</string>
     <string name="ai_status_disabled">已关闭，开启后生效</string>
     <string name="ai_required_title_unconfigured">需要配置智能服务</string>
