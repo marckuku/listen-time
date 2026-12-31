@@ -163,6 +163,7 @@ fun main() {
         var listenDetailStack by remember { mutableStateOf<List<DesktopListenRoute>>(emptyList()) }
         var musicDetailStack by remember { mutableStateOf<List<DesktopMusicRoute>>(emptyList()) }
         var bookDetailStack by remember { mutableStateOf<List<DesktopBookRoute>>(emptyList()) }
+        var libraryDetailStack by remember { mutableStateOf<List<DesktopLibraryRoute>>(emptyList()) }
         var activeReaderSession by remember { mutableStateOf<DesktopReaderSession?>(null) }
         var readerPageTurnEvent by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var readerPageTurnNonce by remember { mutableIntStateOf(0) }
@@ -471,7 +472,10 @@ fun main() {
                                     bookDetailStack = bookDetailStack.dropLast(1)
                                 selectedTab == DesktopTab.Music && musicDetailStack.isNotEmpty() ->
                                     musicDetailStack = musicDetailStack.dropLast(1)
-                                listenDetailStack.isNotEmpty() -> listenDetailStack = listenDetailStack.dropLast(1)
+                                selectedTab == DesktopTab.Library && libraryDetailStack.isNotEmpty() ->
+                                    libraryDetailStack = libraryDetailStack.dropLast(1)
+                                selectedTab == DesktopTab.Discover && listenDetailStack.isNotEmpty() ->
+                                    listenDetailStack = listenDetailStack.dropLast(1)
                             }
                         }
                     }
@@ -552,22 +556,54 @@ fun main() {
                     showPlayerOverlay = false
                     activeReaderSession = null
                 },
+                onReselectTab = { tab ->
+                    showPlayerOverlay = false
+                    activeReaderSession = null
+                    when (tab) {
+                        DesktopTab.Discover -> listenDetailStack = emptyList()
+                        DesktopTab.Music -> musicDetailStack = emptyList()
+                        DesktopTab.Book -> bookDetailStack = emptyList()
+                        DesktopTab.Library -> libraryDetailStack = emptyList()
+                        DesktopTab.Me -> Unit
+                    }
+                },
                 selectedMeSection = selectedMeSection,
                 onSelectMeSection = { selectedMeSection = it },
                 listenDetailStack = listenDetailStack,
-                onPushListenRoute = { route -> listenDetailStack = listenDetailStack + route },
+                onPushListenRoute = { route ->
+                    if (listenDetailStack.lastOrNull() != route) {
+                        listenDetailStack = listenDetailStack + route
+                    }
+                },
                 onPopListenRoute = {
                     if (listenDetailStack.isNotEmpty()) listenDetailStack = listenDetailStack.dropLast(1)
                 },
                 musicDetailStack = musicDetailStack,
-                onPushMusicRoute = { route -> musicDetailStack = musicDetailStack + route },
+                onPushMusicRoute = { route ->
+                    if (musicDetailStack.lastOrNull() != route) {
+                        musicDetailStack = musicDetailStack + route
+                    }
+                },
                 onPopMusicRoute = {
                     if (musicDetailStack.isNotEmpty()) musicDetailStack = musicDetailStack.dropLast(1)
                 },
                 bookDetailStack = bookDetailStack,
-                onPushBookRoute = { route -> bookDetailStack = bookDetailStack + route },
+                onPushBookRoute = { route ->
+                    if (bookDetailStack.lastOrNull() != route) {
+                        bookDetailStack = bookDetailStack + route
+                    }
+                },
                 onPopBookRoute = {
                     if (bookDetailStack.isNotEmpty()) bookDetailStack = bookDetailStack.dropLast(1)
+                },
+                libraryDetailStack = libraryDetailStack,
+                onPushLibraryRoute = { route ->
+                    if (libraryDetailStack.lastOrNull() != route) {
+                        libraryDetailStack = libraryDetailStack + route
+                    }
+                },
+                onPopLibraryRoute = {
+                    if (libraryDetailStack.isNotEmpty()) libraryDetailStack = libraryDetailStack.dropLast(1)
                 },
                 activeReaderSession = activeReaderSession,
                 onOpenReader = { book, chapterIndex ->

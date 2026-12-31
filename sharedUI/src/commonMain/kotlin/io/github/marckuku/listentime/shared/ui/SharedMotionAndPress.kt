@@ -6,6 +6,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -52,12 +54,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -65,15 +75,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import kotlin.math.PI
 import kotlin.math.sin
@@ -405,7 +420,97 @@ fun sharedBackTransform(
     (slideInHorizontally(spatial) { -it * direction / 3 } + fadeIn(effects)) togetherWith
         (slideOutHorizontally(spatial) { it * direction } + fadeOut(effects))
 
-/** Animated container for detail route stacks (`List<R>`): automatically chooses push vs pop motion by stack depth. */
+private const val MaxKeptStackLayers = 8
+
+private data class StackSlotKey<R>(
+    val depth: Int,
+    val route: R?,
+)
+
+private data class StackTransition<R>(
+    val id: Int,
+    val from: StackSlotKey<R>,
+    val to: StackSlotKey<R>,
+    val isPush: Boolean,
+    val exiting: StackSlotKey<R>?,
+)
+
+private data class TabTransition<T>(
+    val id: Int,
+    val from: T,
+    val to: T,
+)
+
+private class StackTracker<R>(
+    var lastTop: StackSlotKey<R>,
+    var lastKeyToken: Any,
+    var seq: Int = 0,
+)
+
+private class TabTracker<T>(
+    var lastTab: T,
+    var seq: Int = 0,
+)
+
+/**
+ * Keeps a composed subtree's runtime state (remembered data, `LazyListState`, scroll offsets) alive
+ * while hidden, without paying any measure, layout, draw, pointer hit-test, or focus traversal cost.
+ * Also pauses infinite animations (`SharedPlayingBars`, `sharedSkeleton`) while hidden.
+ */
+@Composable
+private fun SharedKeepAliveSlot(
+    visible: Boolean,
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val parentPaused = LocalSharedRenderingPaused.current
+    CompositionLocalProvider(LocalSharedRenderingPaused provides (parentPaused || !visible)) {
+        Layout(
+            content = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusProperties { canFocus = interactive }
+                        .then(
+                            if (interactive) {
+                                Modifier
+                            } else {
+                                Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                ) {
+                    content()
+                }
+            },
+            modifier = modifier,
+        ) { measurables, constraints ->
+            if (!visible) {
+                layout(0, 0) {}
+            } else {
+                val placeables = measurables.map { it.measure(constraints) }
+                val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
+                val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
+                layout(width, height) {
+                    placeables.forEach { it.placeRelative(0, 0) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Animated back-stack host for detail routes (`List<R>`) that preserves the root and underlying stack
+ * screens in composition so navigating back restores the exact mode, query, filters, and scroll position.
+ * Popped routes glide out cleanly with [MaterialTheme.motionScheme] and are disposed once exited.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <R> SharedStackAnimatedContent(
@@ -416,26 +521,244 @@ fun <R> SharedStackAnimatedContent(
 ) {
     val animated = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
-    val slideSpec = rememberSharedPageSlideSpec()
-    val effects = motion.defaultEffectsSpec<Float>()
-    val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val rawSpatial = motion.defaultSpatialSpec<Float>()
+    val slideSpec: FiniteAnimationSpec<Float> = remember(rawSpatial) {
+        if (rawSpatial is SpringSpec<Float>) {
+            spring(
+                dampingRatio = rawSpatial.dampingRatio,
+                stiffness = rawSpatial.stiffness,
+                visibilityThreshold = 0.002f,
+            )
+        } else {
+            rawSpatial
+        }
+    }
+    val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val surfaceBg = MaterialTheme.colorScheme.background
+    val focusManager = LocalFocusManager.current
 
-    AnimatedContent(
-        targetState = stack,
-        modifier = modifier,
-        contentKey = contentKey,
-        transitionSpec = {
-            if (!animated) {
-                fadeIn(snap()) togetherWith fadeOut(snap())
-            } else if (targetState.size >= initialState.size) {
-                sharedOpenTransform(dir, slideSpec, effects)
-            } else {
-                sharedBackTransform(dir, slideSpec, effects)
+    val allEntries = remember(stack) {
+        buildList(stack.size + 1) {
+            add(StackSlotKey<R>(depth = 0, route = null))
+            stack.forEachIndexed { idx, route ->
+                add(StackSlotKey(depth = idx + 1, route = route))
             }
-        },
-        label = "sharedRouteStack",
-    ) { currentStack ->
-        content(currentStack.lastOrNull())
+        }
+    }
+    val keptEntries = remember(allEntries) {
+        if (allEntries.size <= MaxKeptStackLayers + 1) {
+            allEntries
+        } else {
+            val minKeptDepth = allEntries.size - MaxKeptStackLayers
+            allEntries.filter { it.depth == 0 || it.depth >= minKeptDepth }
+        }
+    }
+    val currentTop = allEntries.last()
+    // Observe custom contentKey if callers provide one for identity tracking.
+    val currentKeyToken = contentKey(stack)
+
+    val tracker = remember { StackTracker(currentTop, currentKeyToken) }
+    var transition by remember { mutableStateOf<StackTransition<R>?>(null) }
+    val progress = remember { Animatable(1f) }
+    var startedTransitionId by remember { mutableIntStateOf(0) }
+
+    if (currentTop != tracker.lastTop || currentKeyToken != tracker.lastKeyToken) {
+        val prev = tracker.lastTop
+        tracker.lastTop = currentTop
+        tracker.lastKeyToken = currentKeyToken
+        if (animated) {
+            val nextId = ++tracker.seq
+            transition = StackTransition(
+                id = nextId,
+                from = prev,
+                to = currentTop,
+                isPush = currentTop.depth >= prev.depth,
+                exiting = prev.takeIf { it !in keptEntries },
+            )
+        } else {
+            transition = null
+        }
+    }
+
+    var lastFocusedTop by remember { mutableStateOf(currentTop) }
+    LaunchedEffect(currentTop) {
+        if (lastFocusedTop != currentTop) {
+            lastFocusedTop = currentTop
+            focusManager.clearFocus(force = true)
+        }
+    }
+
+    val activeTransition = transition
+    LaunchedEffect(activeTransition?.id) {
+        val t = activeTransition ?: return@LaunchedEffect
+        progress.snapTo(0f)
+        startedTransitionId = t.id
+        progress.animateTo(1f, animationSpec = slideSpec)
+        if (transition?.id == t.id) {
+            transition = null
+        }
+    }
+
+    val p = when {
+        activeTransition == null -> 1f
+        startedTransitionId != activeTransition.id -> 0f
+        else -> progress.value
+    }
+
+    val exiting = activeTransition?.exiting
+    val renderEntries = if (exiting != null && exiting !in keptEntries) {
+        keptEntries + exiting
+    } else {
+        keptEntries
+    }
+
+    Box(modifier = modifier.fillMaxSize().clipToBounds()) {
+        for (entry in renderEntries) {
+            key(entry) {
+                val isTop = entry == currentTop
+                val isExiting = exiting != null && entry == exiting
+                val isFrom = activeTransition != null && entry == activeTransition.from
+                val isTo = activeTransition != null && entry == activeTransition.to
+                val visible = isTop || isFrom || isExiting
+                val interactive = isTop && activeTransition == null
+                val layerZ = when {
+                    activeTransition == null -> if (isTop) 1f else 0f
+                    activeTransition.isPush && isTo -> 2f
+                    !activeTransition.isPush && (isExiting || isFrom) -> 2f
+                    visible -> 1f
+                    else -> 0f
+                }
+
+                val layerModifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(layerZ)
+                    .graphicsLayer {
+                        if (activeTransition != null) {
+                            when {
+                                activeTransition.isPush && isFrom -> {
+                                    translationX = -size.width * dir / 3f * p
+                                    alpha = (1f - p).coerceIn(0f, 1f)
+                                }
+                                activeTransition.isPush && isTo -> {
+                                    translationX = size.width * dir * (1f - p)
+                                    alpha = (p * 1.4f).coerceIn(0f, 1f)
+                                }
+                                !activeTransition.isPush && isTo -> {
+                                    translationX = -size.width * dir / 3f * (1f - p)
+                                    alpha = (p * 1.25f).coerceIn(0f, 1f)
+                                }
+                                !activeTransition.isPush && (isExiting || isFrom) -> {
+                                    translationX = size.width * dir * p
+                                    alpha = (1f - p).coerceIn(0f, 1f)
+                                }
+                            }
+                        }
+                    }
+                    .then(if (entry.depth > 0) Modifier.background(surfaceBg) else Modifier)
+
+                SharedKeepAliveSlot(
+                    visible = visible,
+                    interactive = interactive,
+                    modifier = layerModifier,
+                ) {
+                    content(entry.route)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Lazy keep-alive container for top-level navigation tabs: each tab is composed on first visit and
+ * kept alive across tab switches with zero background layout/draw/focus overhead, freeing any tab
+ * removed from [allowedTabs].
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <T> SharedKeepAliveTabHost(
+    selectedTab: T,
+    allowedTabs: Set<T>,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val animated = rememberPlatformAnimationsEnabled()
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val focusManager = LocalFocusManager.current
+
+    var mountedTabs by remember { mutableStateOf(listOf(selectedTab)) }
+    val filtered = mountedTabs.filter { it in allowedTabs || it == selectedTab }
+    val activeMounted = if (selectedTab in filtered) filtered else filtered + selectedTab
+    if (activeMounted != mountedTabs) {
+        mountedTabs = activeMounted
+    }
+
+    val tracker = remember { TabTracker(selectedTab) }
+    var transition by remember { mutableStateOf<TabTransition<T>?>(null) }
+    val progress = remember { Animatable(1f) }
+    var startedTransitionId by remember { mutableIntStateOf(0) }
+
+    if (selectedTab != tracker.lastTab) {
+        val prev = tracker.lastTab
+        tracker.lastTab = selectedTab
+        if (animated) {
+            transition = TabTransition(id = ++tracker.seq, from = prev, to = selectedTab)
+        } else {
+            transition = null
+        }
+    }
+
+    var lastFocusedTab by remember { mutableStateOf(selectedTab) }
+    LaunchedEffect(selectedTab) {
+        if (lastFocusedTab != selectedTab) {
+            lastFocusedTab = selectedTab
+            focusManager.clearFocus(force = true)
+        }
+    }
+
+    val activeTransition = transition
+    LaunchedEffect(activeTransition?.id) {
+        val t = activeTransition ?: return@LaunchedEffect
+        progress.snapTo(0f)
+        startedTransitionId = t.id
+        progress.animateTo(1f, animationSpec = effectsSpec)
+        if (transition?.id == t.id) {
+            transition = null
+        }
+    }
+
+    val p = when {
+        activeTransition == null -> 1f
+        startedTransitionId != activeTransition.id -> 0f
+        else -> progress.value
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        for (tab in activeMounted) {
+            key(tab) {
+                val isCurrent = tab == selectedTab
+                val isFrom = activeTransition != null && tab == activeTransition.from
+                val visible = isCurrent || isFrom
+                val interactive = isCurrent && activeTransition == null
+
+                SharedKeepAliveSlot(
+                    visible = visible,
+                    interactive = interactive,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (activeTransition != null) {
+                                alpha = when {
+                                    isCurrent -> p.coerceIn(0f, 1f)
+                                    isFrom -> (1f - p).coerceIn(0f, 1f)
+                                    else -> 0f
+                                }
+                            }
+                        },
+                ) {
+                    content(tab)
+                }
+            }
+        }
     }
 }
 

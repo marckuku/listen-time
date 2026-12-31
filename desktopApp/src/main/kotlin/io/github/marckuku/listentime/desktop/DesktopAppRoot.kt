@@ -189,6 +189,7 @@ import io.github.marckuku.listentime.shared.settings.sharedAiSummaryText
 import io.github.marckuku.listentime.shared.ui.LocalSharedPlaybackRunning
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.LocalSharedTextInputFocusTracker
+import io.github.marckuku.listentime.shared.ui.SharedKeepAliveTabHost
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
@@ -249,6 +250,12 @@ sealed interface DesktopBookRoute {
     data class Detail(val book: Book) : DesktopBookRoute
 }
 
+sealed interface DesktopLibraryRoute {
+    data class AlbumDetail(val albumId: String) : DesktopLibraryRoute
+    data class AnchorDetail(val uid: String) : DesktopLibraryRoute
+    data class MusicDetail(val target: SharedMusicDetailTarget) : DesktopLibraryRoute
+}
+
 data class DesktopReaderSession(
     val book: Book,
     val chapterIndex: Int? = null,
@@ -265,6 +272,7 @@ fun WindowScope.DesktopAppRoot(
     snackbarHostState: SnackbarHostState,
     selectedTab: DesktopTab,
     onSelectTab: (DesktopTab) -> Unit,
+    onReselectTab: (DesktopTab) -> Unit,
     selectedMeSection: DesktopMeSection,
     onSelectMeSection: (DesktopMeSection) -> Unit,
     listenDetailStack: List<DesktopListenRoute>,
@@ -276,6 +284,9 @@ fun WindowScope.DesktopAppRoot(
     bookDetailStack: List<DesktopBookRoute>,
     onPushBookRoute: (DesktopBookRoute) -> Unit,
     onPopBookRoute: () -> Unit,
+    libraryDetailStack: List<DesktopLibraryRoute>,
+    onPushLibraryRoute: (DesktopLibraryRoute) -> Unit,
+    onPopLibraryRoute: () -> Unit,
     activeReaderSession: DesktopReaderSession?,
     onOpenReader: (Book, Int?) -> Unit,
     onCloseReader: () -> Unit,
@@ -458,7 +469,12 @@ fun WindowScope.DesktopAppRoot(
                                 destinations = navItems,
                                 selectedId = selectedTab.name,
                                 onSelect = { id ->
-                                    DesktopTab.entries.firstOrNull { it.name == id }?.let(onSelectTab)
+                                    val target = DesktopTab.entries.firstOrNull { it.name == id } ?: return@SharedWorkspaceScaffold
+                                    if (target == selectedTab) {
+                                        onReselectTab(target)
+                                    } else {
+                                        onSelectTab(target)
+                                    }
                                 },
                                 railTopContent = if (isMac && windowSpec.useSideNav) {
                                     {
@@ -783,16 +799,12 @@ fun WindowScope.DesktopAppRoot(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                AnimatedContent(
-                                    targetState = selectedTab,
-                                    transitionSpec = {
-                                        if (animate) {
-                                            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-                                        } else {
-                                            fadeIn(snap()) togetherWith fadeOut(snap())
-                                        }
-                                    },
-                                    label = "desktopTabContent",
+                                val allowedTabs = remember(navItems) {
+                                    navItems.mapNotNull { item -> DesktopTab.entries.firstOrNull { it.name == item.id } }.toSet()
+                                }
+                                SharedKeepAliveTabHost(
+                                    selectedTab = selectedTab,
+                                    allowedTabs = allowedTabs,
                                 ) { activeTab ->
                                     when (activeTab) {
                                     DesktopTab.Discover -> {
@@ -930,80 +942,136 @@ fun WindowScope.DesktopAppRoot(
                                         }
                                     }
 
-                                    DesktopTab.Library -> SharedLibraryScreen(
-                                        graph = graph,
-                                        currentTrackId = currentEpisodeId,
-                                        currentSongKey = currentSongKey,
-                                        onResumeRecord = { record ->
-                                            when (record.kind) {
-                                                ContentKind.Episode -> {
-                                                    val album = Album(
-                                                        id = record.albumId,
-                                                        title = record.albumTitle,
-                                                        artist = record.anchor,
-                                                        coverUrl = record.coverUrl,
-                                                    )
-                                                    val track = Track(
-                                                        id = record.trackId,
-                                                        title = record.trackTitle,
-                                                        artist = record.anchor,
-                                                        albumTitle = record.albumTitle,
-                                                        albumId = record.albumId,
-                                                        durationSeconds = record.durationMs / 1000.0,
-                                                        coverUrl = record.coverUrl,
-                                                    )
-                                                    playback.playEpisode(album, track, listOf(track), record.positionMs)
-                                                }
-                                                ContentKind.Song -> {
-                                                    record.song?.let { song ->
-                                                        playback.playSong(song, listOf(song), startPositionMs = record.positionMs)
-                                                    }
-                                                }
-                                                ContentKind.Narration -> Unit
+                                    DesktopTab.Library -> {
+                                        SharedStackAnimatedContent(stack = libraryDetailStack) { topLib ->
+                                            when (topLib) {
+                                                null -> SharedLibraryScreen(
+                                                    graph = graph,
+                                                    currentTrackId = currentEpisodeId,
+                                                    currentSongKey = currentSongKey,
+                                                    onResumeRecord = { record ->
+                                                        when (record.kind) {
+                                                            ContentKind.Episode -> {
+                                                                val album = Album(
+                                                                    id = record.albumId,
+                                                                    title = record.albumTitle,
+                                                                    artist = record.anchor,
+                                                                    coverUrl = record.coverUrl,
+                                                                )
+                                                                val track = Track(
+                                                                    id = record.trackId,
+                                                                    title = record.trackTitle,
+                                                                    artist = record.anchor,
+                                                                    albumTitle = record.albumTitle,
+                                                                    albumId = record.albumId,
+                                                                    durationSeconds = record.durationMs / 1000.0,
+                                                                    coverUrl = record.coverUrl,
+                                                                )
+                                                                playback.playEpisode(album, track, listOf(track), record.positionMs)
+                                                            }
+                                                            ContentKind.Song -> {
+                                                                record.song?.let { song ->
+                                                                    playback.playSong(song, listOf(song), startPositionMs = record.positionMs)
+                                                                }
+                                                            }
+                                                            ContentKind.Narration -> Unit
+                                                        }
+                                                    },
+                                                    onPlaySong = { song, queue ->
+                                                        playback.playSong(song, queue)
+                                                    },
+                                                    onOpenStarredSheet = { sheet ->
+                                                        onPushLibraryRoute(
+                                                            DesktopLibraryRoute.MusicDetail(SharedMusicDetailTarget.Sheet(sheet)),
+                                                        )
+                                                    },
+                                                    onOpenBookmark = { bm ->
+                                                        val album = Album(
+                                                            id = bm.albumId,
+                                                            title = bm.source.albumTitle.ifBlank { bm.albumId },
+                                                            artist = bm.source.anchor,
+                                                            coverUrl = bm.source.coverUrl,
+                                                        )
+                                                        val track = Track(
+                                                            id = bm.trackId,
+                                                            title = bm.source.trackTitle.ifBlank { bm.trackId },
+                                                            artist = bm.source.anchor,
+                                                            albumTitle = bm.source.albumTitle,
+                                                            albumId = bm.albumId,
+                                                            coverUrl = bm.source.coverUrl,
+                                                        )
+                                                        playback.playEpisode(album, track, listOf(track), startPositionMs = bm.positionMs)
+                                                    },
+                                                    onOpenAlbum = { album ->
+                                                        onPushLibraryRoute(DesktopLibraryRoute.AlbumDetail(album.id))
+                                                    },
+                                                    onPlayTrack = { track, positionMs ->
+                                                        val album = Album(
+                                                            id = track.albumId.ifBlank { track.id },
+                                                            title = track.albumTitle.ifBlank { track.title },
+                                                            artist = track.artist,
+                                                            coverUrl = track.coverUrl,
+                                                        )
+                                                        playback.playEpisode(album, track, listOf(track), startPositionMs = positionMs)
+                                                    },
+                                                    onOpenAccounts = {
+                                                        onSelectTab(DesktopTab.Me)
+                                                        onSelectMeSection(DesktopMeSection.Listen)
+                                                    },
+                                                )
+                                                is DesktopLibraryRoute.AlbumDetail -> SharedAlbumDetailScreen(
+                                                    albumId = topLib.albumId,
+                                                    graph = graph,
+                                                    currentTrackId = currentEpisodeId,
+                                                    onBack = onPopLibraryRoute,
+                                                    onOpenAnchor = { uid ->
+                                                        onPushLibraryRoute(DesktopLibraryRoute.AnchorDetail(uid))
+                                                    },
+                                                    onOpenAlbum = { id ->
+                                                        onPushLibraryRoute(DesktopLibraryRoute.AlbumDetail(id))
+                                                    },
+                                                    onPlayEpisode = { album, track, queue ->
+                                                        playback.playEpisode(album, track, queue)
+                                                    },
+                                                    onResumeEpisode = { album, track, queue, posMs ->
+                                                        playback.playEpisode(album, track, queue, posMs)
+                                                    },
+                                                )
+                                                is DesktopLibraryRoute.AnchorDetail -> SharedAnchorDetailScreen(
+                                                    uid = topLib.uid,
+                                                    graph = graph,
+                                                    currentTrackId = currentEpisodeId,
+                                                    onBack = onPopLibraryRoute,
+                                                    onOpenAlbum = { id ->
+                                                        onPushLibraryRoute(DesktopLibraryRoute.AlbumDetail(id))
+                                                    },
+                                                    onPlayTrack = { track ->
+                                                        val album = Album(
+                                                            id = track.albumId.ifBlank { track.id },
+                                                            title = track.albumTitle.ifBlank { track.title },
+                                                            artist = track.artist,
+                                                            coverUrl = track.coverUrl,
+                                                        )
+                                                        playback.playEpisode(album, track, listOf(track))
+                                                    },
+                                                )
+                                                is DesktopLibraryRoute.MusicDetail -> SharedMusicDetailScreen(
+                                                    target = topLib.target,
+                                                    graph = graph,
+                                                    currentSongKey = currentSongKey,
+                                                    onBack = onPopLibraryRoute,
+                                                    onOpenAlbum = { album ->
+                                                        onPushLibraryRoute(
+                                                            DesktopLibraryRoute.MusicDetail(SharedMusicDetailTarget.Album(album)),
+                                                        )
+                                                    },
+                                                    onPlaySong = { song, queue ->
+                                                        playback.playSong(song, queue)
+                                                    },
+                                                )
                                             }
-                                        },
-                                        onPlaySong = { song, queue ->
-                                            playback.playSong(song, queue)
-                                        },
-                                        onOpenStarredSheet = { sheet ->
-                                            onSelectTab(DesktopTab.Music)
-                                            onPushMusicRoute(DesktopMusicRoute.Detail(SharedMusicDetailTarget.Sheet(sheet)))
-                                        },
-                                        onOpenBookmark = { bm ->
-                                            val album = Album(
-                                                id = bm.albumId,
-                                                title = bm.source.albumTitle.ifBlank { bm.albumId },
-                                                artist = bm.source.anchor,
-                                                coverUrl = bm.source.coverUrl,
-                                            )
-                                            val track = Track(
-                                                id = bm.trackId,
-                                                title = bm.source.trackTitle.ifBlank { bm.trackId },
-                                                artist = bm.source.anchor,
-                                                albumTitle = bm.source.albumTitle,
-                                                albumId = bm.albumId,
-                                                coverUrl = bm.source.coverUrl,
-                                            )
-                                            playback.playEpisode(album, track, listOf(track), startPositionMs = bm.positionMs)
-                                        },
-                                        onOpenAlbum = { album ->
-                                            onSelectTab(DesktopTab.Discover)
-                                            onPushListenRoute(DesktopListenRoute.AlbumDetail(album.id))
-                                        },
-                                        onPlayTrack = { track, positionMs ->
-                                            val album = Album(
-                                                id = track.albumId.ifBlank { track.id },
-                                                title = track.albumTitle.ifBlank { track.title },
-                                                artist = track.artist,
-                                                coverUrl = track.coverUrl,
-                                            )
-                                            playback.playEpisode(album, track, listOf(track), startPositionMs = positionMs)
-                                        },
-                                        onOpenAccounts = {
-                                            onSelectTab(DesktopTab.Me)
-                                            onSelectMeSection(DesktopMeSection.Listen)
-                                        },
-                                    )
+                                        }
+                                    }
 
                                     DesktopTab.Me -> DesktopMePane(
                                         graph = graph,
