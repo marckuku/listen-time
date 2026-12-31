@@ -136,7 +136,7 @@ import io.github.marckuku.listentime.shared.settings.SharedAppearancePanel
 import io.github.marckuku.listentime.shared.settings.SharedThemeMode
 import org.jetbrains.compose.resources.stringResource
 
-private const val DesktopAppVersionName = "0.3.5"
+private const val DesktopAppVersionName = "0.4.0-rc.1"
 
 /** Signals composables to suspend non-essential frame requests when the window is minimized or hidden to tray (§6.3). */
 val LocalDesktopRenderingPaused = staticCompositionLocalOf { false }

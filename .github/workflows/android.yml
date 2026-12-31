@@ -83,5 +83,16 @@ jobs:
           if [[ -z "${notes//[[:space:]]/}" ]]; then
             notes=$(git log -1 --format=%s "$GITHUB_REF_NAME")
           fi
-          gh release create "$GITHUB_REF_NAME" "listen-time-${GITHUB_REF_NAME}.apk" \
-            --repo "$GITHUB_REPOSITORY" --title "Listen Time ${GITHUB_REF_NAME#v}" --notes "$notes"
+          prerelease_flag=""
+          if [[ "$GITHUB_REF_NAME" == *-* && ! "$GITHUB_REF_NAME" =~ -hotfix-[1-9][0-9]*$ ]]; then
+            prerelease_flag="--prerelease"
+          fi
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "listen-time-${GITHUB_REF_NAME}.apk" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "listen-time-${GITHUB_REF_NAME}.apk" \
+              --repo "$GITHUB_REPOSITORY" --title "Listen Time ${GITHUB_REF_NAME#v}" --notes "$notes" $prerelease_flag || \
+            gh release upload "$GITHUB_REF_NAME" "listen-time-${GITHUB_REF_NAME}.apk" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          fi

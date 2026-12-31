@@ -39,10 +39,12 @@ compose.desktop {
             "-Dapple.awt.application.name=Listen Time",
         )
 
+        // JEP 493 (JDK 24/25) omits `jmods/`, and Legado Rhino JS sources reflectively call Jsoup/Hutool/JDK APIs;
+        // rely on minimal jlink runtime subset + native installer compression for lean, crash-free packages.
         buildTypes.release.proguard {
-            version.set("7.7.0")
-            isEnabled.set(true)
-            optimize.set(true)
+            version.set("7.8.2")
+            isEnabled.set(false)
+            optimize.set(false)
             obfuscate.set(false)
             configurationFiles.from(project.file("proguard-rules.pro"))
         }

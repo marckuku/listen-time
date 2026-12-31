@@ -1,10 +1,10 @@
-# Listen Time Desktop ProGuard rules (shrinking unused bytecode without obfuscating stack traces).
+# Listen Time Desktop ProGuard rules (retained for optional non-JEP-493 shrinking).
 -dontobfuscate
 -dontwarn kotlin.**
 -dontwarn kotlinx.**
 -dontwarn org.jetbrains.skia.**
 -dontwarn org.jetbrains.skiko.**
--dontwarn androidx.sqlite.**
+-dontwarn androidx.**
 -dontwarn com.dokar.quickjs.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
