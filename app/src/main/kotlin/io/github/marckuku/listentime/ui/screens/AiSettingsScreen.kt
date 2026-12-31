@@ -67,6 +67,8 @@ import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.XmInlineActionButton
+import io.github.marckuku.listentime.ui.components.XmInlineTextField
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
@@ -837,18 +839,16 @@ private fun AiModelPickerSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            XmTextField(
+            XmInlineTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                label = stringResource(R.string.ai_model_input_placeholder),
-                placeholder = config.effectiveModel.ifBlank { config.provider.exampleModel },
-                maxLines = 1,
+                placeholder = stringResource(R.string.ai_model_input_placeholder),
                 autoCorrect = false,
                 imeAction = ImeAction.Done,
                 onImeAction = { if (input.isNotBlank()) onSelect(input) },
             )
-            SettingsPillButton(
+            XmInlineActionButton(
                 label = stringResource(R.string.action_confirm),
                 primary = true,
                 enabled = input.isNotBlank(),

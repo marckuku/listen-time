@@ -46,6 +46,8 @@ import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.core.plugin.PluginProtocol
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
+import io.github.marckuku.listentime.shared.ui.SharedInlineTextField
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
@@ -231,7 +233,7 @@ fun SharedPluginsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SharedXmTextField(
+                    SharedInlineTextField(
                         value = installUrl,
                         onValueChange = { installUrl = it },
                         placeholder = stringResource(Res.string.plugin_link_hint),
@@ -240,12 +242,12 @@ fun SharedPluginsScreen(
                         onImeAction = ::submitInstallLink,
                         modifier = Modifier.weight(1f),
                     )
-                    Button(
+                    SharedInlineActionButton(
+                        label = stringResource(Res.string.plugin_install),
                         enabled = !busy && installUrl.isNotBlank(),
+                        primary = true,
                         onClick = ::submitInstallLink,
-                    ) {
-                        Text(stringResource(Res.string.plugin_install))
-                    }
+                    )
                 }
                 if (statusBanner != null) {
                     Text(

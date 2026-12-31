@@ -1728,4 +1728,6 @@
     <string name="book_reader_theme_bg">背景色 HEX</string>
     <string name="book_reader_theme_fg">文字色 HEX</string>
     <string name="book_reader_theme_is_dark">深色纸张</string>
+    <string name="captcha_browser_hint">已在浏览器中打开安全验证，请在浏览器完成后返回此处。</string>
+    <string name="captcha_browser_done">验证已完成，可关闭此标签页并返回 Listen Time。</string>
 </resources>

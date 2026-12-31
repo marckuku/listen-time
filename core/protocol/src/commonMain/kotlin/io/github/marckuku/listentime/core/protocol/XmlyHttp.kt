@@ -165,12 +165,14 @@ class XmlyHttp internal constructor(
         }
         val code = listOf(payload["ret"], payload["status"]).firstOrNull { it != null && it != JsonNull }
         // A mutation with no ret or status has no known outcome, as the Dart client reads it; other reads count it as success.
-        val text = (code as? JsonPrimitive)?.content ?: if (code == null && !endpoint.resultRequired) "0" else "invalid"
-        return when (text) {
-            "0" -> payload
-            "429" -> rateLimit(key, DefaultCooldown)
-            in AuthExpiredCodes -> throw expired()
-            in RateLimitCodes -> rateLimit(key, DefaultCooldown)
+        val text = (code as? JsonPrimitive)?.content ?: if (code == null && !endpoint.resultRequired) endpoint.successCode else "invalid"
+        return when {
+            text == endpoint.successCode || text in endpoint.acceptedCodes -> payload
+            text == "429" -> rateLimit(key, DefaultCooldown)
+            text == "401" || (authenticated && text in AuthExpiredCodes) -> throw expired()
+            text == "924" && endpoint.host == Host.Mobile -> throw XmlyException("content_removed", definitive = true)
+            text in PermissionCodes -> throw XmlyException("permission_denied", definitive = true)
+            text in RateLimitCodes -> rateLimit(key, DefaultCooldown)
             else -> throw XmlyException("rejected", definitive = text != "invalid")
         }
     }
@@ -200,6 +202,7 @@ class XmlyHttp internal constructor(
         const val DefaultCooldown = 60_000L
         const val MaxCooldown = 3_600_000L
         val AuthExpiredCodes = setOf("50", "200", "201", "202", "203", "204", "401")
+        val PermissionCodes = setOf("5", "403", "726")
         val RateLimitCodes = setOf("1000", "1001")
     }
 }

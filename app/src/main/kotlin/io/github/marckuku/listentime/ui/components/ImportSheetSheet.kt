@@ -240,27 +240,34 @@ fun ImportSheetSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    XmTextField(
+                    XmInlineTextField(
                         value = url,
                         onValueChange = { url = it; failed = false },
                         modifier = Modifier.weight(1f),
                         enabled = !busy,
-                        label = stringResource(R.string.music_import_link),
-                        supportingText = found?.takeIf { it != link },
+                        placeholder = stringResource(R.string.music_import_link),
                         imeAction = ImeAction.Done,
                         onImeAction = ::run,
                     )
-                    FilledTonalButton(
+                    XmInlineActionButton(
+                        label = stringResource(R.string.music_import_paste),
+                        primary = false,
+                        enabled = !busy,
                         onClick = {
                             val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip
                                 ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
                             if (!text.isNullOrBlank()) url = text.trim()
                         },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.heightIn(min = 50.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                    ) { Text(stringResource(R.string.music_import_paste)) }
+                    )
+                }
+                found?.takeIf { it != link }?.let { resolved ->
+                    Text(
+                        text = resolved,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -408,12 +415,11 @@ internal fun SheetSyncSourceSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    XmTextField(
+                    XmInlineTextField(
                         value = url,
                         onValueChange = { url = it },
                         modifier = Modifier.weight(1f),
-                        label = stringResource(R.string.music_import_link),
-                        supportingText = found?.takeIf { it != link },
+                        placeholder = stringResource(R.string.music_import_link),
                         imeAction = ImeAction.Done,
                         onImeAction = {
                             val platform = plugin?.platform
@@ -422,16 +428,24 @@ internal fun SheetSyncSourceSheet(
                             }
                         },
                     )
-                    FilledTonalButton(
+                    XmInlineActionButton(
+                        label = stringResource(R.string.music_import_paste),
+                        primary = false,
                         onClick = {
                             val text = context.getSystemService(ClipboardManager::class.java)?.primaryClip
                                 ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
                             if (!text.isNullOrBlank()) url = text.trim()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.heightIn(min = 50.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                    ) { Text(stringResource(R.string.music_import_paste)) }
+                    )
+                }
+                found?.takeIf { it != link }?.let { resolved ->
+                    Text(
+                        text = resolved,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

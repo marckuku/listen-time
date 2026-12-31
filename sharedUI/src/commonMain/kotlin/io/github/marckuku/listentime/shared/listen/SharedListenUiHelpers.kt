@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.shared.listen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +13,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.model.Album
+import io.github.marckuku.listentime.core.model.AlbumStats
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -38,6 +44,9 @@ import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_expired
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
+import io.github.marckuku.listentime.shared.generated.resources.count_unit_large
+import io.github.marckuku.listentime.shared.generated.resources.count_unit_medium
+import io.github.marckuku.listentime.shared.generated.resources.count_unit_small
 import io.github.marckuku.listentime.shared.generated.resources.error_generic
 import io.github.marckuku.listentime.shared.generated.resources.error_network
 import io.github.marckuku.listentime.shared.generated.resources.error_rate_limited
@@ -78,37 +87,96 @@ fun formatTrackDuration(durationSeconds: Double): String {
 }
 
 @Composable
+fun formatSharedCount(count: Long): String {
+    if (count < 0L) return "0"
+    fun oneDecimal(value: Double): String {
+        val rounded = (value * 10.0).roundToInt()
+        val whole = rounded / 10
+        val frac = rounded % 10
+        return if (frac == 0) "$whole" else "$whole.$frac"
+    }
+    return when {
+        count >= 1_000_000_000_000L -> stringResource(Res.string.count_unit_large, oneDecimal(count / 1_000_000_000_000.0))
+        count >= 100_000_000L -> stringResource(Res.string.count_unit_medium, oneDecimal(count / 100_000_000.0))
+        count >= 10_000L -> stringResource(Res.string.count_unit_small, oneDecimal(count / 10_000.0))
+        else -> count.toString()
+    }
+}
+
+@Composable
+fun SharedPlayCountBadge(
+    count: Long,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .padding(6.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.56f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(
+            imageVector = SharedIcons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(11.dp),
+        )
+        Text(
+            text = formatSharedCount(count),
+            style = MaterialTheme.typography.labelSmall.sharedTabular().copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+            color = Color.White,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 fun SharedAlbumCard(
     album: Album,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    stats: AlbumStats? = null,
+    compactTitle: Boolean = false,
 ) {
     Column(
         modifier = modifier
             .sharedPressable(onClick = onClick, hoverShape = RoundedCornerShape(14.dp))
-            .padding(4.dp),
+            .padding(3.dp),
     ) {
-        SharedArtworkImage(
-            url = album.coverUrl,
-            shape = RoundedCornerShape(14.dp),
-            fallbackIcon = SharedIcons.Outlined.Headphones,
-            fallbackIconSize = 28.dp,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-        )
-        Spacer(Modifier.height(8.dp))
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+            SharedArtworkImage(
+                url = album.coverUrl,
+                shape = RoundedCornerShape(12.dp),
+                fallbackIcon = SharedIcons.Outlined.Headphones,
+                fallbackIconSize = 28.dp,
+                modifier = Modifier.matchParentSize(),
+            )
+            stats?.playCount?.takeIf { it > 0L }?.let { plays ->
+                SharedPlayCountBadge(
+                    count = plays,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
         Text(
             text = album.title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = if (compactTitle) 13.sp else 13.5.sp,
+                lineHeight = if (compactTitle) 17.5.sp else 18.5.sp,
+            ),
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            maxLines = if (compactTitle) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (album.artist.isNotBlank()) {
             Spacer(Modifier.height(2.dp))
             Text(
                 text = album.artist,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

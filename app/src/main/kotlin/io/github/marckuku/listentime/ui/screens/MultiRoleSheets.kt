@@ -92,6 +92,8 @@ import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.XmInlineActionButton
+import io.github.marckuku.listentime.ui.components.XmInlineTextField
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.quietClickable
@@ -1347,13 +1349,12 @@ internal fun ReassignSpeakerSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            XmTextField(
+            XmInlineTextField(
                 value = newName,
                 onValueChange = { newName = it },
                 modifier = Modifier.weight(1f),
                 placeholder = stringResource(R.string.ai_cast_reassign_placeholder),
                 leadingIcon = XmIcons.Outlined.Search,
-                maxLines = 1,
                 imeAction = ImeAction.Done,
                 onImeAction = {
                     val trimmed = newName.trim()
@@ -1363,7 +1364,7 @@ internal fun ReassignSpeakerSheet(
                     }
                 },
             )
-            SettingsPillButton(
+            XmInlineActionButton(
                 label = stringResource(R.string.action_confirm),
                 primary = true,
                 enabled = newName.isNotBlank(),

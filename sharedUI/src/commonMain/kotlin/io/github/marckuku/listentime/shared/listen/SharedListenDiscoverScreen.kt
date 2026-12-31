@@ -1,17 +1,22 @@
 package io.github.marckuku.listentime.shared.listen
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -19,14 +24,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,19 +42,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AlbumSection
+import io.github.marckuku.listentime.core.model.AlbumStats
 import io.github.marckuku.listentime.core.model.AnchorProfile
 import io.github.marckuku.listentime.core.model.CategoryChannel
 import io.github.marckuku.listentime.core.model.CategoryChannelInfo
 import io.github.marckuku.listentime.core.model.CategoryGroup
+import io.github.marckuku.listentime.core.model.Credentials
 import io.github.marckuku.listentime.core.model.HomeChannel
 import io.github.marckuku.listentime.core.model.HomeContent
+import io.github.marckuku.listentime.core.model.HomeTab
+import io.github.marckuku.listentime.core.model.HotRanking
 import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.model.RankBlock
 import io.github.marckuku.listentime.core.model.RankCategory
@@ -61,12 +77,16 @@ import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
+import io.github.marckuku.listentime.shared.generated.resources.action_retry
 import io.github.marckuku.listentime.shared.generated.resources.browse_all_albums
 import io.github.marckuku.listentime.shared.generated.resources.browse_empty
+import io.github.marckuku.listentime.shared.generated.resources.category_featured
 import io.github.marckuku.listentime.shared.generated.resources.discover_empty
 import io.github.marckuku.listentime.shared.generated.resources.discover_mode_categories
 import io.github.marckuku.listentime.shared.generated.resources.discover_mode_rankings
 import io.github.marckuku.listentime.shared.generated.resources.discover_mode_recommend
+import io.github.marckuku.listentime.shared.generated.resources.discover_ranking_default
+import io.github.marckuku.listentime.shared.generated.resources.discover_ranking_whole
 import io.github.marckuku.listentime.shared.generated.resources.discover_section_default
 import io.github.marckuku.listentime.shared.generated.resources.filter_reset
 import io.github.marckuku.listentime.shared.generated.resources.ranking_full
@@ -87,9 +107,13 @@ import io.github.marckuku.listentime.shared.generated.resources.sort_recent
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedListSkeleton
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuChoice
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
 import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSettingsToneBadge
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
@@ -111,17 +135,43 @@ private sealed interface DiscoverSubView {
     data class AllAlbums(val categoryId: Int, val title: String) : DiscoverSubView
 }
 
+/** Per-channel cache mirroring Android `DiscoverViewModel.ChannelState`. */
+private data class DiscoverChannelCache(
+    val tabs: List<HomeTab> = emptyList(),
+    val tabId: Int? = null,
+    val contents: Map<Int?, HomeContent> = emptyMap(),
+    val loading: Boolean = false,
+    val errorCode: String? = null,
+    val ranking: HotRanking? = null,
+    val rankingLoading: Boolean = false,
+    val rankingFailed: Boolean = false,
+) {
+    val content: HomeContent? get() = contents[tabId]
+}
+
+/** Per-group channel list cache mirroring Android `CategoriesViewModel.ChannelList`. */
+private data class CategoryGroupChannelsState(
+    val items: List<CategoryChannel> = emptyList(),
+    val page: Int = 0,
+    val hasMore: Boolean = false,
+    val loading: Boolean = false,
+    val errorCode: String? = null,
+)
+
 private const val ListenHistoryKvName = "listen-search-history"
 private const val ListenHistoryKey = "items"
 private const val MaxHistoryItems = 15
 
 /**
- * 1:1 Cross-platform Audiobook Discover hub (`推荐 / 分类 / 排行 / 搜索`) wired to [AppGraph]:
- * - Recommend: channels, sub-tabs, featured carousel, 5-item hot ranking block + full chart drill-in, all-albums drill-in
- * - Categories: grouped channels + multi-dimensional metadata filters, sorting, and pagination
- * - Rankings: category tabs + chart sub-tabs + album/anchor rankings
- * - Search: persistent search history, hot words, 4 result kinds, and pagination
+ * 1:1 Cross-platform Audiobook Discover hub (`推荐 / 分类 / 排行 / 搜索`) aligned with Android
+ * `DiscoverScreen` / `DiscoverViewModel` / `CategoriesView` / `RankingsView` and `harness/rules/ui.md`:
+ * - Recommend: per-channel cache, automatic first sub-tab selection (e.g. 小说 -> 男生听),
+ *   parallel channel HotRanking 5-item card + wide-screen Hero Split layout, multi-column album shelves;
+ * - Categories: top group chips + featured group entry + cover channel grid + multi-dimension metadata filters;
+ * - Rankings: anchored liquid-glass category dropdown + chart sub-tabs + album/anchor charts;
+ * - Search: persistent history, hot words, 4 result kinds, and pagination.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharedListenDiscoverScreen(
     graph: AppGraph,
@@ -137,6 +187,9 @@ fun SharedListenDiscoverScreen(
     val scope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
     val historyStore = remember(graph) { graph.kvFactory.open(ListenHistoryKvName) }
+    val accountsState by graph.accounts.state.collectAsState()
+    val primaryAccountId = (accountsState as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }?.identity
+
     var mode by rememberSaveable { mutableStateOf(SharedDiscoverMode.Recommend) }
     var subView by remember { mutableStateOf<DiscoverSubView?>(null) }
 
@@ -153,13 +206,12 @@ fun SharedListenDiscoverScreen(
         }
     }
 
-    // Recommend state
+    // Recommend state (mirrors Android DiscoverViewModel)
     var channels by remember { mutableStateOf<List<HomeChannel>>(emptyList()) }
+    var channelsLoading by remember { mutableStateOf(false) }
+    var channelsError by remember { mutableStateOf<String?>(null) }
     var selectedPageId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var selectedTabId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var homeContent by remember { mutableStateOf<HomeContent?>(null) }
-    var homeLoading by remember { mutableStateOf(false) }
-    var homeError by remember { mutableStateOf<String?>(null) }
+    var channelPages by remember { mutableStateOf<Map<Int, DiscoverChannelCache>>(emptyMap()) }
 
     // Full ranking / All albums sub-view state
     var fullRankingSection by remember { mutableStateOf<AlbumSection?>(null) }
@@ -167,6 +219,7 @@ fun SharedListenDiscoverScreen(
     var fullRankingError by remember { mutableStateOf<String?>(null) }
 
     var allAlbumsList by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var allAlbumsStats by remember { mutableStateOf<Map<String, AlbumStats>>(emptyMap()) }
     var allAlbumsSort by remember { mutableIntStateOf(1) }
     var allAlbumsPage by remember { mutableIntStateOf(1) }
     var allAlbumsHasMore by remember { mutableStateOf(false) }
@@ -174,26 +227,32 @@ fun SharedListenDiscoverScreen(
     var allAlbumsLoadingMore by remember { mutableStateOf(false) }
     var allAlbumsError by remember { mutableStateOf<String?>(null) }
 
-    // Categories state (with multi-dimension metadata filter + sort + pagination)
+    // Categories state (1:1 Android CategoriesViewModel + CategoryAlbumsScreen)
     var categoryGroups by remember { mutableStateOf<List<CategoryGroup>>(emptyList()) }
-    var selectedChannel by remember { mutableStateOf<Pair<Int, CategoryChannel>?>(null) }
+    var selectedGroupId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var groupChannels by remember { mutableStateOf<Map<Int, CategoryGroupChannelsState>>(emptyMap()) }
+    var groupsLoading by remember { mutableStateOf(false) }
+    var groupsError by remember { mutableStateOf<String?>(null) }
+
+    var openedCategory by remember { mutableStateOf<Pair<CategoryGroup, CategoryChannel?>?>(null) }
     var categoryInfo by remember { mutableStateOf<CategoryChannelInfo?>(null) }
     var categoryFilters by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var categorySort by remember { mutableIntStateOf(1) }
     var categoryPage by remember { mutableIntStateOf(1) }
     var categoryHasMore by remember { mutableStateOf(false) }
     var categoryAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
-    var categoryLoading by remember { mutableStateOf(false) }
-    var categoryLoadingMore by remember { mutableStateOf(false) }
-    var categoryError by remember { mutableStateOf<String?>(null) }
+    var categoryAlbumsLoading by remember { mutableStateOf(false) }
+    var categoryAlbumsLoadingMore by remember { mutableStateOf(false) }
+    var categoryAlbumsError by remember { mutableStateOf<String?>(null) }
 
-    // Rankings state
+    // Rankings state (1:1 Android RankingsViewModel)
     var rankCategories by remember { mutableStateOf<List<RankCategory>>(emptyList()) }
     var selectedRankCategoryId by rememberSaveable { mutableStateOf<Int?>(null) }
     var selectedRankingId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var rankBlocks by remember { mutableStateOf<List<RankBlock>>(emptyList()) }
+    var rankChartsCache by remember { mutableStateOf<Map<Int, List<RankBlock>>>(emptyMap()) }
     var rankLoading by remember { mutableStateOf(false) }
     var rankError by remember { mutableStateOf<String?>(null) }
+    var rankCategoryMenuOpen by remember { mutableStateOf(false) }
 
     // Search state + persistent history + pagination
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -228,26 +287,117 @@ fun SharedListenDiscoverScreen(
         saveHistory(next)
     }
 
-    fun loadHome(pageId: Int?, tabId: Int?) {
+    suspend fun <T> withOptionalAccount(block: suspend (Credentials?) -> T): T {
+        val creds = graph.accounts.primaryCredentials()
+        return try {
+            block(creds)
+        } catch (failure: XmlyException) {
+            if (creds != null && failure.code == "login_expired") block(null) else throw failure
+        }
+    }
+
+    fun updateChannelCache(pageId: Int, transform: (DiscoverChannelCache) -> DiscoverChannelCache) {
+        val current = channelPages[pageId] ?: DiscoverChannelCache()
+        channelPages = channelPages + (pageId to transform(current))
+    }
+
+    fun fetchChannelRanking(pageId: Int, categoryId: Int) {
+        updateChannelCache(pageId) { it.copy(rankingLoading = true, rankingFailed = false) }
         scope.launch {
-            homeLoading = true
-            homeError = null
             try {
-                val creds = graph.accounts.primaryCredentials()
-                val loadedChannels = if (channels.isEmpty()) graph.home.channels(creds) else channels
-                channels = loadedChannels
-                val targetPage = pageId ?: loadedChannels.firstOrNull()?.pageId
-                selectedPageId = targetPage
-                if (targetPage != null) {
-                    homeContent = graph.home.home(creds, targetPage, tabId)
+                val hot = graph.browse.hotRanking(categoryId)
+                updateChannelCache(pageId) { it.copy(ranking = hot, rankingLoading = false, rankingFailed = false) }
+            } catch (_: Throwable) {
+                updateChannelCache(pageId) { it.copy(rankingLoading = false, rankingFailed = true) }
+            }
+        }
+    }
+
+    fun fetchChannelContent(pageId: Int, requestedTab: Int?, loadRankingIfMissing: Boolean = true) {
+        updateChannelCache(pageId) { it.copy(loading = true, errorCode = null, tabId = requestedTab ?: it.tabId) }
+        scope.launch {
+            try {
+                var tab = requestedTab
+                var content = withOptionalAccount { graph.home.home(it, pageId, tab) }
+                // 1:1 Android DiscoverViewModel: a channel with sub-tabs (e.g. 小说 -> 男生听 / 女生听)
+                // automatically opens on its first sub-tab instead of leaving the page blank.
+                val discoveredTabs = content.tabs
+                if (discoveredTabs.isNotEmpty() && tab == null) {
+                    tab = discoveredTabs.first().tabId
+                    content = withOptionalAccount { graph.home.home(it, pageId, tab) }
+                }
+                updateChannelCache(pageId) { prev ->
+                    val mergedTabs = discoveredTabs.ifEmpty {
+                        content.tabs.ifEmpty { if (tab != null) prev.tabs else emptyList() }
+                    }
+                    prev.copy(
+                        tabs = mergedTabs,
+                        tabId = tab,
+                        contents = prev.contents + (tab to content),
+                        loading = false,
+                        errorCode = null,
+                    )
                 }
             } catch (e: XmlyException) {
-                homeError = e.code
+                updateChannelCache(pageId) { it.copy(loading = false, errorCode = e.code) }
             } catch (_: Throwable) {
-                homeError = "network"
-            } finally {
-                homeLoading = false
+                updateChannelCache(pageId) { it.copy(loading = false, errorCode = "network") }
             }
+        }
+        if (loadRankingIfMissing) {
+            val prev = channelPages[pageId]
+            if (prev?.ranking == null && prev?.rankingLoading != true) {
+                val catId = channels.firstOrNull { it.pageId == pageId }?.categoryId ?: 0
+                fetchChannelRanking(pageId, catId)
+            }
+        }
+    }
+
+    fun loadChannels(refresh: Boolean = false) {
+        if (channelsLoading && !refresh) return
+        scope.launch {
+            channelsLoading = true
+            channelsError = null
+            try {
+                val loaded = withOptionalAccount { graph.home.channels(it) }
+                if (loaded.isEmpty()) throw XmlyException("empty_channels")
+                channels = loaded
+                val target = selectedPageId?.takeIf { id -> loaded.any { it.pageId == id } }
+                    ?: loaded.first().pageId
+                selectedPageId = target
+                val existing = channelPages[target]
+                if (refresh || existing?.content == null) {
+                    fetchChannelContent(target, existing?.tabId, loadRankingIfMissing = true)
+                } else if (existing.ranking == null && !existing.rankingLoading) {
+                    val catId = loaded.firstOrNull { it.pageId == target }?.categoryId ?: 0
+                    fetchChannelRanking(target, catId)
+                }
+            } catch (e: XmlyException) {
+                channelsError = e.code
+            } catch (_: Throwable) {
+                channelsError = "network"
+            } finally {
+                channelsLoading = false
+            }
+        }
+    }
+
+    fun selectChannel(channel: HomeChannel) {
+        selectedPageId = channel.pageId
+        val existing = channelPages[channel.pageId]
+        if (existing?.content == null && existing?.loading != true) {
+            fetchChannelContent(channel.pageId, existing?.tabId, loadRankingIfMissing = true)
+        } else if (existing?.ranking == null && existing?.rankingLoading != true) {
+            fetchChannelRanking(channel.pageId, channel.categoryId ?: 0)
+        }
+    }
+
+    fun selectSubTab(pageId: Int, tabId: Int) {
+        val prev = channelPages[pageId] ?: DiscoverChannelCache()
+        if (prev.tabId == tabId && prev.contents[tabId] != null) return
+        updateChannelCache(pageId) { it.copy(tabId = tabId, errorCode = null) }
+        if (prev.contents[tabId] == null) {
+            fetchChannelContent(pageId, tabId, loadRankingIfMissing = false)
         }
     }
 
@@ -278,6 +428,7 @@ fun SharedListenDiscoverScreen(
             try {
                 val listing = graph.browse.albums(categoryId = categoryId, sort = sort, page = page)
                 allAlbumsList = if (append) (allAlbumsList + listing.albums).distinctBy { it.id } else listing.albums
+                allAlbumsStats = if (append) allAlbumsStats + listing.stats else listing.stats
                 allAlbumsPage = listing.page
                 allAlbumsHasMore = listing.hasMore
             } catch (e: XmlyException) {
@@ -295,44 +446,76 @@ fun SharedListenDiscoverScreen(
         subView = DiscoverSubView.AllAlbums(categoryId, title)
         allAlbumsSort = 1
         allAlbumsList = emptyList()
+        allAlbumsStats = emptyMap()
         loadAllAlbums(categoryId, 1, 1, append = false)
+    }
+
+    fun loadGroupChannels(groupId: Int, page: Int) {
+        val prev = groupChannels[groupId] ?: CategoryGroupChannelsState()
+        groupChannels = groupChannels + (groupId to prev.copy(loading = true, errorCode = null))
+        scope.launch {
+            try {
+                val result = graph.discovery.categoryChannels(groupId, page)
+                val existing = groupChannels[groupId] ?: CategoryGroupChannelsState()
+                val merged = if (page == 1) result.items else (existing.items + result.items).distinctBy { it.channelId }
+                groupChannels = groupChannels + (
+                    groupId to existing.copy(
+                        items = merged,
+                        page = result.page,
+                        hasMore = result.hasMore && result.items.isNotEmpty(),
+                        loading = false,
+                        errorCode = null,
+                    )
+                    )
+            } catch (e: XmlyException) {
+                val existing = groupChannels[groupId] ?: CategoryGroupChannelsState()
+                groupChannels = groupChannels + (groupId to existing.copy(loading = false, errorCode = e.code))
+            } catch (_: Throwable) {
+                val existing = groupChannels[groupId] ?: CategoryGroupChannelsState()
+                groupChannels = groupChannels + (groupId to existing.copy(loading = false, errorCode = "network"))
+            }
+        }
     }
 
     fun loadCategories() {
         scope.launch {
-            categoryLoading = true
-            categoryError = null
+            groupsLoading = true
+            groupsError = null
             try {
-                if (categoryGroups.isEmpty()) {
-                    categoryGroups = graph.discovery.categoryGroups()
+                val groups = graph.discovery.categoryGroups()
+                categoryGroups = groups
+                val activeId = selectedGroupId?.takeIf { id -> groups.any { it.id == id } } ?: groups.firstOrNull()?.id
+                selectedGroupId = activeId
+                if (activeId != null && groupChannels[activeId] == null) {
+                    loadGroupChannels(activeId, 1)
                 }
             } catch (e: XmlyException) {
-                categoryError = e.code
+                groupsError = e.code
             } catch (_: Throwable) {
-                categoryError = "network"
+                groupsError = "network"
             } finally {
-                categoryLoading = false
+                groupsLoading = false
             }
         }
     }
 
     fun fetchCategoryAlbums(
-        groupId: Int,
-        channel: CategoryChannel,
+        group: CategoryGroup,
+        channel: CategoryChannel?,
         sort: Int,
         filters: Map<Int, Int>,
         page: Int,
         append: Boolean,
     ) {
         scope.launch {
-            if (append) categoryLoadingMore = true else {
-                categoryLoading = true
-                categoryError = null
+            if (append) categoryAlbumsLoadingMore = true else {
+                categoryAlbumsLoading = true
+                categoryAlbumsError = null
             }
             try {
                 val listing = graph.discovery.categoryAlbums(
-                    groupId = groupId,
-                    metadataValueId = channel.relationMetadataValueId,
+                    groupId = group.id,
+                    metadataValueId = channel?.relationMetadataValueId,
                     page = page,
                     sort = sort,
                     metadata = filters,
@@ -341,41 +524,48 @@ fun SharedListenDiscoverScreen(
                 categoryPage = listing.page
                 categoryHasMore = listing.hasMore
             } catch (e: XmlyException) {
-                if (!append) categoryError = e.code
+                if (!append) categoryAlbumsError = e.code
             } catch (_: Throwable) {
-                if (!append) categoryError = "network"
+                if (!append) categoryAlbumsError = "network"
             } finally {
-                categoryLoading = false
-                categoryLoadingMore = false
+                categoryAlbumsLoading = false
+                categoryAlbumsLoadingMore = false
             }
         }
     }
 
-    fun openCategoryChannel(groupId: Int, channel: CategoryChannel) {
-        selectedChannel = groupId to channel
+    fun openCategoryAlbums(group: CategoryGroup, channel: CategoryChannel?) {
+        openedCategory = group to channel
         categoryFilters = emptyMap()
         categorySort = 1
         categoryInfo = null
         categoryAlbums = emptyList()
-        scope.launch {
-            runCatching { categoryInfo = graph.discovery.categoryInfo(channel.relationMetadataValueId) }
+        if (channel != null) {
+            scope.launch {
+                runCatching { categoryInfo = graph.discovery.categoryInfo(channel.relationMetadataValueId) }
+            }
         }
-        fetchCategoryAlbums(groupId, channel, sort = 1, filters = emptyMap(), page = 1, append = false)
+        fetchCategoryAlbums(group, channel, sort = 1, filters = emptyMap(), page = 1, append = false)
     }
 
-    fun loadRankings(rankingId: Int? = null) {
+    fun loadRankings(rankingId: Int? = null, force: Boolean = false) {
         scope.launch {
             rankLoading = true
             rankError = null
             try {
-                val tabs = if (rankCategories.isEmpty()) graph.discovery.rankTabs() else rankCategories
+                val tabs = if (rankCategories.isEmpty() || force) {
+                    graph.discovery.rankTabs().filter { it.tabs.isNotEmpty() }
+                } else {
+                    rankCategories
+                }
                 rankCategories = tabs
                 val activeCat = tabs.firstOrNull { it.id == selectedRankCategoryId } ?: tabs.firstOrNull()
                 selectedRankCategoryId = activeCat?.id
                 val targetRankingId = rankingId ?: activeCat?.tabs?.firstOrNull()?.rankingId
                 selectedRankingId = targetRankingId
-                if (targetRankingId != null) {
-                    rankBlocks = graph.discovery.rankElements(targetRankingId)
+                if (targetRankingId != null && (force || rankChartsCache[targetRankingId] == null)) {
+                    val blocks = graph.discovery.rankElements(targetRankingId)
+                    rankChartsCache = rankChartsCache + (targetRankingId to blocks)
                 }
             } catch (e: XmlyException) {
                 rankError = e.code
@@ -420,11 +610,19 @@ fun SharedListenDiscoverScreen(
         }
     }
 
+    // Reload personalized recommendations when the primary account changes
+    LaunchedEffect(primaryAccountId) {
+        if (channels.isNotEmpty()) {
+            channelPages = emptyMap()
+            loadChannels(refresh = true)
+        }
+    }
+
     LaunchedEffect(mode) {
         when (mode) {
-            SharedDiscoverMode.Recommend -> if (homeContent == null && !homeLoading) loadHome(selectedPageId, selectedTabId)
-            SharedDiscoverMode.Categories -> if (categoryGroups.isEmpty() && !categoryLoading) loadCategories()
-            SharedDiscoverMode.Rankings -> if (rankBlocks.isEmpty() && !rankLoading) loadRankings(selectedRankingId)
+            SharedDiscoverMode.Recommend -> if (channels.isEmpty() && !channelsLoading) loadChannels()
+            SharedDiscoverMode.Categories -> if (categoryGroups.isEmpty() && !groupsLoading) loadCategories()
+            SharedDiscoverMode.Rankings -> if (rankCategories.isEmpty() && !rankLoading) loadRankings(selectedRankingId)
             SharedDiscoverMode.Search -> if (hotWords.isEmpty()) {
                 runCatching { hotWords = graph.discovery.hotWords() }
             }
@@ -470,11 +668,20 @@ fun SharedListenDiscoverScreen(
                                 onRetry = { openFullRanking(activeSub.categoryId, activeSub.fallbackTitle) },
                             )
                         }
-                        else -> LazyColumn(
-                            contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, bottom = 96.dp),
-                        ) {
-                            itemsIndexed(fullRankingSection?.albums.orEmpty(), key = { _, a -> a.id }) { idx, album ->
-                                RankedAlbumRow(rank = idx + 1, album = album, onClick = { onOpenAlbum(album.id) })
+                        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            val sec = fullRankingSection
+                            LazyColumn(
+                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+                                contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, bottom = 108.dp),
+                            ) {
+                                itemsIndexed(sec?.albums.orEmpty(), key = { _, a -> a.id }) { idx, album ->
+                                    RankedAlbumRow(
+                                        rank = idx + 1,
+                                        album = album,
+                                        stats = sec?.stats?.get(album.id),
+                                        onClick = { onOpenAlbum(album.id) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -509,15 +716,20 @@ fun SharedListenDiscoverScreen(
                             Text(stringResource(Res.string.browse_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         else -> {
-                            val columns = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                            val columns = if (spec.widthDp >= 1160.dp) 5 else if (spec.isDualPane) 4 else 3
                             LazyColumn(
-                                contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, top = 8.dp, bottom = 96.dp),
+                                contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, top = 8.dp, bottom = 108.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 items(allAlbumsList.chunked(columns)) { rowAlbums ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         for (album in rowAlbums) {
-                                            SharedAlbumCard(album = album, onClick = { onOpenAlbum(album.id) }, modifier = Modifier.weight(1f))
+                                            SharedAlbumCard(
+                                                album = album,
+                                                stats = allAlbumsStats[album.id],
+                                                onClick = { onOpenAlbum(album.id) },
+                                                modifier = Modifier.weight(1f),
+                                            )
                                         }
                                         repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
                                     }
@@ -590,14 +802,20 @@ fun SharedListenDiscoverScreen(
                         selected = selectedChannelIdx,
                         onSelect = { idx ->
                             val ch = channels.getOrNull(idx) ?: return@SharedScrollingTabs
-                            selectedTabId = null
-                            loadHome(ch.pageId, null)
+                            selectChannel(ch)
                         },
                         contentPadding = PaddingValues(horizontal = spec.pagePadding),
                     )
+                    SharedMediaHairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
                 }
-                val subTabs = homeContent?.tabs.orEmpty()
-                if (subTabs.isNotEmpty()) {
+
+                val activePageId = selectedPageId
+                val activeChannelIdx = channels.indexOfFirst { it.pageId == activePageId }
+                val activeChannel = channels.getOrNull(activeChannelIdx)
+                val channelState = activePageId?.let { channelPages[it] }
+
+                val subTabs = channelState?.tabs.orEmpty()
+                if (subTabs.isNotEmpty() && activePageId != null) {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -605,34 +823,51 @@ fun SharedListenDiscoverScreen(
                         items(subTabs, key = { it.tabId }) { tab ->
                             SharedBrowseChip(
                                 label = tab.title,
-                                selected = tab.tabId == selectedTabId,
-                                onClick = {
-                                    selectedTabId = tab.tabId
-                                    loadHome(selectedPageId, tab.tabId)
-                                },
+                                selected = tab.tabId == channelState?.tabId,
+                                onClick = { selectSubTab(activePageId, tab.tabId) },
                             )
                         }
                     }
                 }
 
                 when {
-                    homeLoading && homeContent == null -> {
-                        SharedListSkeleton(
-                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
-                            rows = 6,
+                    channelsError != null && channels.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
+                        SharedRetryCard(
+                            message = stringResource(listenErrorRes(channelsError)),
+                            onRetry = { loadChannels(refresh = true) },
                         )
                     }
-                    homeError != null && homeContent == null -> {
-                        Box(Modifier.padding(spec.pagePadding)) {
-                            SharedRetryCard(
-                                message = stringResource(listenErrorRes(homeError)),
-                                onRetry = { loadHome(selectedPageId, selectedTabId) },
-                            )
-                        }
+                    channelsLoading && channels.isEmpty() -> SharedListSkeleton(
+                        modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                        rows = 6,
+                    )
+                    channelState == null || (channelState.loading && channelState.content == null) -> SharedListSkeleton(
+                        modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                        rows = 6,
+                    )
+                    channelState.errorCode != null && channelState.content == null -> Box(Modifier.padding(spec.pagePadding)) {
+                        SharedRetryCard(
+                            message = stringResource(listenErrorRes(channelState.errorCode)),
+                            onRetry = {
+                                if (activePageId != null) fetchChannelContent(activePageId, channelState.tabId, loadRankingIfMissing = true)
+                            },
+                        )
                     }
                     else -> {
-                        val sections = homeContent?.sections.orEmpty()
-                        if (sections.isEmpty()) {
+                        val content = channelState.content
+                        val sections = content?.sections.orEmpty().filter { !it.ranking && it.albums.isNotEmpty() }
+                        val inlineRankingSection = content?.sections.orEmpty().firstOrNull { it.ranking && it.albums.isNotEmpty() }
+                        val ranking = channelState.ranking
+                            ?: inlineRankingSection?.let { HotRanking(it, wholeSite = false) }
+                        val hasRanking = ranking != null && ranking.section.albums.isNotEmpty()
+                        val isRecommendedChannel = activeChannelIdx == 0
+                        val activeCatId = activeChannel?.categoryId ?: 0
+
+                        val featured = sections.firstOrNull()
+                        val shelves = if (featured != null) sections.drop(1) else sections
+                        val gridColumns = if (spec.widthDp >= 1160.dp) 5 else if (spec.isDualPane) 4 else 3
+
+                        if (sections.isEmpty() && !hasRanking) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
                                     text = stringResource(Res.string.discover_empty),
@@ -640,133 +875,141 @@ fun SharedListenDiscoverScreen(
                                 )
                             }
                         } else {
-                            val activeChannelCatId = channels.firstOrNull { it.pageId == selectedPageId }?.categoryId ?: 0
-                            val columns = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
-                            val firstFeatureIdx = sections.indexOfFirst { !it.ranking && it.albums.size >= 3 }
+                            // If a channel has only 1 feed section (like 推荐 -> 精彩推荐 with 12-20 items),
+                            // split the first 6 items into the Hero alongside the 5-item HotRanking card,
+                            // and lay out the rest in a balanced full-width grid below so there is zero empty void.
+                            val heroCount = if (spec.isDualPane && hasRanking) {
+                                if (isRecommendedChannel) 6 else 4
+                            } else {
+                                if (isRecommendedChannel) 8 else 6
+                            }
+                            val featuredOverflow = if (featured != null && shelves.isEmpty() && featured.albums.size > heroCount) {
+                                featured.albums.drop(heroCount)
+                            } else {
+                                emptyList()
+                            }
+
                             LazyColumn(
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
                                     end = spec.pagePadding,
-                                    top = 8.dp,
-                                    bottom = 96.dp,
+                                    top = 10.dp,
+                                    bottom = 112.dp,
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(22.dp),
+                                modifier = Modifier.fillMaxSize(),
                             ) {
-                                itemsIndexed(sections) { secIdx, section ->
-                                    val sectionTitle = section.title.ifBlank { stringResource(Res.string.discover_section_default) }
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (spec.isDualPane && featured != null && hasRanking) {
+                                    item(key = "hero-split-${activePageId}-${channelState.tabId}") {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                            verticalAlignment = Alignment.Top,
                                         ) {
-                                            Text(
-                                                text = sectionTitle,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f),
+                                            Box(Modifier.weight(1.35f)) {
+                                                FeaturedHeroBlock(
+                                                    section = featured,
+                                                    limit = heroCount,
+                                                    compactCards = isRecommendedChannel,
+                                                    columns = if (isRecommendedChannel) 3 else 2,
+                                                    onAllAlbums = { catId, title -> openAllAlbums(catId, title) },
+                                                    onOpenAlbum = onOpenAlbum,
+                                                )
+                                            }
+                                            Box(Modifier.weight(1f)) {
+                                                HotRankingCardBlock(
+                                                    ranking = ranking!!,
+                                                    onFullRanking = {
+                                                        val fallback = ranking.section.title.ifBlank { activeChannel?.title.orEmpty() }
+                                                        openFullRanking(activeCatId, fallback)
+                                                    },
+                                                    onOpenAlbum = onOpenAlbum,
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (featured != null) {
+                                        item(key = "featured-${activePageId}-${channelState.tabId}") {
+                                            FeaturedHeroBlock(
+                                                section = featured,
+                                                limit = heroCount,
+                                                compactCards = isRecommendedChannel,
+                                                columns = if (spec.isDualPane) 4 else 3,
+                                                onAllAlbums = { catId, title -> openAllAlbums(catId, title) },
+                                                onOpenAlbum = onOpenAlbum,
                                             )
-                                            if (section.ranking) {
-                                                TextButton(onClick = { openFullRanking(activeChannelCatId, sectionTitle) }) {
-                                                    Text(stringResource(Res.string.ranking_full))
-                                                }
-                                            } else if (section.moreCategoryId != null) {
-                                                val catId = section.moreCategoryId ?: 0
-                                                TextButton(onClick = { openAllAlbums(catId, sectionTitle) }) {
-                                                    Text(stringResource(Res.string.browse_all_albums))
+                                        }
+                                    }
+                                    if (hasRanking) {
+                                        item(key = "ranking-${activePageId}") {
+                                            HotRankingCardBlock(
+                                                ranking = ranking!!,
+                                                onFullRanking = {
+                                                    val fallback = ranking.section.title.ifBlank { activeChannel?.title.orEmpty() }
+                                                    openFullRanking(activeCatId, fallback)
+                                                },
+                                                onOpenAlbum = onOpenAlbum,
+                                            )
+                                        }
+                                    } else if (channelState.rankingFailed && activePageId != null) {
+                                        item(key = "ranking-retry-${activePageId}") {
+                                            SharedBrowseChip(
+                                                label = stringResource(Res.string.action_retry),
+                                                selected = false,
+                                                onClick = { fetchChannelRanking(activePageId, activeCatId) },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (featuredOverflow.isNotEmpty() && featured != null) {
+                                    item(key = "featured-overflow-${activePageId}-${channelState.tabId}") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            featuredOverflow.chunked(gridColumns).forEach { rowAlbums ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    for (album in rowAlbums) {
+                                                        SharedAlbumCard(
+                                                            album = album,
+                                                            stats = featured.stats[album.id],
+                                                            onClick = { onOpenAlbum(album.id) },
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                    }
+                                                    repeat(gridColumns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
                                                 }
                                             }
                                         }
+                                    }
+                                }
 
-                                        when {
-                                            // 1:1 HotRanking 5-item block (ui.md §4.3)
-                                            section.ranking -> {
-                                                Column {
-                                                    section.albums.take(5).forEachIndexed { idx, album ->
-                                                        RankedAlbumRow(
-                                                            rank = idx + 1,
-                                                            album = album,
-                                                            onClick = { onOpenAlbum(album.id) },
-                                                        )
-                                                    }
+                                itemsIndexed(shelves, key = { idx, s -> "shelf-$idx-${s.title}-${s.albums.firstOrNull()?.id}" }) { _, section ->
+                                    val sectionTitle = section.title.ifBlank { stringResource(Res.string.discover_section_default) }
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        DiscoverSectionHeaderRow(
+                                            title = sectionTitle,
+                                            actionLabel = section.moreCategoryId?.let { stringResource(Res.string.browse_all_albums) },
+                                            onAction = section.moreCategoryId?.let { catId ->
+                                                { openAllAlbums(catId, sectionTitle) }
+                                            },
+                                        )
+                                        section.albums.chunked(gridColumns).forEach { rowAlbums ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                for (album in rowAlbums) {
+                                                    SharedAlbumCard(
+                                                        album = album,
+                                                        stats = section.stats[album.id],
+                                                        onClick = { onOpenAlbum(album.id) },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
                                                 }
-                                            }
-                                            // 1:1 FeaturedCarousel for primary highlight section
-                                            secIdx == firstFeatureIdx -> {
-                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                    items(section.albums.take(10), key = { it.id }) { album ->
-                                                        Surface(
-                                                            shape = RoundedCornerShape(18.dp),
-                                                            color = palette.cardSurface,
-                                                            modifier = Modifier
-                                                                .width(284.dp)
-                                                                .sharedPressable(
-                                                                    hoverShape = RoundedCornerShape(18.dp),
-                                                                    onClick = { onOpenAlbum(album.id) },
-                                                                ),
-                                                        ) {
-                                                            Row(
-                                                                modifier = Modifier.padding(12.dp),
-                                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                            ) {
-                                                                SharedArtworkImage(
-                                                                    url = album.coverUrl,
-                                                                    shape = RoundedCornerShape(12.dp),
-                                                                    modifier = Modifier.size(84.dp),
-                                                                )
-                                                                Column(
-                                                                    modifier = Modifier.weight(1f),
-                                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        text = album.title,
-                                                                        style = MaterialTheme.typography.titleSmall,
-                                                                        fontWeight = FontWeight.SemiBold,
-                                                                        maxLines = 2,
-                                                                        overflow = TextOverflow.Ellipsis,
-                                                                    )
-                                                                    if (album.artist.isNotBlank()) {
-                                                                        Text(
-                                                                            text = album.artist,
-                                                                            style = MaterialTheme.typography.labelMedium,
-                                                                            color = MaterialTheme.colorScheme.primary,
-                                                                            maxLines = 1,
-                                                                            overflow = TextOverflow.Ellipsis,
-                                                                        )
-                                                                    }
-                                                                    if (album.intro.isNotBlank()) {
-                                                                        Text(
-                                                                            text = album.intro,
-                                                                            style = MaterialTheme.typography.bodySmall,
-                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                            maxLines = 2,
-                                                                            overflow = TextOverflow.Ellipsis,
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            else -> {
-                                                section.albums.chunked(columns).forEach { rowAlbums ->
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                    ) {
-                                                        for (album in rowAlbums) {
-                                                            SharedAlbumCard(
-                                                                album = album,
-                                                                onClick = { onOpenAlbum(album.id) },
-                                                                modifier = Modifier.weight(1f),
-                                                            )
-                                                        }
-                                                        repeat(columns - rowAlbums.size) {
-                                                            Spacer(Modifier.weight(1f))
-                                                        }
-                                                    }
-                                                }
+                                                repeat(gridColumns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
                                             }
                                         }
                                     }
@@ -778,9 +1021,10 @@ fun SharedListenDiscoverScreen(
             }
 
             SharedDiscoverMode.Categories -> {
-                val activePair = selectedChannel
-                if (activePair != null) {
-                    val (activeGroupId, activeChannel) = activePair
+                val opened = openedCategory
+                if (opened != null) {
+                    val (activeGroup, activeChannel) = opened
+                    val headerTitle = activeChannel?.title ?: stringResource(Res.string.category_featured, activeGroup.title)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = spec.pagePadding, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -789,10 +1033,10 @@ fun SharedListenDiscoverScreen(
                         SharedTopGlassIconButton(
                             icon = SharedIcons.Outlined.ArrowBack,
                             contentDescription = stringResource(Res.string.action_back),
-                            onClick = { selectedChannel = null; categoryAlbums = emptyList(); categoryInfo = null },
+                            onClick = { openedCategory = null; categoryAlbums = emptyList(); categoryInfo = null },
                         )
                         Text(
-                            text = activeChannel.title,
+                            text = headerTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
@@ -801,7 +1045,7 @@ fun SharedListenDiscoverScreen(
                             TextButton(
                                 onClick = {
                                     categoryFilters = emptyMap()
-                                    fetchCategoryAlbums(activeGroupId, activeChannel, categorySort, emptyMap(), 1, false)
+                                    fetchCategoryAlbums(activeGroup, activeChannel, categorySort, emptyMap(), 1, false)
                                 },
                             ) {
                                 Text(stringResource(Res.string.filter_reset))
@@ -809,7 +1053,6 @@ fun SharedListenDiscoverScreen(
                         }
                     }
 
-                    // Sort bar + multi-dimensional metadata filters (1:1 CategoryAlbumsScreen)
                     SharedSlidingSegments(
                         labels = listOf(
                             stringResource(Res.string.sort_default),
@@ -820,7 +1063,7 @@ fun SharedListenDiscoverScreen(
                         onSelect = { idx ->
                             val nextSort = idx + 1
                             categorySort = nextSort
-                            fetchCategoryAlbums(activeGroupId, activeChannel, nextSort, categoryFilters, 1, false)
+                            fetchCategoryAlbums(activeGroup, activeChannel, nextSort, categoryFilters, 1, false)
                         },
                         modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 6.dp).width(320.dp),
                     )
@@ -851,7 +1094,7 @@ fun SharedListenDiscoverScreen(
                                                 val next = categoryFilters.toMutableMap()
                                                 if (isSelected) next.remove(dim.id) else next[dim.id] = value.id
                                                 categoryFilters = next
-                                                fetchCategoryAlbums(activeGroupId, activeChannel, categorySort, next, 1, false)
+                                                fetchCategoryAlbums(activeGroup, activeChannel, categorySort, next, 1, false)
                                             },
                                         )
                                     }
@@ -860,63 +1103,66 @@ fun SharedListenDiscoverScreen(
                         }
                     }
 
-                    if (categoryLoading) {
-                        SharedListSkeleton(
+                    when {
+                        categoryAlbumsLoading -> SharedListSkeleton(
                             modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
                             rows = 6,
                         )
-                    } else if (categoryError != null) {
-                        Box(Modifier.padding(spec.pagePadding)) {
+                        categoryAlbumsError != null -> Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
-                                message = stringResource(listenErrorRes(categoryError)),
-                                onRetry = { fetchCategoryAlbums(activeGroupId, activeChannel, categorySort, categoryFilters, 1, false) },
+                                message = stringResource(listenErrorRes(categoryAlbumsError)),
+                                onRetry = { fetchCategoryAlbums(activeGroup, activeChannel, categorySort, categoryFilters, 1, false) },
                             )
                         }
-                    } else {
-                        val columns = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
-                        LazyColumn(
-                            contentPadding = PaddingValues(
-                                start = spec.pagePadding,
-                                end = spec.pagePadding,
-                                top = 8.dp,
-                                bottom = 96.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            items(categoryAlbums.chunked(columns)) { rowAlbums ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    for (album in rowAlbums) {
-                                        SharedAlbumCard(
-                                            album = album,
-                                            onClick = { onOpenAlbum(album.id) },
-                                            modifier = Modifier.weight(1f),
-                                        )
+                        categoryAlbums.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(stringResource(Res.string.browse_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        else -> {
+                            val columns = if (spec.widthDp >= 1160.dp) 5 else if (spec.isDualPane) 4 else 3
+                            LazyColumn(
+                                contentPadding = PaddingValues(
+                                    start = spec.pagePadding,
+                                    end = spec.pagePadding,
+                                    top = 8.dp,
+                                    bottom = 112.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(categoryAlbums.chunked(columns)) { rowAlbums ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        for (album in rowAlbums) {
+                                            SharedAlbumCard(
+                                                album = album,
+                                                onClick = { onOpenAlbum(album.id) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
                                     }
-                                    repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
                                 }
-                            }
-                            if (categoryHasMore) {
-                                item(key = "cat-load-more") {
-                                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                        if (categoryLoadingMore) {
-                                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                                        } else {
-                                            TextButton(
-                                                onClick = {
-                                                    fetchCategoryAlbums(
-                                                        activeGroupId,
-                                                        activeChannel,
-                                                        categorySort,
-                                                        categoryFilters,
-                                                        categoryPage + 1,
-                                                        append = true,
-                                                    )
-                                                },
-                                            ) {
-                                                Text(stringResource(Res.string.search_more))
+                                if (categoryHasMore) {
+                                    item(key = "cat-load-more") {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                            if (categoryAlbumsLoadingMore) {
+                                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                TextButton(
+                                                    onClick = {
+                                                        fetchCategoryAlbums(
+                                                            activeGroup,
+                                                            activeChannel,
+                                                            categorySort,
+                                                            categoryFilters,
+                                                            categoryPage + 1,
+                                                            append = true,
+                                                        )
+                                                    },
+                                                ) {
+                                                    Text(stringResource(Res.string.search_more))
+                                                }
                                             }
                                         }
                                     }
@@ -925,60 +1171,158 @@ fun SharedListenDiscoverScreen(
                         }
                     }
                 } else {
+                    // 1:1 Android CategoriesView: horizontal group chips + featured card + cover channel grid
+                    if (categoryGroups.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(categoryGroups, key = { it.id }) { group ->
+                                SharedBrowseChip(
+                                    label = group.title,
+                                    selected = group.id == selectedGroupId,
+                                    onClick = {
+                                        selectedGroupId = group.id
+                                        if (groupChannels[group.id] == null) {
+                                            loadGroupChannels(group.id, 1)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    val activeGroup = categoryGroups.firstOrNull { it.id == selectedGroupId }
+                    val chState = activeGroup?.let { groupChannels[it.id] }
+                    val displayChannels = chState?.items?.takeIf { it.isNotEmpty() } ?: activeGroup?.channels.orEmpty()
+
                     when {
-                        categoryLoading -> SharedListSkeleton(
+                        groupsLoading && categoryGroups.isEmpty() -> SharedListSkeleton(
                             modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
                             rows = 6,
                         )
-                        categoryError != null -> Box(Modifier.padding(spec.pagePadding)) {
+                        groupsError != null && categoryGroups.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
-                                message = stringResource(listenErrorRes(categoryError)),
+                                message = stringResource(listenErrorRes(groupsError)),
                                 onRetry = { loadCategories() },
                             )
                         }
-                        else -> LazyColumn(
-                            contentPadding = PaddingValues(
-                                start = spec.pagePadding,
-                                end = spec.pagePadding,
-                                top = 8.dp,
-                                bottom = 96.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            items(categoryGroups, key = { it.id }) { group ->
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(
-                                        text = group.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    val cols = if (spec.isDualPane) 4 else 3
-                                    group.channels.chunked(cols).forEach { rowChannels ->
+                        activeGroup == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(stringResource(Res.string.discover_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        chState?.errorCode != null && displayChannels.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
+                            SharedRetryCard(
+                                message = stringResource(listenErrorRes(chState.errorCode)),
+                                onRetry = { loadGroupChannels(activeGroup.id, 1) },
+                            )
+                        }
+                        chState?.loading == true && displayChannels.isEmpty() -> SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
+                        else -> {
+                            val cols = if (spec.widthDp >= 1120.dp) 4 else if (spec.isDualPane) 3 else 2
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                LazyColumn(
+                                    modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = spec.pagePadding,
+                                        end = spec.pagePadding,
+                                        top = 10.dp,
+                                        bottom = 112.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    item(key = "cat-featured-${activeGroup.id}") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 56.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(palette.cardSurface)
+                                                .sharedPressable(
+                                                    hoverShape = RoundedCornerShape(16.dp),
+                                                    onClick = { openCategoryAlbums(activeGroup, null) },
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            SharedSettingsToneBadge(
+                                                icon = SharedIcons.Outlined.AutoAwesome,
+                                                tone = SharedSettingsTone.Listen,
+                                            )
+                                            Text(
+                                                text = stringResource(Res.string.category_featured, activeGroup.title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Icon(
+                                                imageVector = SharedIcons.Outlined.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+
+                                    items(displayChannels.chunked(cols)) { rowChannels ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
                                             for (ch in rowChannels) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    color = palette.cardSurface,
+                                                Row(
                                                     modifier = Modifier
                                                         .weight(1f)
+                                                        .heightIn(min = 56.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(palette.cardSurface)
                                                         .sharedPressable(
                                                             hoverShape = RoundedCornerShape(14.dp),
-                                                            onClick = { openCategoryChannel(group.id, ch) },
-                                                        ),
+                                                            onClick = { openCategoryAlbums(activeGroup, ch) },
+                                                        )
+                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                 ) {
+                                                    if (!ch.coverUrl.isNullOrBlank()) {
+                                                        SharedArtworkImage(
+                                                            url = ch.coverUrl,
+                                                            shape = RoundedCornerShape(9.dp),
+                                                            fallbackIcon = SharedIcons.Outlined.Headphones,
+                                                            fallbackIconSize = 18.dp,
+                                                            modifier = Modifier.size(36.dp),
+                                                        )
+                                                    }
                                                     Text(
                                                         text = ch.title,
                                                         style = MaterialTheme.typography.bodyMedium,
-                                                        maxLines = 1,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                        modifier = Modifier.weight(1f),
                                                     )
                                                 }
                                             }
                                             repeat(cols - rowChannels.size) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+
+                                    if (chState?.hasMore == true) {
+                                        item(key = "group-channels-more-${activeGroup.id}") {
+                                            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                                if (chState.loading) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    TextButton(onClick = { loadGroupChannels(activeGroup.id, chState.page + 1) }) {
+                                                        Text(stringResource(Res.string.search_more))
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -989,79 +1333,135 @@ fun SharedListenDiscoverScreen(
             }
 
             SharedDiscoverMode.Rankings -> {
-                if (rankCategories.isNotEmpty()) {
-                    val selectedRankCatIdx = rankCategories.indexOfFirst { it.id == selectedRankCategoryId }.coerceAtLeast(0)
-                    SharedScrollingTabs(
-                        labels = rankCategories.map { it.title },
-                        selected = selectedRankCatIdx,
-                        onSelect = { idx ->
-                            val cat = rankCategories.getOrNull(idx) ?: return@SharedScrollingTabs
-                            selectedRankCategoryId = cat.id
-                            loadRankings(cat.tabs.firstOrNull()?.rankingId)
-                        },
-                        contentPadding = PaddingValues(horizontal = spec.pagePadding),
+                // 1:1 Android RankingsView: single row with category dropdown pill + chart sub-tabs
+                val activeCat = rankCategories.firstOrNull { it.id == selectedRankCategoryId } ?: rankCategories.firstOrNull()
+                if (rankCategories.isNotEmpty() && activeCat != null) {
+                    val arrowDeg by animateFloatAsState(
+                        targetValue = if (rankCategoryMenuOpen) 180f else 0f,
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        label = "rankCatArrow",
                     )
-                    val activeTabs = rankCategories.firstOrNull { it.id == selectedRankCategoryId }?.tabs.orEmpty()
-                    if (activeTabs.size > 1) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(activeTabs, key = { it.rankingId }) { tab ->
-                                SharedBrowseChip(
-                                    label = tab.title,
-                                    selected = tab.rankingId == selectedRankingId,
-                                    onClick = { loadRankings(tab.rankingId) },
-                                )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item(key = "rank-category-dropdown") {
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 34.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.softSurface)
+                                        .sharedQuietClickable(hoverShape = CircleShape) { rankCategoryMenuOpen = true }
+                                        .padding(start = 13.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = activeCat.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        imageVector = SharedIcons.Filled.ArrowDropDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = arrowDeg },
+                                    )
+                                }
+                                SharedMenu(
+                                    expanded = rankCategoryMenuOpen,
+                                    onDismissRequest = { rankCategoryMenuOpen = false },
+                                ) {
+                                    rankCategories.forEach { cat ->
+                                        SharedMenuChoice(
+                                            text = cat.title,
+                                            selected = cat.id == activeCat.id,
+                                            onClick = {
+                                                rankCategoryMenuOpen = false
+                                                selectedRankCategoryId = cat.id
+                                                loadRankings(cat.tabs.firstOrNull()?.rankingId)
+                                            },
+                                        )
+                                    }
+                                }
                             }
+                        }
+                        items(activeCat.tabs, key = { it.rankingId }) { tab ->
+                            SharedBrowseChip(
+                                label = tab.title,
+                                selected = tab.rankingId == selectedRankingId,
+                                onClick = { loadRankings(tab.rankingId) },
+                            )
                         }
                     }
                 }
 
+                val currentBlocks = selectedRankingId?.let { rankChartsCache[it] }.orEmpty()
+                val visibleBlocks = remember(currentBlocks) {
+                    currentBlocks.filter { (it.contentType == 2 && it.albums.isNotEmpty()) || (it.contentType == 3 && it.anchors.isNotEmpty()) }
+                }
+
                 when {
-                    rankLoading && rankBlocks.isEmpty() -> SharedListSkeleton(
+                    rankLoading && visibleBlocks.isEmpty() -> SharedListSkeleton(
                         modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
                         rows = 6,
                     )
-                    rankError != null && rankBlocks.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
+                    rankError != null && visibleBlocks.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
                         SharedRetryCard(
                             message = stringResource(listenErrorRes(rankError)),
-                            onRetry = { loadRankings(selectedRankingId) },
+                            onRetry = { loadRankings(selectedRankingId, force = rankCategories.isEmpty()) },
                         )
                     }
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(
-                            start = spec.pagePadding,
-                            end = spec.pagePadding,
-                            top = 8.dp,
-                            bottom = 96.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        for (block in rankBlocks) {
-                            item {
-                                Text(
-                                    text = block.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(top = 6.dp),
-                                )
-                            }
-                            if (block.albums.isNotEmpty()) {
-                                itemsIndexed(block.albums) { index, album ->
-                                    RankedAlbumRow(
-                                        rank = block.positions[album.id] ?: (index + 1),
-                                        album = album,
-                                        onClick = { onOpenAlbum(album.id) },
-                                    )
-                                }
-                            } else {
-                                itemsIndexed(block.anchors) { index, anchor ->
-                                    RankedAnchorRow(
-                                        rank = block.positions[anchor.uid] ?: (index + 1),
-                                        anchor = anchor,
-                                        onClick = { onOpenAnchor(anchor.uid) },
-                                    )
+                    visibleBlocks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(Res.string.discover_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    else -> {
+                        val activeTab = activeCat?.tabs?.firstOrNull { it.rankingId == selectedRankingId }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            LazyColumn(
+                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = spec.pagePadding,
+                                    end = spec.pagePadding,
+                                    top = 8.dp,
+                                    bottom = 112.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                visibleBlocks.forEachIndexed { blockIdx, block ->
+                                    val blockTitle = block.title.ifBlank { if (blockIdx == 0) activeTab?.title.orEmpty() else "" }
+                                    if (blockTitle.isNotBlank()) {
+                                        item(key = "rank-title-${block.rankingId}-$blockIdx") {
+                                            Text(
+                                                text = blockTitle,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(top = if (blockIdx == 0) 4.dp else 16.dp, bottom = 4.dp),
+                                            )
+                                        }
+                                    }
+                                    if (block.contentType == 2) {
+                                        itemsIndexed(block.albums, key = { _, a -> "rank-a-${block.rankingId}-$blockIdx-${a.id}" }) { idx, album ->
+                                            RankedAlbumRow(
+                                                rank = block.positions[album.id] ?: (idx + 1),
+                                                album = album,
+                                                stats = block.stats[album.id],
+                                                onClick = { onOpenAlbum(album.id) },
+                                            )
+                                        }
+                                    } else {
+                                        itemsIndexed(block.anchors, key = { _, a -> "rank-u-${block.rankingId}-$blockIdx-${a.uid}" }) { idx, anchor ->
+                                            RankedAnchorRow(
+                                                rank = block.positions[anchor.uid] ?: (idx + 1),
+                                                anchor = anchor,
+                                                onClick = { onOpenAnchor(anchor.uid) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1159,7 +1559,7 @@ fun SharedListenDiscoverScreen(
                             }
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(bottom = 96.dp),
+                                contentPadding = PaddingValues(bottom = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (page.albums.isNotEmpty()) {
@@ -1231,9 +1631,205 @@ fun SharedListenDiscoverScreen(
 }
 
 @Composable
+private fun DiscoverSectionHeaderRow(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null && onAction != null) {
+            TextButton(onClick = onAction) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedHeroBlock(
+    section: AlbumSection,
+    limit: Int,
+    compactCards: Boolean,
+    columns: Int,
+    onAllAlbums: (Int, String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val title = section.title.ifBlank { stringResource(Res.string.discover_section_default) }
+    val itemsToShow = section.albums.take(limit)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DiscoverSectionHeaderRow(
+            title = title,
+            actionLabel = section.moreCategoryId?.let { stringResource(Res.string.browse_all_albums) },
+            onAction = section.moreCategoryId?.let { catId -> { onAllAlbums(catId, title) } },
+        )
+        if (compactCards) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                itemsToShow.chunked(columns).forEach { rowAlbums ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        for (album in rowAlbums) {
+                            SharedAlbumCard(
+                                album = album,
+                                stats = section.stats[album.id],
+                                compactTitle = true,
+                                onClick = { onOpenAlbum(album.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        } else {
+            // Visual hero cards with subtle bottom gradient scrim (mirrors Android FeaturedCarousel feel)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsToShow.chunked(columns).forEach { rowAlbums ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        for (album in rowAlbums) {
+                            FeaturedVisualCard(
+                                album = album,
+                                stats = section.stats[album.id],
+                                onClick = { onOpenAlbum(album.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedVisualCard(
+    album: Album,
+    stats: AlbumStats?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(1.22f)
+            .clip(RoundedCornerShape(18.dp))
+            .sharedPressable(hoverShape = RoundedCornerShape(18.dp), onClick = onClick),
+    ) {
+        SharedArtworkImage(
+            url = album.coverUrl,
+            shape = RoundedCornerShape(18.dp),
+            fallbackIcon = SharedIcons.Outlined.Headphones,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.45f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.72f),
+                        ),
+                    ),
+                ),
+        )
+        stats?.playCount?.takeIf { it > 0L }?.let { plays ->
+            SharedPlayCountBadge(
+                count = plays,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = album.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (album.artist.isNotBlank()) {
+                Text(
+                    text = album.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 1:1 Android `RankingSection`: 5-item HotRanking card with indented hairlines and full-chart action. */
+@Composable
+private fun HotRankingCardBlock(
+    ranking: HotRanking,
+    onFullRanking: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val palette = rememberSharedSettingsPalette()
+    val section = ranking.section
+    val topFive = section.albums.take(5)
+    val heading = if (ranking.wholeSite) {
+        stringResource(Res.string.discover_ranking_whole)
+    } else {
+        section.title.ifBlank { stringResource(Res.string.discover_ranking_default) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DiscoverSectionHeaderRow(
+            title = heading,
+            actionLabel = stringResource(Res.string.ranking_full),
+            onAction = onFullRanking,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.cardSurface)
+                .padding(vertical = 4.dp, horizontal = 6.dp),
+        ) {
+            topFive.forEachIndexed { idx, album ->
+                RankedAlbumRow(
+                    rank = idx + 1,
+                    album = album,
+                    stats = section.stats[album.id],
+                    showDivider = idx < topFive.lastIndex,
+                    onClick = { onOpenAlbum(album.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RankedAlbumRow(
     rank: Int?,
     album: Album,
+    stats: AlbumStats? = null,
+    showDivider: Boolean = true,
     onClick: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1248,29 +1844,34 @@ private fun RankedAlbumRow(
                 Text(
                     text = rank.toString(),
                     style = MaterialTheme.typography.titleSmall.sharedTabular(),
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(32.dp),
+                    modifier = Modifier.width(30.dp),
                 )
             }
             SharedArtworkImage(
                 url = album.coverUrl,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(50.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = album.title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (album.artist.isNotBlank() || album.intro.isNotBlank()) {
+                val playLabel = stats?.playCount?.takeIf { it > 0L }?.let { formatSharedCount(it) }
+                val sub = listOfNotNull(
+                    album.artist.ifBlank { album.intro }.takeIf { it.isNotBlank() },
+                    playLabel,
+                ).joinToString(" · ")
+                if (sub.isNotBlank()) {
                     Text(
-                        text = album.artist.ifBlank { album.intro },
-                        style = MaterialTheme.typography.bodySmall,
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1278,7 +1879,9 @@ private fun RankedAlbumRow(
                 }
             }
         }
-        SharedMediaHairlineDivider(startIndent = if (rank != null) 96.dp else 64.dp)
+        if (showDivider) {
+            SharedMediaHairlineDivider(startIndent = if (rank != null) 92.dp else 62.dp)
+        }
     }
 }
 
@@ -1300,9 +1903,9 @@ private fun RankedAnchorRow(
                 Text(
                     text = rank.toString(),
                     style = MaterialTheme.typography.titleSmall.sharedTabular(),
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(32.dp),
+                    modifier = Modifier.width(30.dp),
                 )
             }
             SharedArtworkImage(
@@ -1312,18 +1915,23 @@ private fun RankedAnchorRow(
                 modifier = Modifier.size(46.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = anchor.nickname,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (anchor.intro.isNotBlank()) {
+                val fansLabel = anchor.fans?.toLong()?.takeIf { it > 0L }?.let { formatSharedCount(it) }
+                val sub = listOfNotNull(
+                    anchor.intro.takeIf { it.isNotBlank() },
+                    fansLabel,
+                ).joinToString(" · ")
+                if (sub.isNotBlank()) {
                     Text(
-                        text = anchor.intro,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1331,6 +1939,6 @@ private fun RankedAnchorRow(
                 }
             }
         }
-        SharedMediaHairlineDivider(startIndent = if (rank != null) 90.dp else 58.dp)
+        SharedMediaHairlineDivider(startIndent = if (rank != null) 88.dp else 58.dp)
     }
 }

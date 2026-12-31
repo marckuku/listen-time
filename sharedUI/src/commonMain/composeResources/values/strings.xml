@@ -1768,4 +1768,6 @@
     <string name="book_reader_theme_bg">Background HEX</string>
     <string name="book_reader_theme_fg">Text HEX</string>
     <string name="book_reader_theme_is_dark">Dark paper</string>
+    <string name="captcha_browser_hint">Complete the security check in your browser, then return here.</string>
+    <string name="captcha_browser_done">Verification complete. You can close this tab and return to Listen Time.</string>
 </resources>

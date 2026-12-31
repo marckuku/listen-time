@@ -146,6 +146,9 @@ import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSettingsToneBadge
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
+import io.github.marckuku.listentime.shared.ui.SharedInlineIconActionButton
+import io.github.marckuku.listentime.shared.ui.SharedInlineTextField
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
 import io.github.marckuku.listentime.shared.ui.animateSharedColor
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
@@ -1210,7 +1213,7 @@ fun SharedEpisodeCommentsPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SharedXmTextField(
+                SharedInlineTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     placeholder = stringResource(Res.string.comment_hint),
@@ -1219,12 +1222,13 @@ fun SharedEpisodeCommentsPanel(
                     onImeAction = ::postComment,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
+                SharedInlineIconActionButton(
+                    icon = SharedIcons.Filled.Send,
+                    contentDescription = null,
                     onClick = ::postComment,
                     enabled = draft.isNotBlank() && !submitting,
-                ) {
-                    Icon(SharedIcons.Filled.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
+                    primary = true,
+                )
             }
         }
     }
@@ -1696,7 +1700,7 @@ fun SharedLyricSearchDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SharedXmTextField(
+                    SharedInlineTextField(
                         value = query,
                         onValueChange = { query = it },
                         placeholder = stringResource(Res.string.music_search_hint),
@@ -1704,7 +1708,7 @@ fun SharedLyricSearchDialog(
                         onImeAction = ::runSearch,
                         modifier = Modifier.weight(1f),
                     )
-                    SharedSettingsPillButton(
+                    SharedInlineActionButton(
                         label = stringResource(Res.string.action_confirm),
                         onClick = ::runSearch,
                         enabled = !searching && query.isNotBlank(),

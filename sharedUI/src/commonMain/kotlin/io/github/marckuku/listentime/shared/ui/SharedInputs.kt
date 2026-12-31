@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -41,6 +44,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
@@ -288,5 +292,246 @@ fun SharedSearchFieldRow(
         }
 
         trailing?.invoke()
+    }
+}
+
+val SharedInlineControlHeight = 46.dp
+val SharedInlineControlShape = RoundedCornerShape(14.dp)
+
+/**
+ * Single-line inline input specifically designed to sit side-by-side with [SharedInlineActionButton]:
+ * both share exact height ([SharedInlineControlHeight]) and corner geometry ([SharedInlineControlShape])
+ * with zero floating-label vertical offset.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SharedInlineTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    autoCorrect: Boolean = true,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    imeAction: ImeAction = ImeAction.Done,
+    onImeAction: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val animated = rememberPlatformAnimationsEnabled()
+    var focused by remember { mutableStateOf(false) }
+    val empty = value.isEmpty()
+
+    val borderColor = animateSharedColor(
+        when {
+            isError -> scheme.error
+            focused -> scheme.primary
+            !empty -> scheme.outline.copy(alpha = 0.72f)
+            else -> Color.Transparent
+        },
+        label = "inlineFieldBorder",
+    )
+    val bgColor = animateSharedColor(
+        if (empty && !focused && !isError) scheme.surfaceContainerHighest else Color.Transparent,
+        label = "inlineFieldBg",
+    )
+
+    Row(
+        modifier = modifier
+            .height(SharedInlineControlHeight)
+            .clip(SharedInlineControlShape)
+            .background(bgColor)
+            .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, SharedInlineControlShape)
+            .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = 6.dp)
+            .alpha(if (enabled) 1f else 0.55f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = when {
+                    isError -> scheme.error
+                    focused -> scheme.primary
+                    else -> scheme.onSurfaceVariant
+                },
+            )
+        }
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (empty) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = true,
+                visualTransformation = visualTransformation,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = autoCorrect,
+                    keyboardType = keyboardType,
+                    imeAction = imeAction,
+                ),
+                keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .trackSharedTextInputFocus()
+                    .then(
+                        if (onImeAction != null) {
+                            Modifier.onEnterKeySubmit(enabled = enabled, onSubmit = onImeAction)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
+        AnimatedVisibility(
+            visible = !empty && enabled,
+            enter = if (animated) {
+                fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
+            } else {
+                fadeIn(snap())
+            },
+            exit = if (animated) {
+                fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
+            } else {
+                fadeOut(snap())
+            },
+        ) {
+            IconButton(
+                onClick = { onValueChange("") },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = SharedIcons.Outlined.Cancel,
+                    contentDescription = stringResource(Res.string.action_clear),
+                    modifier = Modifier.size(18.dp),
+                    tint = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Trailing action button matched pixel-for-pixel in height ([SharedInlineControlHeight]) and
+ * shape ([SharedInlineControlShape]) to [SharedInlineTextField].
+ */
+@Composable
+fun SharedInlineActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val container = when {
+        !enabled -> scheme.surfaceContainerHighest
+        primary -> scheme.primary
+        else -> palette.softSurface
+    }
+    val contentColor = when {
+        !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
+        primary -> scheme.onPrimary
+        else -> scheme.onSurface
+    }
+    Row(
+        modifier = modifier
+            .height(SharedInlineControlHeight)
+            .clip(SharedInlineControlShape)
+            .background(container)
+            .then(
+                if (enabled) {
+                    Modifier.sharedPressable(hoverShape = SharedInlineControlShape, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Square icon-only action button matched to [SharedInlineControlHeight] for comment/send rows. */
+@Composable
+fun SharedInlineIconActionButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val container = when {
+        !enabled -> scheme.surfaceContainerHighest
+        primary -> scheme.primary
+        else -> palette.softSurface
+    }
+    val contentColor = when {
+        !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
+        primary -> scheme.onPrimary
+        else -> scheme.onSurface
+    }
+    Box(
+        modifier = modifier
+            .size(SharedInlineControlHeight)
+            .clip(SharedInlineControlShape)
+            .background(container)
+            .then(
+                if (enabled) {
+                    Modifier.sharedPressable(hoverShape = SharedInlineControlShape, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
