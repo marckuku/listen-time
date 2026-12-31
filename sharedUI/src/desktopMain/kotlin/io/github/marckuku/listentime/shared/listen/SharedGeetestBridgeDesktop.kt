@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.shared.listen
 import io.github.marckuku.listentime.core.protocol.GeetestProof
 import io.github.marckuku.listentime.core.protocol.XmlyLogin
 import java.awt.Desktop
+import java.awt.Frame
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
@@ -13,6 +14,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.security.SecureRandom
 import java.util.Base64
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +96,7 @@ actual suspend fun runSharedGeetestCaptcha(
             // Brief grace period so the browser finishes reading the /complete 200 OK response.
             delay(200)
             acceptJob.cancel()
+            restoreAppForeground()
             outcome
         }
     } catch (cancelled: CancellationException) {
@@ -269,6 +272,21 @@ private fun openSystemBrowser(url: String): Boolean {
         else -> listOf("xdg-open", url)
     }
     return runCatching { ProcessBuilder(cmd).start(); true }.getOrDefault(false)
+}
+
+private fun restoreAppForeground() {
+    SwingUtilities.invokeLater {
+        runCatching {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_REQUEST_FOREGROUND)) {
+                Desktop.getDesktop().requestForeground(true)
+            }
+        }
+        val frame = Frame.getFrames().firstOrNull { it.isShowing && it.isFocusableWindow } ?: return@invokeLater
+        runCatching {
+            frame.toFront()
+            frame.requestFocus()
+        }
+    }
 }
 
 private fun randomUrlToken(): String =

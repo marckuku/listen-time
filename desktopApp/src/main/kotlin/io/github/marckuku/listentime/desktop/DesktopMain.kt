@@ -494,6 +494,7 @@ fun main() {
                     }
                 }
                 window.addWindowListener(stateListener)
+                val disposeFocusGuardian = installDesktopFocusGuardian(window)
                 val dropTarget = installFileDropTarget(window) { intents ->
                     uiScope.launch {
                         val first = intents.firstOrNull() ?: return@launch
@@ -529,6 +530,7 @@ fun main() {
                     }
                 }
                 onDispose {
+                    disposeFocusGuardian()
                     window.removeWindowListener(stateListener)
                     dropTarget.isActive = false
                 }

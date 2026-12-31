@@ -192,6 +192,7 @@ fun SharedXimalayaAccountPanel(
 
     LaunchedEffect(smsChallenge) {
         if (smsChallenge != null) {
+            delay(120)
             runCatching { smsCodeFocusRequester.requestFocus() }
         }
     }
