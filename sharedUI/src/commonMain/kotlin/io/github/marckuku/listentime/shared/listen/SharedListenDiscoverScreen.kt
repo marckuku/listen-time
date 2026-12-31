@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,12 +18,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,8 +42,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.model.Album
+import io.github.marckuku.listentime.core.model.AlbumSection
 import io.github.marckuku.listentime.core.model.AnchorProfile
 import io.github.marckuku.listentime.core.model.CategoryChannel
+import io.github.marckuku.listentime.core.model.CategoryChannelInfo
 import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HomeChannel
 import io.github.marckuku.listentime.core.model.HomeContent
@@ -53,26 +61,36 @@ import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
+import io.github.marckuku.listentime.shared.generated.resources.browse_all_albums
+import io.github.marckuku.listentime.shared.generated.resources.browse_empty
 import io.github.marckuku.listentime.shared.generated.resources.discover_empty
 import io.github.marckuku.listentime.shared.generated.resources.discover_mode_categories
 import io.github.marckuku.listentime.shared.generated.resources.discover_mode_rankings
 import io.github.marckuku.listentime.shared.generated.resources.discover_mode_recommend
 import io.github.marckuku.listentime.shared.generated.resources.discover_section_default
-import io.github.marckuku.listentime.shared.generated.resources.search_clear
+import io.github.marckuku.listentime.shared.generated.resources.filter_reset
+import io.github.marckuku.listentime.shared.generated.resources.ranking_full
 import io.github.marckuku.listentime.shared.generated.resources.search_empty
 import io.github.marckuku.listentime.shared.generated.resources.search_hint
+import io.github.marckuku.listentime.shared.generated.resources.search_history
+import io.github.marckuku.listentime.shared.generated.resources.search_history_clear
 import io.github.marckuku.listentime.shared.generated.resources.search_hot
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_album
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_all
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_anchor
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_track
+import io.github.marckuku.listentime.shared.generated.resources.search_more
 import io.github.marckuku.listentime.shared.generated.resources.search_submit
+import io.github.marckuku.listentime.shared.generated.resources.sort_default
+import io.github.marckuku.listentime.shared.generated.resources.sort_plays
+import io.github.marckuku.listentime.shared.generated.resources.sort_recent
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedListSkeleton
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
 import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
@@ -88,9 +106,21 @@ enum class SharedDiscoverMode {
     Search,
 }
 
+private sealed interface DiscoverSubView {
+    data class FullRanking(val categoryId: Int, val fallbackTitle: String) : DiscoverSubView
+    data class AllAlbums(val categoryId: Int, val title: String) : DiscoverSubView
+}
+
+private const val ListenHistoryKvName = "listen-search-history"
+private const val ListenHistoryKey = "items"
+private const val MaxHistoryItems = 15
+
 /**
- * Cross-platform Audiobook Discover hub (`推荐 / 分类 / 排行 / 搜索`) wired directly to [AppGraph] protocol clients.
- * Adapts grid columns and horizontal density via [LocalWindowSpec].
+ * 1:1 Cross-platform Audiobook Discover hub (`推荐 / 分类 / 排行 / 搜索`) wired to [AppGraph]:
+ * - Recommend: channels, sub-tabs, featured carousel, 5-item hot ranking block + full chart drill-in, all-albums drill-in
+ * - Categories: grouped channels + multi-dimensional metadata filters, sorting, and pagination
+ * - Rankings: category tabs + chart sub-tabs + album/anchor rankings
+ * - Search: persistent search history, hot words, 4 result kinds, and pagination
  */
 @Composable
 fun SharedListenDiscoverScreen(
@@ -106,10 +136,13 @@ fun SharedListenDiscoverScreen(
     val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
+    val historyStore = remember(graph) { graph.kvFactory.open(ListenHistoryKvName) }
     var mode by rememberSaveable { mutableStateOf(SharedDiscoverMode.Recommend) }
+    var subView by remember { mutableStateOf<DiscoverSubView?>(null) }
 
     LaunchedEffect(searchTriggerNonce) {
         if (searchTriggerNonce > 0) {
+            subView = null
             mode = SharedDiscoverMode.Search
         }
     }
@@ -128,11 +161,30 @@ fun SharedListenDiscoverScreen(
     var homeLoading by remember { mutableStateOf(false) }
     var homeError by remember { mutableStateOf<String?>(null) }
 
-    // Categories state
+    // Full ranking / All albums sub-view state
+    var fullRankingSection by remember { mutableStateOf<AlbumSection?>(null) }
+    var fullRankingLoading by remember { mutableStateOf(false) }
+    var fullRankingError by remember { mutableStateOf<String?>(null) }
+
+    var allAlbumsList by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var allAlbumsSort by remember { mutableIntStateOf(1) }
+    var allAlbumsPage by remember { mutableIntStateOf(1) }
+    var allAlbumsHasMore by remember { mutableStateOf(false) }
+    var allAlbumsLoading by remember { mutableStateOf(false) }
+    var allAlbumsLoadingMore by remember { mutableStateOf(false) }
+    var allAlbumsError by remember { mutableStateOf<String?>(null) }
+
+    // Categories state (with multi-dimension metadata filter + sort + pagination)
     var categoryGroups by remember { mutableStateOf<List<CategoryGroup>>(emptyList()) }
     var selectedChannel by remember { mutableStateOf<Pair<Int, CategoryChannel>?>(null) }
+    var categoryInfo by remember { mutableStateOf<CategoryChannelInfo?>(null) }
+    var categoryFilters by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
+    var categorySort by remember { mutableIntStateOf(1) }
+    var categoryPage by remember { mutableIntStateOf(1) }
+    var categoryHasMore by remember { mutableStateOf(false) }
     var categoryAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var categoryLoading by remember { mutableStateOf(false) }
+    var categoryLoadingMore by remember { mutableStateOf(false) }
     var categoryError by remember { mutableStateOf<String?>(null) }
 
     // Rankings state
@@ -143,13 +195,38 @@ fun SharedListenDiscoverScreen(
     var rankLoading by remember { mutableStateOf(false) }
     var rankError by remember { mutableStateOf<String?>(null) }
 
-    // Search state
+    // Search state + persistent history + pagination
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchKind by rememberSaveable { mutableStateOf(SearchKind.All) }
+    var searchHistory by remember {
+        mutableStateOf(
+            historyStore.getString(ListenHistoryKey, null)
+                ?.split('\u001F')
+                ?.filter { it.isNotBlank() }
+                .orEmpty(),
+        )
+    }
     var hotWords by remember { mutableStateOf<List<HotWord>>(emptyList()) }
     var searchPage by remember { mutableStateOf<SearchPage?>(null) }
+    var searchPageNum by remember { mutableIntStateOf(1) }
     var searchLoading by remember { mutableStateOf(false) }
+    var searchLoadingMore by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
+
+    fun saveHistory(next: List<String>) {
+        searchHistory = next
+        historyStore.edit {
+            if (next.isEmpty()) remove(ListenHistoryKey)
+            else putString(ListenHistoryKey, next.joinToString("\u001F"))
+        }
+    }
+
+    fun recordHistory(term: String) {
+        val cleaned = term.trim()
+        if (cleaned.isEmpty()) return
+        val next = (listOf(cleaned) + searchHistory.filterNot { it == cleaned }).take(MaxHistoryItems)
+        saveHistory(next)
+    }
 
     fun loadHome(pageId: Int?, tabId: Int?) {
         scope.launch {
@@ -174,6 +251,53 @@ fun SharedListenDiscoverScreen(
         }
     }
 
+    fun openFullRanking(categoryId: Int, fallbackTitle: String) {
+        subView = DiscoverSubView.FullRanking(categoryId, fallbackTitle)
+        scope.launch {
+            fullRankingLoading = true
+            fullRankingError = null
+            fullRankingSection = null
+            try {
+                fullRankingSection = graph.browse.hotRanking(categoryId).section
+            } catch (e: XmlyException) {
+                fullRankingError = e.code
+            } catch (_: Throwable) {
+                fullRankingError = "network"
+            } finally {
+                fullRankingLoading = false
+            }
+        }
+    }
+
+    fun loadAllAlbums(categoryId: Int, sort: Int, page: Int, append: Boolean) {
+        scope.launch {
+            if (append) allAlbumsLoadingMore = true else {
+                allAlbumsLoading = true
+                allAlbumsError = null
+            }
+            try {
+                val listing = graph.browse.albums(categoryId = categoryId, sort = sort, page = page)
+                allAlbumsList = if (append) (allAlbumsList + listing.albums).distinctBy { it.id } else listing.albums
+                allAlbumsPage = listing.page
+                allAlbumsHasMore = listing.hasMore
+            } catch (e: XmlyException) {
+                if (!append) allAlbumsError = e.code
+            } catch (_: Throwable) {
+                if (!append) allAlbumsError = "network"
+            } finally {
+                allAlbumsLoading = false
+                allAlbumsLoadingMore = false
+            }
+        }
+    }
+
+    fun openAllAlbums(categoryId: Int, title: String) {
+        subView = DiscoverSubView.AllAlbums(categoryId, title)
+        allAlbumsSort = 1
+        allAlbumsList = emptyList()
+        loadAllAlbums(categoryId, 1, 1, append = false)
+    }
+
     fun loadCategories() {
         scope.launch {
             categoryLoading = true
@@ -192,26 +316,51 @@ fun SharedListenDiscoverScreen(
         }
     }
 
-    fun loadCategoryChannel(groupId: Int, channel: CategoryChannel) {
-        selectedChannel = groupId to channel
+    fun fetchCategoryAlbums(
+        groupId: Int,
+        channel: CategoryChannel,
+        sort: Int,
+        filters: Map<Int, Int>,
+        page: Int,
+        append: Boolean,
+    ) {
         scope.launch {
-            categoryLoading = true
-            categoryError = null
+            if (append) categoryLoadingMore = true else {
+                categoryLoading = true
+                categoryError = null
+            }
             try {
                 val listing = graph.discovery.categoryAlbums(
                     groupId = groupId,
                     metadataValueId = channel.relationMetadataValueId,
-                    page = 1,
+                    page = page,
+                    sort = sort,
+                    metadata = filters,
                 )
-                categoryAlbums = listing.items
+                categoryAlbums = if (append) (categoryAlbums + listing.items).distinctBy { it.id } else listing.items
+                categoryPage = listing.page
+                categoryHasMore = listing.hasMore
             } catch (e: XmlyException) {
-                categoryError = e.code
+                if (!append) categoryError = e.code
             } catch (_: Throwable) {
-                categoryError = "network"
+                if (!append) categoryError = "network"
             } finally {
                 categoryLoading = false
+                categoryLoadingMore = false
             }
         }
+    }
+
+    fun openCategoryChannel(groupId: Int, channel: CategoryChannel) {
+        selectedChannel = groupId to channel
+        categoryFilters = emptyMap()
+        categorySort = 1
+        categoryInfo = null
+        categoryAlbums = emptyList()
+        scope.launch {
+            runCatching { categoryInfo = graph.discovery.categoryInfo(channel.relationMetadataValueId) }
+        }
+        fetchCategoryAlbums(groupId, channel, sort = 1, filters = emptyMap(), page = 1, append = false)
     }
 
     fun loadRankings(rankingId: Int? = null) {
@@ -238,22 +387,35 @@ fun SharedListenDiscoverScreen(
         }
     }
 
-    fun runSearch(keyword: String, kind: SearchKind) {
+    fun runSearch(keyword: String, kind: SearchKind, page: Int = 1, append: Boolean = false) {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) return
         searchQuery = trimmed
         searchKind = kind
+        if (!append) recordHistory(trimmed)
         scope.launch {
-            searchLoading = true
-            searchError = null
+            if (append) searchLoadingMore = true else {
+                searchLoading = true
+                searchError = null
+            }
             try {
-                searchPage = graph.search.search(trimmed, kind = kind, page = 1)
+                val res = graph.search.search(trimmed, kind = kind, page = page)
+                searchPage = if (append && searchPage != null) {
+                    val prev = searchPage!!
+                    res.copy(
+                        albums = (prev.albums + res.albums).distinctBy { it.id },
+                        tracks = (prev.tracks + res.tracks).distinctBy { it.id },
+                        anchors = (prev.anchors + res.anchors).distinctBy { it.uid },
+                    )
+                } else res
+                searchPageNum = page
             } catch (e: XmlyException) {
-                searchError = e.code
+                if (!append) searchError = e.code
             } catch (_: Throwable) {
-                searchError = "network"
+                if (!append) searchError = "network"
             } finally {
                 searchLoading = false
+                searchLoadingMore = false
             }
         }
     }
@@ -267,6 +429,119 @@ fun SharedListenDiscoverScreen(
                 runCatching { hotWords = graph.discovery.hotWords() }
             }
         }
+    }
+
+    val activeSub = subView
+    if (activeSub != null) {
+        Column(modifier = modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = spec.pagePadding, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = { subView = null },
+                )
+                Text(
+                    text = when (activeSub) {
+                        is DiscoverSubView.FullRanking -> fullRankingSection?.title?.ifBlank { activeSub.fallbackTitle } ?: activeSub.fallbackTitle
+                        is DiscoverSubView.AllAlbums -> activeSub.title.ifBlank { stringResource(Res.string.browse_all_albums) }
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            when (activeSub) {
+                is DiscoverSubView.FullRanking -> {
+                    when {
+                        fullRankingLoading -> SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 8,
+                        )
+                        fullRankingError != null -> Box(Modifier.padding(spec.pagePadding)) {
+                            SharedRetryCard(
+                                message = stringResource(listenErrorRes(fullRankingError)),
+                                onRetry = { openFullRanking(activeSub.categoryId, activeSub.fallbackTitle) },
+                            )
+                        }
+                        else -> LazyColumn(
+                            contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, bottom = 96.dp),
+                        ) {
+                            itemsIndexed(fullRankingSection?.albums.orEmpty(), key = { _, a -> a.id }) { idx, album ->
+                                RankedAlbumRow(rank = idx + 1, album = album, onClick = { onOpenAlbum(album.id) })
+                            }
+                        }
+                    }
+                }
+                is DiscoverSubView.AllAlbums -> {
+                    SharedSlidingSegments(
+                        labels = listOf(
+                            stringResource(Res.string.sort_default),
+                            stringResource(Res.string.sort_recent),
+                            stringResource(Res.string.sort_plays),
+                        ),
+                        selected = (allAlbumsSort - 1).coerceIn(0, 2),
+                        onSelect = { idx ->
+                            val nextSort = idx + 1
+                            allAlbumsSort = nextSort
+                            loadAllAlbums(activeSub.categoryId, nextSort, 1, append = false)
+                        },
+                        modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 6.dp).width(320.dp),
+                    )
+                    when {
+                        allAlbumsLoading -> SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
+                        allAlbumsError != null -> Box(Modifier.padding(spec.pagePadding)) {
+                            SharedRetryCard(
+                                message = stringResource(listenErrorRes(allAlbumsError)),
+                                onRetry = { loadAllAlbums(activeSub.categoryId, allAlbumsSort, 1, append = false) },
+                            )
+                        }
+                        allAlbumsList.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(stringResource(Res.string.browse_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        else -> {
+                            val columns = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                            LazyColumn(
+                                contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, top = 8.dp, bottom = 96.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(allAlbumsList.chunked(columns)) { rowAlbums ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        for (album in rowAlbums) {
+                                            SharedAlbumCard(album = album, onClick = { onOpenAlbum(album.id) }, modifier = Modifier.weight(1f))
+                                        }
+                                        repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                                if (allAlbumsHasMore) {
+                                    item(key = "all-albums-more") {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                            if (allAlbumsLoadingMore) {
+                                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                TextButton(onClick = { loadAllAlbums(activeSub.categoryId, allAlbumsSort, allAlbumsPage + 1, append = true) }) {
+                                                    Text(stringResource(Res.string.search_more))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -365,7 +640,9 @@ fun SharedListenDiscoverScreen(
                                 )
                             }
                         } else {
+                            val activeChannelCatId = channels.firstOrNull { it.pageId == selectedPageId }?.categoryId ?: 0
                             val columns = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                            val firstFeatureIdx = sections.indexOfFirst { !it.ranking && it.albums.size >= 3 }
                             LazyColumn(
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
@@ -373,29 +650,122 @@ fun SharedListenDiscoverScreen(
                                     top = 8.dp,
                                     bottom = 96.dp,
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(22.dp),
                             ) {
-                                items(sections) { section ->
+                                itemsIndexed(sections) { secIdx, section ->
+                                    val sectionTitle = section.title.ifBlank { stringResource(Res.string.discover_section_default) }
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            text = section.title.ifBlank { stringResource(Res.string.discover_section_default) },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        section.albums.chunked(columns).forEach { rowAlbums ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                for (album in rowAlbums) {
-                                                    SharedAlbumCard(
-                                                        album = album,
-                                                        onClick = { onOpenAlbum(album.id) },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = sectionTitle,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (section.ranking) {
+                                                TextButton(onClick = { openFullRanking(activeChannelCatId, sectionTitle) }) {
+                                                    Text(stringResource(Res.string.ranking_full))
                                                 }
-                                                repeat(columns - rowAlbums.size) {
-                                                    Spacer(Modifier.weight(1f))
+                                            } else if (section.moreCategoryId != null) {
+                                                val catId = section.moreCategoryId ?: 0
+                                                TextButton(onClick = { openAllAlbums(catId, sectionTitle) }) {
+                                                    Text(stringResource(Res.string.browse_all_albums))
+                                                }
+                                            }
+                                        }
+
+                                        when {
+                                            // 1:1 HotRanking 5-item block (ui.md §4.3)
+                                            section.ranking -> {
+                                                Column {
+                                                    section.albums.take(5).forEachIndexed { idx, album ->
+                                                        RankedAlbumRow(
+                                                            rank = idx + 1,
+                                                            album = album,
+                                                            onClick = { onOpenAlbum(album.id) },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            // 1:1 FeaturedCarousel for primary highlight section
+                                            secIdx == firstFeatureIdx -> {
+                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                    items(section.albums.take(10), key = { it.id }) { album ->
+                                                        Surface(
+                                                            shape = RoundedCornerShape(18.dp),
+                                                            color = palette.cardSurface,
+                                                            modifier = Modifier
+                                                                .width(284.dp)
+                                                                .sharedPressable(
+                                                                    hoverShape = RoundedCornerShape(18.dp),
+                                                                    onClick = { onOpenAlbum(album.id) },
+                                                                ),
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(12.dp),
+                                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                SharedArtworkImage(
+                                                                    url = album.coverUrl,
+                                                                    shape = RoundedCornerShape(12.dp),
+                                                                    modifier = Modifier.size(84.dp),
+                                                                )
+                                                                Column(
+                                                                    modifier = Modifier.weight(1f),
+                                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = album.title,
+                                                                        style = MaterialTheme.typography.titleSmall,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        maxLines = 2,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                    if (album.artist.isNotBlank()) {
+                                                                        Text(
+                                                                            text = album.artist,
+                                                                            style = MaterialTheme.typography.labelMedium,
+                                                                            color = MaterialTheme.colorScheme.primary,
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis,
+                                                                        )
+                                                                    }
+                                                                    if (album.intro.isNotBlank()) {
+                                                                        Text(
+                                                                            text = album.intro,
+                                                                            style = MaterialTheme.typography.bodySmall,
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                            maxLines = 2,
+                                                                            overflow = TextOverflow.Ellipsis,
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            else -> {
+                                                section.albums.chunked(columns).forEach { rowAlbums ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    ) {
+                                                        for (album in rowAlbums) {
+                                                            SharedAlbumCard(
+                                                                album = album,
+                                                                onClick = { onOpenAlbum(album.id) },
+                                                                modifier = Modifier.weight(1f),
+                                                            )
+                                                        }
+                                                        repeat(columns - rowAlbums.size) {
+                                                            Spacer(Modifier.weight(1f))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -419,14 +789,77 @@ fun SharedListenDiscoverScreen(
                         SharedTopGlassIconButton(
                             icon = SharedIcons.Outlined.ArrowBack,
                             contentDescription = stringResource(Res.string.action_back),
-                            onClick = { selectedChannel = null; categoryAlbums = emptyList() },
+                            onClick = { selectedChannel = null; categoryAlbums = emptyList(); categoryInfo = null },
                         )
                         Text(
                             text = activeChannel.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (categoryFilters.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    categoryFilters = emptyMap()
+                                    fetchCategoryAlbums(activeGroupId, activeChannel, categorySort, emptyMap(), 1, false)
+                                },
+                            ) {
+                                Text(stringResource(Res.string.filter_reset))
+                            }
+                        }
                     }
+
+                    // Sort bar + multi-dimensional metadata filters (1:1 CategoryAlbumsScreen)
+                    SharedSlidingSegments(
+                        labels = listOf(
+                            stringResource(Res.string.sort_default),
+                            stringResource(Res.string.sort_recent),
+                            stringResource(Res.string.sort_plays),
+                        ),
+                        selected = (categorySort - 1).coerceIn(0, 2),
+                        onSelect = { idx ->
+                            val nextSort = idx + 1
+                            categorySort = nextSort
+                            fetchCategoryAlbums(activeGroupId, activeChannel, nextSort, categoryFilters, 1, false)
+                        },
+                        modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 6.dp).width(320.dp),
+                    )
+
+                    val dimensions = categoryInfo?.dimensions.orEmpty()
+                    if (dimensions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            dimensions.forEach { dim ->
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = spec.pagePadding),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    item(key = "dim-label-${dim.id}") {
+                                        Text(
+                                            text = dim.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(end = 4.dp),
+                                        )
+                                    }
+                                    items(dim.values, key = { "${dim.id}:${it.id}" }) { value ->
+                                        val isSelected = categoryFilters[dim.id] == value.id
+                                        SharedBrowseChip(
+                                            label = value.title,
+                                            selected = isSelected,
+                                            onClick = {
+                                                val next = categoryFilters.toMutableMap()
+                                                if (isSelected) next.remove(dim.id) else next[dim.id] = value.id
+                                                categoryFilters = next
+                                                fetchCategoryAlbums(activeGroupId, activeChannel, categorySort, next, 1, false)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (categoryLoading) {
                         SharedListSkeleton(
                             modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
@@ -436,7 +869,7 @@ fun SharedListenDiscoverScreen(
                         Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
                                 message = stringResource(listenErrorRes(categoryError)),
-                                onRetry = { loadCategoryChannel(activeGroupId, activeChannel) },
+                                onRetry = { fetchCategoryAlbums(activeGroupId, activeChannel, categorySort, categoryFilters, 1, false) },
                             )
                         }
                     } else {
@@ -463,6 +896,30 @@ fun SharedListenDiscoverScreen(
                                         )
                                     }
                                     repeat(columns - rowAlbums.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                            if (categoryHasMore) {
+                                item(key = "cat-load-more") {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        if (categoryLoadingMore) {
+                                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            TextButton(
+                                                onClick = {
+                                                    fetchCategoryAlbums(
+                                                        activeGroupId,
+                                                        activeChannel,
+                                                        categorySort,
+                                                        categoryFilters,
+                                                        categoryPage + 1,
+                                                        append = true,
+                                                    )
+                                                },
+                                            ) {
+                                                Text(stringResource(Res.string.search_more))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -509,7 +966,7 @@ fun SharedListenDiscoverScreen(
                                                         .weight(1f)
                                                         .sharedPressable(
                                                             hoverShape = RoundedCornerShape(14.dp),
-                                                            onClick = { loadCategoryChannel(group.id, ch) },
+                                                            onClick = { openCategoryChannel(group.id, ch) },
                                                         ),
                                                 ) {
                                                     Text(
@@ -643,6 +1100,31 @@ fun SharedListenDiscoverScreen(
                     )
 
                     if (searchPage == null && !searchLoading && searchError == null) {
+                        if (searchHistory.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.search_history),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { saveHistory(emptyList()) }) {
+                                    Text(stringResource(Res.string.search_history_clear))
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(searchHistory, key = { it }) { term ->
+                                    SharedBrowseChip(
+                                        label = term,
+                                        selected = false,
+                                        onClick = { runSearch(term, searchKind) },
+                                    )
+                                }
+                            }
+                        }
                         if (hotWords.isNotEmpty()) {
                             Text(
                                 text = stringResource(Res.string.search_hot),
@@ -722,6 +1204,21 @@ fun SharedListenDiscoverScreen(
                                     }
                                     items(page.anchors, key = { "anchor:${it.uid}" }) { anchor ->
                                         RankedAnchorRow(rank = null, anchor = anchor, onClick = { onOpenAnchor(anchor.uid) })
+                                    }
+                                }
+                                if (page.total > 0 && page.page * page.pageSize < page.total) {
+                                    item(key = "search-load-more") {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                            if (searchLoadingMore) {
+                                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                TextButton(
+                                                    onClick = { runSearch(searchQuery, searchKind, searchPageNum + 1, append = true) },
+                                                ) {
+                                                    Text(stringResource(Res.string.search_more))
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

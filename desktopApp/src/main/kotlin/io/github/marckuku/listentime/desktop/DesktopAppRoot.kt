@@ -820,8 +820,14 @@ fun WindowScope.DesktopAppRoot(
                                                     onOpenAnchor = { uid ->
                                                         onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
                                                     },
+                                                    onOpenAlbum = { id ->
+                                                        onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
+                                                    },
                                                     onPlayEpisode = { album, track, queue ->
                                                         playback.playEpisode(album, track, queue)
+                                                    },
+                                                    onResumeEpisode = { album, track, queue, posMs ->
+                                                        playback.playEpisode(album, track, queue, posMs)
                                                     },
                                                 )
                                                 is DesktopListenRoute.AnchorDetail -> SharedAnchorDetailScreen(
