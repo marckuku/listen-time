@@ -3,7 +3,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -11,11 +10,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.KeyboardActionHandler
-import androidx.compose.foundation.text.input.TextFieldDecorator
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -27,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
@@ -131,7 +124,7 @@ internal fun SearchContent(
     }
 }
 
-/** Back, a crisp rounded neutral search field with clear button, and Search action; shared across modules. */
+/** Back, unified global [XmTextField] search input with animated clear button, and Search action; shared across modules. */
 @Composable
 internal fun SearchFieldRow(
     query: TextFieldState,
@@ -142,83 +135,50 @@ internal fun SearchFieldRow(
     onClear: () -> Unit,
     submit: (String) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = rememberSettingsSplicedPalette()
-    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 11.dp, top = 4.dp, bottom = 4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val topOffset = xmTextFieldLabelTopOffset()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = topOffset)
+                .height(XmInlineControlHeight),
+            contentAlignment = Alignment.Center,
         ) {
             IconButton(onClick = onBack) {
                 Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
             }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 42.dp)
-                    .clip(CircleShape)
-                    .background(palette.cardSurface)
-                    .then(
-                        if (invalid) Modifier.border(1.dp, scheme.error, CircleShape)
-                        else Modifier.border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f), CircleShape),
-                    )
-                    .padding(start = 14.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    state = query,
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 15.sp),
-                    cursorBrush = SolidColor(scheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    onKeyboardAction = KeyboardActionHandler { submit(query.text.toString()) },
-                    decorator = TextFieldDecorator { innerTextField ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.text.isEmpty()) {
-                                Text(
-                                    stringResource(hint),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-                if (query.text.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .quietClickable(role = Role.Button, onClickLabel = stringResource(R.string.search_clear)) {
-                                query.setTextAndPlaceCursorAtEnd("")
-                                onClear()
-                                focusRequester.requestFocus()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(17.dp), tint = scheme.onSurfaceVariant)
-                    }
-                }
-            }
+        }
+        XmTextField(
+            state = query,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+            label = stringResource(hint),
+            leadingIcon = XmIcons.Outlined.Search,
+            isError = invalid,
+            supportingText = if (invalid) stringResource(R.string.search_invalid) else null,
+            imeAction = ImeAction.Search,
+            onImeAction = { submit(query.text.toString()) },
+            onClear = {
+                onClear()
+                focusRequester.requestFocus()
+            },
+        )
+        Box(
+            modifier = Modifier
+                .padding(top = topOffset)
+                .height(XmInlineControlHeight),
+            contentAlignment = Alignment.Center,
+        ) {
             TopGlassIconButton(
                 icon = XmIcons.Outlined.Search,
                 contentDescription = stringResource(R.string.search_submit),
                 onClick = { submit(query.text.toString()) },
-            )
-        }
-        if (invalid) {
-            Text(
-                text = stringResource(R.string.search_invalid),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.error,
-                modifier = Modifier.padding(start = 60.dp, top = 4.dp, end = 16.dp),
             )
         }
     }

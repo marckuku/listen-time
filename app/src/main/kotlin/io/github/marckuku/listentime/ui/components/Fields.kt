@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +62,7 @@ fun XmTextField(
     suffix: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     showClearButton: Boolean = trailingIcon == null,
+    onClear: (() -> Unit)? = null,
     supportingText: String? = null,
     enabled: Boolean = true,
     isError: Boolean = false,
@@ -86,7 +91,12 @@ fun XmTextField(
                 enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f),
                 exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f),
             ) {
-                IconButton(onClick = { onValueChange("") }) {
+                IconButton(
+                    onClick = {
+                        onValueChange("")
+                        onClear?.invoke()
+                    },
+                ) {
                     Icon(XmIcons.Outlined.Cancel, stringResource(R.string.action_clear))
                 }
             }
@@ -126,6 +136,102 @@ fun XmTextField(
         shape = MaterialTheme.shapes.large,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = autoCorrect, keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = rest,
+            disabledContainerColor = rest,
+            errorContainerColor = Color.Transparent,
+            unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
+            disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
+        ),
+    )
+}
+
+/**
+ * State-backed overload of [XmTextField] for [TextFieldState] callers (such as search bars), preserving identical
+ * Material 3 tonal/outlined styling, notched floating label, and animated clear button.
+ */
+@Composable
+fun XmTextField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    leadingIcon: ImageVector? = null,
+    prefix: (@Composable () -> Unit)? = null,
+    suffix: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    showClearButton: Boolean = trailingIcon == null,
+    onClear: (() -> Unit)? = null,
+    supportingText: String? = null,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    lineLimits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    autoCorrect: Boolean = true,
+    imeAction: ImeAction = ImeAction.Default,
+    onImeAction: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val name = label ?: placeholder
+    val example = placeholder.takeIf { label != null }
+    val singleLine = lineLimits == TextFieldLineLimits.SingleLine
+    val empty = state.text.isEmpty()
+    val rest = if (empty) scheme.surfaceContainerHighest else Color.Transparent
+
+    val clearButton: (@Composable () -> Unit)? = if (singleLine && showClearButton) {
+        {
+            AnimatedVisibility(
+                visible = !empty && enabled,
+                enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f),
+                exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f),
+            ) {
+                IconButton(
+                    onClick = {
+                        state.setTextAndPlaceCursorAtEnd("")
+                        onClear?.invoke()
+                    },
+                ) {
+                    Icon(XmIcons.Outlined.Cancel, stringResource(R.string.action_clear))
+                }
+            }
+        }
+    } else null
+
+    val resolvedTrailing: (@Composable () -> Unit)? = when {
+        trailingIcon != null && clearButton != null -> {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    clearButton()
+                    trailingIcon()
+                }
+            }
+        }
+        trailingIcon != null -> trailingIcon
+        else -> clearButton
+    }
+
+    OutlinedTextField(
+        state = state,
+        modifier = modifier,
+        enabled = enabled,
+        label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+        prefix = prefix,
+        suffix = suffix,
+        trailingIcon = resolvedTrailing,
+        supportingText = supportingText?.let { { Text(it) } },
+        isError = isError,
+        lineLimits = lineLimits,
+        shape = MaterialTheme.shapes.large,
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = autoCorrect,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
+        onKeyboardAction = onImeAction?.let { action -> KeyboardActionHandler { action() } },
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Color.Transparent,
             unfocusedContainerColor = rest,

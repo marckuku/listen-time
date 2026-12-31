@@ -7,18 +7,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -29,18 +25,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +70,7 @@ fun SharedXmTextField(
     suffix: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     showClearButton: Boolean = trailingIcon == null,
+    onClear: (() -> Unit)? = null,
     supportingText: String? = null,
     enabled: Boolean = true,
     isError: Boolean = false,
@@ -127,7 +118,12 @@ fun SharedXmTextField(
                     fadeOut(snap())
                 },
             ) {
-                IconButton(onClick = { onValueChange("") }) {
+                IconButton(
+                    onClick = {
+                        onValueChange("")
+                        onClear?.invoke()
+                    },
+                ) {
                     Icon(
                         imageVector = SharedIcons.Outlined.Cancel,
                         contentDescription = stringResource(Res.string.action_clear),
@@ -200,11 +196,10 @@ fun sharedXmTextFieldLabelTopOffset(): Dp {
 }
 
 /**
- * Cross-platform parity of Android `SearchFieldRow` (`SearchScreen.kt` + `desktop.md` §2.4):
- * crisp pill-shaped neutral search bar with leading search icon, optional back button, animated `Cancel` clear icon,
- * automatic focus-tracker registration, and hardware Enter submission.
+ * Unified cross-platform search bar built directly on [SharedXmTextField] so search and filter inputs share the exact
+ * global Material 3 tonal/outlined field style (notched floating label, `16.dp` corners, animated clear icon,
+ * automatic focus-tracker registration, and hardware Enter submission).
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharedSearchFieldRow(
     query: String,
@@ -217,118 +212,42 @@ fun SharedSearchFieldRow(
     focusRequester: FocusRequester? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = rememberSharedSettingsPalette()
-    val motion = MaterialTheme.motionScheme
-    val animated = rememberPlatformAnimationsEnabled()
-    var focused by remember { mutableStateOf(false) }
-
-    val borderColor = animateSharedColor(
-        if (focused) scheme.primary.copy(alpha = 0.72f) else scheme.outlineVariant.copy(alpha = 0.35f),
-        label = "searchBarBorder",
-    )
-    val bgColor = animateSharedColor(
-        if (focused) palette.raisedSurface else palette.cardSurface,
-        label = "searchBarBg",
-    )
+    val topOffset = sharedXmTextFieldLabelTopOffset()
 
     Row(
         modifier = modifier
             .widthIn(max = XmLayout.ContentWidth)
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = SharedIcons.Outlined.ArrowBack,
-                    contentDescription = stringResource(Res.string.action_back),
-                )
+            Box(
+                modifier = Modifier
+                    .padding(top = topOffset)
+                    .height(SharedInlineControlHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.ArrowBack,
+                        contentDescription = stringResource(Res.string.action_back),
+                    )
+                }
             }
         }
 
-        BasicTextField(
+        SharedXmTextField(
             value = query,
             onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(scheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSubmit() }, onDone = { onSubmit() }),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 42.dp)
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { focused = it.hasFocus }
-                .trackSharedTextInputFocus()
-                .onEnterKeySubmit(onSubmit = onSubmit),
-            decorationBox = { innerTextField ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 42.dp)
-                        .clip(CircleShape)
-                        .background(bgColor)
-                        .border(if (focused) 1.2.dp else 0.6.dp, borderColor, CircleShape)
-                        .padding(start = 14.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                        tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
-                    )
-
-                    Box(
-                        modifier = Modifier.weight(1f).padding(vertical = 9.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        innerTextField()
-                    }
-
-                    AnimatedVisibility(
-                        visible = query.isNotEmpty(),
-                        enter = if (animated) {
-                            fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
-                        } else {
-                            fadeIn(snap())
-                        },
-                        exit = if (animated) {
-                            fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
-                        } else {
-                            fadeOut(snap())
-                        },
-                    ) {
-                        IconButton(
-                            onClick = {
-                                onQueryChange("")
-                                onClear?.invoke()
-                            },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = SharedIcons.Outlined.Cancel,
-                                contentDescription = stringResource(Res.string.action_clear),
-                                modifier = Modifier.size(18.dp),
-                                tint = scheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            },
+            modifier = Modifier.weight(1f),
+            label = placeholder,
+            leadingIcon = SharedIcons.Outlined.Search,
+            showClearButton = true,
+            onClear = onClear,
+            imeAction = ImeAction.Search,
+            onImeAction = onSubmit,
+            focusRequester = focusRequester,
         )
 
         trailing?.invoke()
