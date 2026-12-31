@@ -1654,4 +1654,44 @@
     <string name="transcript_glossary_nicknames_placeholder">如绰号、尊称，逗号或空格分隔</string>
     <string name="transcript_glossary_nicknames_hint">角色的其他称呼：正文保留原称呼并纠错同音字，说话人标签自动归并到主名。</string>
     <string name="transcript_glossary_nickname_remove">移除 %1$s</string>
+
+    <!-- 桌面端窗口与原生交互 -->
+    <string name="desktop_window_minimize">最小化</string>
+    <string name="desktop_window_maximize">最大化</string>
+    <string name="desktop_window_restore">还原窗口</string>
+    <string name="desktop_window_close">关闭</string>
+    <string name="desktop_tray_show">显示 Listen Time</string>
+    <string name="desktop_tray_quit">彻底退出</string>
+    <string name="desktop_tray_idle">当前未播放</string>
+    <string name="desktop_tray_lyrics_show">显示桌面歌词</string>
+    <string name="desktop_tray_lyrics_hide">隐藏桌面歌词</string>
+    <string name="desktop_tray_lyrics_lock">锁定桌面歌词</string>
+    <string name="desktop_tray_lyrics_unlock">解锁桌面歌词</string>
+    <string name="desktop_settings_title">桌面体验</string>
+    <string name="desktop_settings_summary">窗口行为、系统托盘、桌面歌词与快捷键</string>
+    <string name="desktop_close_behavior">关闭主窗口时</string>
+    <string name="desktop_close_minimize_tray">最小化到托盘</string>
+    <string name="desktop_close_quit">直接退出应用</string>
+    <string name="desktop_lyrics_title">桌面歌词</string>
+    <string name="desktop_lyrics_summary">置顶悬浮显示双行歌词与听书实时文稿</string>
+    <string name="desktop_lyrics_empty">暂无同步歌词或文稿</string>
+    <string name="desktop_lyrics_lock_hint">已锁定 · 鼠标穿透中</string>
+    <string name="desktop_lyrics_font_smaller">缩小歌词字号</string>
+    <string name="desktop_lyrics_font_larger">增大歌词字号</string>
+    <string name="desktop_drop_hint">拖入插件、书源、本地书籍或备份包即可导入</string>
+    <string name="desktop_drop_plugin_ready">已识别音乐插件：%1$s</string>
+    <string name="desktop_drop_source_ready">已识别小说书源：%1$s</string>
+    <string name="desktop_drop_book_ready">已识别本地书籍：%1$s</string>
+    <string name="desktop_drop_backup_ready">已识别备份包：%1$s</string>
+    <string name="desktop_drop_unsupported">暂不支持的文件：%1$s</string>
+    <string name="desktop_shortcuts_title">快捷键</string>
+    <string name="desktop_shortcuts_summary">空格 播放/暂停 · Cmd/Ctrl+方向键 切曲 · Cmd/Ctrl+F 搜索 · Cmd/Ctrl+, 设置</string>
+    <string name="desktop_engine_status">音频内核</string>
+    <string name="desktop_engine_mac_avplayer">macOS AVPlayer</string>
+    <string name="desktop_engine_libmpv">libmpv 原生音频</string>
+    <string name="desktop_engine_unavailable">系统音频后端不可用</string>
+    <string name="desktop_empty_plugins_hint">尚未安装音乐插件，可将 .js 插件直接拖入窗口导入。</string>
+    <string name="desktop_empty_books_hint">书架为空，可将 .txt / .epub 书籍或 .json 书源直接拖入窗口。</string>
+    <string name="desktop_empty_history_hint">开始播放后，收听记录会显示在这里。</string>
+    <string name="desktop_account_managed_in_listen">喜马拉雅账号请在「听书设置」中管理</string>
 </resources>

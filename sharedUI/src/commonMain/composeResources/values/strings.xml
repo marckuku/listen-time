@@ -1694,4 +1694,44 @@
     <string name="transcript_glossary_nicknames_placeholder">e.g. nicknames, titles (comma or space)</string>
     <string name="transcript_glossary_nicknames_hint">Other names for this character. Kept as spoken in text, boosted for recognition, and grouped under the main name.</string>
     <string name="transcript_glossary_nickname_remove">Remove %1$s</string>
+
+    <!-- Desktop shell & native controls -->
+    <string name="desktop_window_minimize">Minimize</string>
+    <string name="desktop_window_maximize">Maximize</string>
+    <string name="desktop_window_restore">Restore window</string>
+    <string name="desktop_window_close">Close</string>
+    <string name="desktop_tray_show">Show Listen Time</string>
+    <string name="desktop_tray_quit">Quit Listen Time</string>
+    <string name="desktop_tray_idle">Not playing</string>
+    <string name="desktop_tray_lyrics_show">Show desktop lyrics</string>
+    <string name="desktop_tray_lyrics_hide">Hide desktop lyrics</string>
+    <string name="desktop_tray_lyrics_lock">Lock desktop lyrics</string>
+    <string name="desktop_tray_lyrics_unlock">Unlock desktop lyrics</string>
+    <string name="desktop_settings_title">Desktop</string>
+    <string name="desktop_settings_summary">Window, tray, lyrics overlay and shortcuts</string>
+    <string name="desktop_close_behavior">When closing window</string>
+    <string name="desktop_close_minimize_tray">Minimize to tray</string>
+    <string name="desktop_close_quit">Quit immediately</string>
+    <string name="desktop_lyrics_title">Desktop lyrics</string>
+    <string name="desktop_lyrics_summary">Floating always-on-top lyrics and live transcript</string>
+    <string name="desktop_lyrics_empty">No active lyrics or transcript</string>
+    <string name="desktop_lyrics_lock_hint">Locked · Click-through active</string>
+    <string name="desktop_lyrics_font_smaller">Smaller lyrics</string>
+    <string name="desktop_lyrics_font_larger">Larger lyrics</string>
+    <string name="desktop_drop_hint">Drop plugins, book sources, local books, or backups to import</string>
+    <string name="desktop_drop_plugin_ready">Ready to import plugin: %1$s</string>
+    <string name="desktop_drop_source_ready">Ready to import book source: %1$s</string>
+    <string name="desktop_drop_book_ready">Ready to import book: %1$s</string>
+    <string name="desktop_drop_backup_ready">Ready to preview backup: %1$s</string>
+    <string name="desktop_drop_unsupported">Unsupported file: %1$s</string>
+    <string name="desktop_shortcuts_title">Keyboard shortcuts</string>
+    <string name="desktop_shortcuts_summary">Space play/pause · Cmd/Ctrl+Arrows switch · Cmd/Ctrl+F search · Cmd/Ctrl+, settings</string>
+    <string name="desktop_engine_status">Audio engine</string>
+    <string name="desktop_engine_mac_avplayer">macOS AVPlayer</string>
+    <string name="desktop_engine_libmpv">libmpv native audio</string>
+    <string name="desktop_engine_unavailable">Native audio backend unavailable</string>
+    <string name="desktop_empty_plugins_hint">No music plugins installed yet. Drop a .js plugin file onto this window to import.</string>
+    <string name="desktop_empty_books_hint">No books yet. Drop .txt or .epub files, or a .json book source onto this window.</string>
+    <string name="desktop_empty_history_hint">Recent listens will appear here once playback starts.</string>
+    <string name="desktop_account_managed_in_listen">Manage Ximalaya accounts inside Listen settings</string>
 </resources>

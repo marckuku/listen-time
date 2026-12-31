@@ -1,0 +1,309 @@
+package io.github.marckuku.listentime.desktop
+
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import io.github.marckuku.listentime.core.data.desktopAppDirectories
+import io.github.marckuku.listentime.core.data.desktopKeyValueStoreFactory
+import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.desktop.native.DesktopOs
+import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
+import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
+import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.action_pause
+import io.github.marckuku.listentime.shared.generated.resources.action_play
+import io.github.marckuku.listentime.shared.generated.resources.app_name
+import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_backup_ready
+import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_book_ready
+import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_plugin_ready
+import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_source_ready
+import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_unsupported
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_idle
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_hide
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_lock
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_show
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_unlock
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_quit
+import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_show
+import io.github.marckuku.listentime.shared.generated.resources.music_next
+import io.github.marckuku.listentime.shared.generated.resources.music_previous
+import java.awt.Desktop
+import java.awt.Dimension
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+
+fun main() {
+    if (DesktopOs.current == DesktopOs.Mac) {
+        System.setProperty("apple.awt.application.appearance", "system")
+    }
+
+    val directories = desktopAppDirectories()
+    val kvFactory = desktopKeyValueStoreFactory(directories)
+    val graph = AppGraph(directories = directories, kvFactory = kvFactory)
+    val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
+    val audioEngine = createDesktopAudioEngine(streamCache = graph.episodeStreamCache)
+    val systemTts = DesktopSystemTts()
+    val shuttingDown = AtomicBoolean(false)
+
+    fun performGracefulShutdown() {
+        if (!shuttingDown.compareAndSet(false, true)) return
+        runCatching { audioEngine.pause() }
+        runCatching { systemTts.release() }
+        runCatching { runBlocking { graph.shutdown() } }
+        runCatching { audioEngine.release() }
+    }
+
+    Runtime.getRuntime().addShutdownHook(
+        Thread({ performGracefulShutdown() }, "listentime-shutdown"),
+    )
+
+    application {
+        val initialBounds = remember { windowStore.loadBounds() }
+        val windowState = rememberWindowState(
+            placement = if (initialBounds.maximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+            size = DpSize(initialBounds.width.dp, initialBounds.height.dp),
+            position = if (initialBounds.x != null && initialBounds.y != null) {
+                WindowPosition(initialBounds.x.dp, initialBounds.y.dp)
+            } else {
+                WindowPosition.PlatformDefault
+            },
+        )
+
+        var mainWindowVisible by remember { mutableStateOf(true) }
+        var mainWindowMinimized by remember { mutableStateOf(false) }
+        var selectedTab by remember { mutableStateOf(DesktopTab.Discover) }
+        val snackbarHostState = remember { SnackbarHostState() }
+        val uiScope = rememberCoroutineScope()
+
+        val closeBehavior by windowStore.closeBehavior.collectAsState()
+        val lyricsState by windowStore.lyrics.collectAsState()
+        val audioSnapshot by audioEngine.snapshot.collectAsState()
+        val localeOption by graph.localeController.option.collectAsState()
+
+        fun saveCurrentWindowBounds() {
+            val pos = windowState.position
+            windowStore.saveBounds(
+                SavedWindowBounds(
+                    x = (pos as? WindowPosition.Absolute)?.x?.value?.toInt(),
+                    y = (pos as? WindowPosition.Absolute)?.y?.value?.toInt(),
+                    width = windowState.size.width.value.toInt(),
+                    height = windowState.size.height.value.toInt(),
+                    maximized = windowState.placement == WindowPlacement.Maximized,
+                ),
+            )
+        }
+
+        fun quitApplication() {
+            saveCurrentWindowBounds()
+            performGracefulShutdown()
+            exitApplication()
+        }
+
+        fun togglePlayPause() {
+            if (audioSnapshot.phase == PlaybackPhase.Playing) audioEngine.pause() else audioEngine.play()
+        }
+
+        val trayController = remember {
+            DesktopTrayController(
+                onShowWindow = {
+                    mainWindowVisible = true
+                    mainWindowMinimized = false
+                },
+                onPlayPause = ::togglePlayPause,
+                onPrevious = { audioEngine.seekTo(0L) },
+                onNext = { audioEngine.stop() },
+                onToggleLyrics = { windowStore.updateLyrics { it.copy(visible = !it.visible) } },
+                onToggleLyricsLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
+                onQuit = ::quitApplication,
+            )
+        }
+
+        LaunchedEffect(Unit) {
+            graph.startup()
+            if (Desktop.isDesktopSupported()) {
+                runCatching {
+                    Desktop.getDesktop().setQuitHandler { _, response ->
+                        saveCurrentWindowBounds()
+                        performGracefulShutdown()
+                        response.performQuit()
+                    }
+                }
+            }
+        }
+
+        val trayLabels = DesktopTrayLabels(
+            appTitle = stringResource(Res.string.app_name),
+            nowPlaying = stringResource(Res.string.desktop_tray_idle),
+            playPause = stringResource(
+                if (audioSnapshot.phase == PlaybackPhase.Playing) Res.string.action_pause else Res.string.action_play,
+            ),
+            previous = stringResource(Res.string.music_previous),
+            next = stringResource(Res.string.music_next),
+            toggleLyrics = stringResource(
+                if (lyricsState.visible) Res.string.desktop_tray_lyrics_hide else Res.string.desktop_tray_lyrics_show,
+            ),
+            toggleLyricsLock = stringResource(
+                if (lyricsState.locked) Res.string.desktop_tray_lyrics_unlock else Res.string.desktop_tray_lyrics_lock,
+            ),
+            showWindow = stringResource(Res.string.desktop_tray_show),
+            quit = stringResource(Res.string.desktop_tray_quit),
+        )
+
+        LaunchedEffect(trayLabels, localeOption) {
+            trayController.installOrUpdate(trayLabels)
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                trayController.remove()
+            }
+        }
+
+        Window(
+            onCloseRequest = {
+                saveCurrentWindowBounds()
+                if (closeBehavior == CloseBehavior.MinimizeToTray && trayController.isSupported) {
+                    mainWindowVisible = false
+                } else {
+                    quitApplication()
+                }
+            },
+            state = windowState,
+            visible = mainWindowVisible,
+            title = stringResource(Res.string.app_name),
+            undecorated = DesktopOs.current != DesktopOs.Mac,
+            onPreviewKeyEvent = { event ->
+                val action = resolveDesktopShortcut(event, isTextInputFocused = false)
+                if (action == null) {
+                    false
+                } else {
+                    when (action) {
+                        DesktopShortcutAction.TogglePlayPause -> togglePlayPause()
+                        DesktopShortcutAction.PreviousItem -> audioEngine.seekTo(0L)
+                        DesktopShortcutAction.NextItem -> audioEngine.stop()
+                        DesktopShortcutAction.SeekBackward15s ->
+                            audioEngine.seekTo((audioSnapshot.positionMs - 15_000L).coerceAtLeast(0L))
+                        DesktopShortcutAction.SeekForward15s ->
+                            audioEngine.seekTo(audioSnapshot.positionMs + 15_000L)
+                        DesktopShortcutAction.VolumeUp ->
+                            audioEngine.setVolume((audioSnapshot.volume + 0.05f).coerceAtMost(1f))
+                        DesktopShortcutAction.VolumeDown ->
+                            audioEngine.setVolume((audioSnapshot.volume - 0.05f).coerceAtLeast(0f))
+                        DesktopShortcutAction.FocusSearch -> selectedTab = DesktopTab.Discover
+                        DesktopShortcutAction.OpenSettings -> selectedTab = DesktopTab.Me
+                        DesktopShortcutAction.DismissOrBack -> Unit
+                    }
+                    true
+                }
+            },
+        ) {
+            DisposableEffect(window) {
+                window.minimumSize = Dimension(SavedWindowBounds.MinWidth, SavedWindowBounds.MinHeight)
+                if (DesktopOs.current == DesktopOs.Mac) {
+                    window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                    window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                    window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+                }
+                val stateListener = object : WindowAdapter() {
+                    override fun windowIconified(e: WindowEvent?) {
+                        mainWindowMinimized = true
+                    }
+
+                    override fun windowDeiconified(e: WindowEvent?) {
+                        mainWindowMinimized = false
+                    }
+                }
+                window.addWindowListener(stateListener)
+                val dropTarget = installFileDropTarget(window) { intents ->
+                    uiScope.launch {
+                        val first = intents.firstOrNull() ?: return@launch
+                        val message = when (first) {
+                            is DroppedFileIntent.MusicPlugin -> {
+                                runCatching {
+                                    graph.plugins.installFiles(listOf(first.file.name to first.file.readText()))
+                                }
+                                getString(Res.string.desktop_drop_plugin_ready, first.file.name)
+                            }
+                            is DroppedFileIntent.BookSource ->
+                                getString(Res.string.desktop_drop_source_ready, first.file.name)
+                            is DroppedFileIntent.LocalBook ->
+                                getString(Res.string.desktop_drop_book_ready, first.file.name)
+                            is DroppedFileIntent.BackupArchive ->
+                                getString(Res.string.desktop_drop_backup_ready, first.file.name)
+                            is DroppedFileIntent.Unsupported ->
+                                getString(Res.string.desktop_drop_unsupported, first.file.name)
+                        }
+                        snackbarHostState.showSnackbar(message)
+                    }
+                }
+                onDispose {
+                    window.removeWindowListener(stateListener)
+                    dropTarget.isActive = false
+                }
+            }
+
+            DesktopAppRoot(
+                graph = graph,
+                audioEngine = audioEngine,
+                windowStore = windowStore,
+                snackbarHostState = snackbarHostState,
+                selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it },
+                renderingPaused = !mainWindowVisible || mainWindowMinimized,
+                isMaximized = windowState.placement == WindowPlacement.Maximized,
+                onMinimize = { windowState.isMinimized = true },
+                onToggleMaximize = {
+                    windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
+                        WindowPlacement.Floating
+                    } else {
+                        WindowPlacement.Maximized
+                    }
+                },
+                onRequestClose = {
+                    saveCurrentWindowBounds()
+                    if (closeBehavior == CloseBehavior.MinimizeToTray && trayController.isSupported) {
+                        mainWindowVisible = false
+                    } else {
+                        quitApplication()
+                    }
+                },
+                onPlayPause = ::togglePlayPause,
+                onPrevious = { audioEngine.seekTo(0L) },
+                onNext = { audioEngine.stop() },
+            )
+        }
+
+        DesktopLyricOverlayWindow(
+            state = lyricsState,
+            primaryLine = "",
+            secondaryLine = "",
+            isPlaying = audioSnapshot.phase == PlaybackPhase.Playing,
+            onPlayPause = ::togglePlayPause,
+            onPrevious = { audioEngine.seekTo(0L) },
+            onNext = { audioEngine.stop() },
+            onFontSizeChange = { nextSize -> windowStore.updateLyrics { it.copy(fontSizeSp = nextSize) } },
+            onToggleLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
+            onClose = { windowStore.updateLyrics { it.copy(visible = false) } },
+            onPositionChanged = { x, y -> windowStore.updateLyrics { it.copy(x = x, y = y) } },
+        )
+    }
+}

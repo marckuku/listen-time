@@ -31,9 +31,10 @@ fun desktopAppDirectories(appName: String = "ListenTime"): AppDirectories {
             downloadsDir = File(home, "Music/$appName")
         }
         os.contains("win") -> {
+            val appData = System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: "$home\\AppData\\Roaming"
             val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() } ?: "$home\\AppData\\Local"
-            dataDir = File(localAppData, appName)
-            cacheDir = File(dataDir, "cache")
+            dataDir = File(appData, appName)
+            cacheDir = File(localAppData, "$appName\\Cache")
             downloadsDir = File(home, "Music\\$appName")
         }
         else -> {
@@ -62,13 +63,16 @@ fun desktopKeyValueStoreFactory(directories: AppDirectories): KeyValueStoreFacto
 
 /**
  * Desktop AES-256-GCM encrypted account snapshot store.
- * Stores the 256-bit wrapping key in macOS Keychain when running on macOS, and falls back to an owner-only
- * (`0600`) key file under [AppDirectories.noBackupDir] on other desktop hosts until native DPAPI/libsecret
- * bindings land in Phase X4.
+ * Protects the 256-bit wrapping key with OS-native credential vaults:
+ * - macOS: Keychain Services
+ * - Windows: DPAPI (`ProtectedData` CurrentUser scope)
+ * - Linux: Secret Service (`libsecret` / `secret-tool`)
+ * Falls back to an owner-only (`0600`) key file under [AppDirectories.noBackupDir] on headless hosts.
  */
 class DesktopAccountStore(private val noBackupDir: File) : AccountStore {
     private val dataFile = File(noBackupDir, "accounts.enc")
     private val keyFile = File(noBackupDir, "accounts.key")
+    private val dpapiKeyFile = File(noBackupDir, "accounts.key.dpapi")
 
     override suspend fun read(): AccountSnapshot = withContext(Dispatchers.IO) {
         val encoded = PlatformFiles.readBytesOrNull(dataFile.absolutePath) ?: return@withContext AccountSnapshot()
@@ -126,8 +130,10 @@ class DesktopAccountStore(private val noBackupDir: File) : AccountStore {
     }
 
     private fun loadKey(create: Boolean): ByteArray? {
-        if (isMacOs()) {
-            readMacKeychain()?.let { return it }
+        when {
+            isMacOs() -> readMacKeychain()?.let { return it }
+            isWindows() -> readWindowsDpapi()?.let { return it }
+            isLinux() -> readLinuxSecretService()?.let { return it }
         }
         PlatformFiles.readTextOrNull(keyFile.absolutePath)?.trim()?.let { b64 ->
             val decoded = runCatching { decodeBase64Standard(b64) }.getOrNull()
@@ -135,7 +141,13 @@ class DesktopAccountStore(private val noBackupDir: File) : AccountStore {
         }
         if (!create) return null
         val fresh = PlatformCrypto.randomBytes(32)
-        if (isMacOs() && writeMacKeychain(fresh)) {
+        val storedInVault = when {
+            isMacOs() -> writeMacKeychain(fresh)
+            isWindows() -> writeWindowsDpapi(fresh)
+            isLinux() -> writeLinuxSecretService(fresh)
+            else -> false
+        }
+        if (storedInVault) {
             return fresh
         }
         PlatformFiles.writeTextAtomic(keyFile.absolutePath, encodeBase64Standard(fresh))
@@ -144,6 +156,10 @@ class DesktopAccountStore(private val noBackupDir: File) : AccountStore {
     }
 
     private fun isMacOs(): Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+
+    private fun isWindows(): Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+
+    private fun isLinux(): Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
 
     private fun readMacKeychain(): ByteArray? = runCatching {
         val proc = ProcessBuilder(
@@ -167,6 +183,66 @@ class DesktopAccountStore(private val noBackupDir: File) : AccountStore {
             "-a", KeychainAccount,
             "-w", encoded,
         ).redirectErrorStream(true).start()
+        proc.waitFor() == 0
+    }.getOrDefault(false)
+
+    private fun readWindowsDpapi(): ByteArray? = runCatching {
+        val blobB64 = PlatformFiles.readTextOrNull(dpapiKeyFile.absolutePath)?.trim() ?: return null
+        if (blobB64.isEmpty()) return null
+        val script = """
+            Add-Type -AssemblyName System.Security
+            ${'$'}raw = [Convert]::FromBase64String('${blobB64.replace("'", "")}')
+            ${'$'}plain = [Security.Cryptography.ProtectedData]::Unprotect(${'$'}raw, ${'$'}null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+            [Console]::Out.Write([Convert]::ToBase64String(${'$'}plain))
+        """.trimIndent()
+        val proc = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+            .redirectErrorStream(false)
+            .start()
+        val output = proc.inputStream.bufferedReader().readText().trim()
+        if (proc.waitFor() == 0 && output.isNotEmpty()) {
+            decodeBase64Standard(output).takeIf { it.size == 32 }
+        } else null
+    }.getOrNull()
+
+    private fun writeWindowsDpapi(key: ByteArray): Boolean = runCatching {
+        val plainB64 = encodeBase64Standard(key)
+        val script = """
+            Add-Type -AssemblyName System.Security
+            ${'$'}plain = [Convert]::FromBase64String('$plainB64')
+            ${'$'}protected = [Security.Cryptography.ProtectedData]::Protect(${'$'}plain, ${'$'}null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+            [Console]::Out.Write([Convert]::ToBase64String(${'$'}protected))
+        """.trimIndent()
+        val proc = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+            .redirectErrorStream(false)
+            .start()
+        val output = proc.inputStream.bufferedReader().readText().trim()
+        if (proc.waitFor() == 0 && output.isNotEmpty()) {
+            PlatformFiles.writeTextAtomic(dpapiKeyFile.absolutePath, output)
+            true
+        } else false
+    }.getOrDefault(false)
+
+    private fun readLinuxSecretService(): ByteArray? = runCatching {
+        val proc = ProcessBuilder(
+            "secret-tool", "lookup",
+            "service", KeychainService,
+            "account", KeychainAccount,
+        ).redirectErrorStream(false).start()
+        val output = proc.inputStream.bufferedReader().readText().trim()
+        if (proc.waitFor() == 0 && output.isNotEmpty()) {
+            decodeBase64Standard(output).takeIf { it.size == 32 }
+        } else null
+    }.getOrNull()
+
+    private fun writeLinuxSecretService(key: ByteArray): Boolean = runCatching {
+        val encoded = encodeBase64Standard(key)
+        val proc = ProcessBuilder(
+            "secret-tool", "store",
+            "--label=Listen Time Account Vault",
+            "service", KeychainService,
+            "account", KeychainAccount,
+        ).redirectErrorStream(true).start()
+        proc.outputStream.bufferedWriter().use { it.write(encoded) }
         proc.waitFor() == 0
     }.getOrDefault(false)
 

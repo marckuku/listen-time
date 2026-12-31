@@ -1,0 +1,156 @@
+package io.github.marckuku.listentime.desktop.native
+
+import io.github.marckuku.listentime.core.media.PlatformSystemTts
+import io.github.marckuku.listentime.core.media.SystemTtsEngineInfo
+import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * OS-native offline TTS bridge for novel read-aloud (`NarrationCoordinator` uses HTTP TTS natively in `commonMain`):
+ * - macOS: system Speech Synthesis (`/usr/bin/say` voices backed by `AVSpeechSynthesizer`)
+ * - Windows: `System.Speech` / OneCore voices
+ * - Linux: `speech-dispatcher` (`spd-say`) / `espeak-ng`
+ */
+class DesktopSystemTts : PlatformSystemTts {
+    private val activeProcess = AtomicReference<Process?>(null)
+
+    override suspend fun queryEngines(): List<SystemTtsEngineInfo> = withContext(Dispatchers.IO) {
+        when (DesktopOs.current) {
+            DesktopOs.Mac -> listOf(SystemTtsEngineInfo("apple.avspeech", "macOS Speech"))
+            DesktopOs.Windows -> listOf(SystemTtsEngineInfo("windows.sapi", "Windows Speech"))
+            DesktopOs.Linux -> listOf(SystemTtsEngineInfo("linux.speechd", "Speech Dispatcher"))
+        }
+    }
+
+    override suspend fun queryVoices(enginePackage: String): List<SystemTtsVoiceInfo> = withContext(Dispatchers.IO) {
+        when (DesktopOs.current) {
+            DesktopOs.Mac -> queryMacVoices()
+            DesktopOs.Windows -> queryWindowsVoices()
+            DesktopOs.Linux -> queryLinuxVoices()
+        }
+    }
+
+    override suspend fun speak(
+        utteranceId: String,
+        text: String,
+        rate: Float,
+        pitch: Float,
+        enginePackage: String,
+        voiceName: String,
+        onStart: () -> Unit,
+        onDone: () -> Unit,
+        onError: (String?) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        stop()
+        if (text.isBlank()) {
+            onDone()
+            return@withContext
+        }
+        val cmd = buildSpeakCommand(text, rate, voiceName)
+        if (cmd.isEmpty()) {
+            onError("tts_unavailable")
+            return@withContext
+        }
+        try {
+            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            activeProcess.set(proc)
+            onStart()
+            val exitCode = proc.waitFor()
+            if (activeProcess.compareAndSet(proc, null)) {
+                if (exitCode == 0) onDone() else onError("tts_exit_$exitCode")
+            }
+        } catch (t: Throwable) {
+            activeProcess.set(null)
+            onError(t.message)
+        }
+    }
+
+    override fun stop() {
+        activeProcess.getAndSet(null)?.let { proc ->
+            runCatching { proc.destroyForcibly() }
+        }
+    }
+
+    override fun release() {
+        stop()
+    }
+
+    private fun buildSpeakCommand(text: String, rate: Float, voiceName: String): List<String> {
+        val clampedRate = rate.coerceIn(0.5f, 3.0f)
+        return when (DesktopOs.current) {
+            DesktopOs.Mac -> buildList {
+                add("/usr/bin/say")
+                add("-r")
+                add((clampedRate * 185f).toInt().coerceIn(80, 500).toString())
+                if (voiceName.isNotBlank()) {
+                    add("-v")
+                    add(voiceName)
+                }
+                add(text)
+            }
+            DesktopOs.Windows -> {
+                val sapiRate = ((clampedRate - 1f) * 5f).toInt().coerceIn(-10, 10)
+                val safeText = text.replace("'", "''")
+                val voiceSelect = if (voiceName.isNotBlank()) {
+                    "\$s.SelectVoice('${voiceName.replace("'", "''")}');"
+                } else ""
+                listOf(
+                    "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voiceSelect \$s.Rate = $sapiRate; \$s.Speak('$safeText')",
+                )
+            }
+            DesktopOs.Linux -> buildList {
+                add("spd-say")
+                add("--wait")
+                val spdRate = ((clampedRate - 1f) * 50f).toInt().coerceIn(-100, 100)
+                add("-r")
+                add(spdRate.toString())
+                if (voiceName.isNotBlank()) {
+                    add("-y")
+                    add(voiceName)
+                }
+                add(text)
+            }
+        }
+    }
+
+    private fun queryMacVoices(): List<SystemTtsVoiceInfo> = runCatching {
+        val proc = ProcessBuilder("/usr/bin/say", "-v", "?").redirectErrorStream(false).start()
+        val lines = proc.inputStream.bufferedReader().readLines()
+        if (proc.waitFor() != 0) return emptyList()
+        val pattern = Regex("""^(.+?)\s+([a-z]{2}_[A-Z]{2})\s+#""")
+        lines.mapNotNull { line ->
+            val match = pattern.find(line) ?: return@mapNotNull null
+            val name = match.groupValues[1].trim()
+            val locale = match.groupValues[2].replace('_', '-')
+            SystemTtsVoiceInfo(name = name, displayName = name, localeTag = locale, isNetwork = false)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun queryWindowsVoices(): List<SystemTtsVoiceInfo> = runCatching {
+        val proc = ProcessBuilder(
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { \$_.VoiceInfo.Name + '|' + \$_.VoiceInfo.Culture.Name }",
+        ).redirectErrorStream(false).start()
+        val lines = proc.inputStream.bufferedReader().readLines()
+        if (proc.waitFor() != 0) return emptyList()
+        lines.mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size < 2 || parts[0].isBlank()) return@mapNotNull null
+            SystemTtsVoiceInfo(name = parts[0], displayName = parts[0], localeTag = parts[1], isNetwork = false)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun queryLinuxVoices(): List<SystemTtsVoiceInfo> = runCatching {
+        val proc = ProcessBuilder("spd-say", "-L").redirectErrorStream(false).start()
+        val lines = proc.inputStream.bufferedReader().readLines().drop(1)
+        if (proc.waitFor() != 0) return emptyList()
+        lines.mapNotNull { line ->
+            val cols = line.trim().split(Regex("\\s+"))
+            if (cols.size < 2) return@mapNotNull null
+            SystemTtsVoiceInfo(name = cols[0], displayName = cols[0], localeTag = cols[1], isNetwork = false)
+        }
+    }.getOrDefault(emptyList())
+}
