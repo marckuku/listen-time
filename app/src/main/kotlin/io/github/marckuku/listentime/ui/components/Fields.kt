@@ -122,7 +122,7 @@ fun XmTextField(
 }
 
 internal val XmInlineControlHeight = 48.dp
-internal val XmInlineControlShape = RoundedCornerShape(14.dp)
+internal val XmInlineControlShape = RoundedCornerShape(16.dp)
 
 /**
  * Single-line inline text field matched in exact height ([XmInlineControlHeight]) and corner shape
@@ -151,13 +151,13 @@ fun XmInlineTextField(
         when {
             isError -> scheme.error
             focused -> scheme.primary
-            !empty -> scheme.outline.copy(alpha = 0.72f)
-            else -> scheme.outlineVariant.copy(alpha = 0.55f)
+            !empty -> scheme.outline
+            else -> Color.Transparent
         },
         label = "xmInlineFieldBorder",
     )
     val bgColor = animateUiColor(
-        if (focused) Color.Transparent else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
+        if (empty && !focused && !isError) scheme.surfaceContainerHighest else Color.Transparent,
         label = "xmInlineFieldBg",
     )
 

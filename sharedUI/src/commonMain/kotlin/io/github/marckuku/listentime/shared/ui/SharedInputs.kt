@@ -300,8 +300,8 @@ fun SharedSearchFieldRow(
     }
 }
 
-val SharedInlineControlHeight = 46.dp
-val SharedInlineControlShape = RoundedCornerShape(14.dp)
+val SharedInlineControlHeight = 48.dp
+val SharedInlineControlShape = RoundedCornerShape(16.dp)
 
 /**
  * Single-line inline input specifically designed to sit side-by-side with [SharedInlineActionButton]:
@@ -328,21 +328,22 @@ fun SharedInlineTextField(
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val animated = rememberPlatformAnimationsEnabled()
-    val palette = rememberSharedSettingsPalette()
     var focused by remember { mutableStateOf(false) }
     val empty = value.isEmpty()
 
+    // Visual parity with SharedXmTextField / XmTextField (desktop.md §2.4):
+    // quiet borderless tonal container while empty & unfocused; crisp outline when focused, non-empty, or error.
     val borderColor = animateSharedColor(
         when {
             isError -> scheme.error
             focused -> scheme.primary
-            !empty -> scheme.outline.copy(alpha = 0.72f)
-            else -> scheme.outlineVariant.copy(alpha = 0.55f)
+            !empty -> scheme.outline
+            else -> Color.Transparent
         },
         label = "inlineFieldBorder",
     )
     val bgColor = animateSharedColor(
-        if (focused) palette.raisedSurface else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
+        if (empty && !focused && !isError) scheme.surfaceContainerHighest else Color.Transparent,
         label = "inlineFieldBg",
     )
 

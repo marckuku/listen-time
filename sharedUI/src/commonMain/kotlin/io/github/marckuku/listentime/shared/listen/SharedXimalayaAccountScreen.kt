@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import io.github.marckuku.listentime.core.account.AccountSummary
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
@@ -87,7 +88,11 @@ import io.github.marckuku.listentime.shared.generated.resources.account_verifyin
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_send
 import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_done
+import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_fail
 import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_hint
+import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_loading
+import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_ready
+import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_start
 import io.github.marckuku.listentime.shared.generated.resources.captcha_failed
 import io.github.marckuku.listentime.shared.generated.resources.captcha_title
 import io.github.marckuku.listentime.shared.generated.resources.login_error_captcha
@@ -256,9 +261,15 @@ fun SharedXimalayaAccountPanel(
         val lang = Locale.current.language
         captchaJob = scope.launch {
             try {
-                val title = getString(Res.string.captcha_title)
-                val doneMsg = getString(Res.string.captcha_browser_done)
-                when (val outcome = runSharedGeetestCaptcha(lang, title, doneMsg)) {
+                val copy = SharedCaptchaCopy(
+                    title = getString(Res.string.captcha_title),
+                    loading = getString(Res.string.captcha_browser_loading),
+                    ready = getString(Res.string.captcha_browser_ready),
+                    startButton = getString(Res.string.captcha_browser_start),
+                    done = getString(Res.string.captcha_browser_done),
+                    failed = getString(Res.string.captcha_browser_fail),
+                )
+                when (val outcome = runSharedGeetestCaptcha(lang, copy)) {
                     is SharedCaptchaOutcome.Success -> pendingProof = outcome.proof
                     SharedCaptchaOutcome.Cancelled -> Unit
                     SharedCaptchaOutcome.Failed -> feedbackError = Res.string.captcha_failed
@@ -733,6 +744,7 @@ fun SharedXimalayaAccountPanel(
                 captchaJob?.cancel()
                 captchaJob = null
             },
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text(stringResource(Res.string.captcha_title)) },
             text = {
                 Row(

@@ -1770,6 +1770,10 @@
     <string name="book_reader_theme_is_dark">Dark paper</string>
     <string name="captcha_browser_hint">Complete the security check in your browser, then return here.</string>
     <string name="captcha_browser_done">Verification complete. You can close this tab and return to Listen Time.</string>
+    <string name="captcha_browser_loading">Loading security verification…</string>
+    <string name="captcha_browser_ready">Please complete the security check</string>
+    <string name="captcha_browser_start">Start verification</string>
+    <string name="captcha_browser_fail">Verification failed to load. Please return to Listen Time and retry.</string>
     <string name="rss_open_browser">Open in browser</string>
     <string name="rss_web_source_hint">Web page source — open in browser or import source links found below</string>
     <string name="rss_detected_sources">Detected source links (%1$d)</string>
