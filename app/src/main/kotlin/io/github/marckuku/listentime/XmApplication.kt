@@ -30,6 +30,7 @@ import io.github.marckuku.listentime.core.media.PlaybackSessionStore
 import io.github.marckuku.listentime.core.plugin.MusicCatalog
 import io.github.marckuku.listentime.core.plugin.MusicSources
 import io.github.marckuku.listentime.core.plugin.PluginManager
+import io.github.marckuku.listentime.core.plugin.localFile
 import io.github.marckuku.listentime.core.protocol.XmlyAlbum
 import io.github.marckuku.listentime.core.protocol.XmlyAnchor
 import io.github.marckuku.listentime.core.protocol.XmlyBrowse

@@ -448,7 +448,7 @@ class DownloadManager(
         val index = task.index ?: throw XmlyException("missing_index", definitive = true)
         val credentials = accounts.primaryCredentials()
         val authorization = playback.resolve(task.trackId, credentials, ledger::queryQuota)
-        val url = authorization.url ?: throw XmlyException("invalid_media", definitive = true)
+        val url = authorization.url?.toHttpUrlOrNull() ?: throw XmlyException("invalid_media", definitive = true)
         if (authorization.requiresListeningTime) {
             // Only what the listener agreed to is charged. An episode the preview showed as free stops here with
             // confirmation_required, unless an earlier attempt already holds its receipt.

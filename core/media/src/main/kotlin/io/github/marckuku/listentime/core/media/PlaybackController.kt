@@ -21,6 +21,8 @@ import io.github.marckuku.listentime.core.model.ReadPolicy
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.PlaybackAuthorization
+import io.github.marckuku.listentime.core.protocol.localFile
+import io.github.marckuku.listentime.core.protocol.offline
 import io.github.marckuku.listentime.core.protocol.XmlyAlbum
 import io.github.marckuku.listentime.core.protocol.XmlyHistory
 import io.github.marckuku.listentime.core.protocol.XmlyPlayback

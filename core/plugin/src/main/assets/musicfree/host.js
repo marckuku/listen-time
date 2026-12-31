@@ -13,8 +13,14 @@
     function _require(name) {
         const pkg = name === "@react-native-cookies/cookies" ? deprecatedCookieManager : mf.packages[name];
         if (pkg == null) return undefined;
-        pkg.default = pkg;
-        return pkg;
+        try {
+            pkg.default = pkg;
+            return pkg;
+        } catch (e) {
+            const wrapped = Object.assign({}, pkg);
+            wrapped.default = wrapped;
+            return wrapped;
+        }
     }
 
     function text(args) {

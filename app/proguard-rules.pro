@@ -5,3 +5,6 @@
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 -dontwarn javax.swing.**
+
+-keepattributes *Annotation*
+-keep class io.github.marckuku.listentime.core.ai.** { *; }

@@ -1,2 +1,0 @@
--keepattributes *Annotation*
--keep class io.github.marckuku.listentime.core.ai.** { *; }
