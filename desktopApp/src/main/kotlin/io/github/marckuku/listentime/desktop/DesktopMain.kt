@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -56,6 +60,7 @@ import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_sho
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
+import io.github.marckuku.listentime.shared.ui.SharedTextInputFocusTracker
 import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.FileDialog
@@ -136,6 +141,8 @@ fun main() {
         var restoringDroppedBackup by remember { mutableStateOf(false) }
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
         var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
+        val focusTracker = remember { SharedTextInputFocusTracker() }
+        var clearFocusNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
         val uiScope = rememberCoroutineScope()
 
@@ -293,8 +300,13 @@ fun main() {
             title = stringResource(Res.string.app_name),
             undecorated = DesktopOs.current != DesktopOs.Mac,
             onPreviewKeyEvent = { event ->
+                val textFocused = focusTracker.isTextInputFocused
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && textFocused) {
+                    clearFocusNonce++
+                    return@Window true
+                }
                 if (activeReaderSession != null) {
-                    val readerDelta = resolveReaderShortcutDelta(event)
+                    val readerDelta = resolveReaderShortcutDelta(event, isTextInputFocused = textFocused)
                     if (readerDelta != null) {
                         if (readerDelta == 0) {
                             activeReaderSession = null
@@ -305,7 +317,7 @@ fun main() {
                         return@Window true
                     }
                 }
-                val action = resolveDesktopShortcut(event, isTextInputFocused = false)
+                val action = resolveDesktopShortcut(event, isTextInputFocused = textFocused)
                 if (action == null) {
                     false
                 } else {
@@ -479,6 +491,8 @@ fun main() {
                 },
                 searchTriggerNonce = searchTriggerNonce,
                 musicSearchTriggerNonce = musicSearchTriggerNonce,
+                focusTracker = focusTracker,
+                clearFocusNonce = clearFocusNonce,
                 showPlayerOverlay = showPlayerOverlay,
                 onShowPlayerOverlay = { showPlayerOverlay = it },
                 renderingPaused = !mainWindowVisible || mainWindowMinimized,

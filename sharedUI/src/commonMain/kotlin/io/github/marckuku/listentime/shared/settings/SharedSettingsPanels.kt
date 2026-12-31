@@ -2,8 +2,6 @@ package io.github.marckuku.listentime.shared.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +31,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.XmColors
 import io.github.marckuku.listentime.shared.SharedIcons
-import io.github.marckuku.listentime.shared.book.BookFilterPill
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.about_app_name
 import io.github.marckuku.listentime.shared.generated.resources.about_notice_note
@@ -98,138 +101,125 @@ fun SharedAppearancePanel(
     onOledBlack: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberSharedSettingsPalette()
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
             text = stringResource(Res.string.settings_appearance),
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
         )
 
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.appearance_section_mode),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BookFilterPill(
-                        label = stringResource(Res.string.appearance_theme_system),
-                        selected = themeMode == SharedThemeMode.System,
-                        onClick = { onThemeMode(SharedThemeMode.System) },
-                    )
-                    BookFilterPill(
-                        label = stringResource(Res.string.appearance_theme_light),
-                        selected = themeMode == SharedThemeMode.Light,
-                        onClick = { onThemeMode(SharedThemeMode.Light) },
-                    )
-                    BookFilterPill(
-                        label = stringResource(Res.string.appearance_theme_dark),
-                        selected = themeMode == SharedThemeMode.Dark,
-                        onClick = { onThemeMode(SharedThemeMode.Dark) },
-                    )
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.appearance_section_mode)) {
+            item { shape ->
+                Surface(
+                    shape = shape,
+                    color = palette.cardSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(Modifier.padding(14.dp)) {
+                        SharedSlidingSegments(
+                            labels = listOf(
+                                stringResource(Res.string.appearance_theme_system),
+                                stringResource(Res.string.appearance_theme_light),
+                                stringResource(Res.string.appearance_theme_dark),
+                            ),
+                            selected = when (themeMode) {
+                                SharedThemeMode.System -> 0
+                                SharedThemeMode.Light -> 1
+                                SharedThemeMode.Dark -> 2
+                            },
+                            onSelect = { idx ->
+                                onThemeMode(
+                                    when (idx) {
+                                        0 -> SharedThemeMode.System
+                                        1 -> SharedThemeMode.Light
+                                        else -> SharedThemeMode.Dark
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.Palette,
+                    tone = SharedSettingsTone.Neutral,
+                    title = stringResource(Res.string.appearance_oled),
+                    supporting = stringResource(Res.string.appearance_oled_hint),
+                    checked = oledBlack,
+                    onClick = { onOledBlack(!oledBlack) },
+                    trailing = {
+                        SharedXmSwitch(checked = oledBlack, onCheckedChange = onOledBlack)
+                    },
+                )
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.appearance_section_accent),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.appearance_section_accent)) {
+            item { shape ->
+                Surface(
+                    shape = shape,
+                    color = palette.cardSurface,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SharedAccentPresets.forEach { preset ->
-                        val selected = preset.seedArgb == seedColorArgb
-                        val label = stringResource(preset.labelRes)
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            ),
-                            modifier = Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSeedColor(preset.seedArgb) },
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    FlowRow(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SharedAccentPresets.forEach { preset ->
+                            val selected = preset.seedArgb == seedColorArgb
+                            val label = stringResource(preset.labelRes)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.raisedSurface,
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 0.75.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                ),
+                                modifier = Modifier.sharedPressable(
+                                    hoverShape = RoundedCornerShape(14.dp),
+                                    onClick = { onSeedColor(preset.seedArgb) },
+                                ),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(preset.previewColor),
-                                    contentAlignment = Alignment.Center,
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = SharedIcons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(12.dp),
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(preset.previewColor),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = SharedIcons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
                             }
                         }
                     }
                 }
-            }
-        }
-
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(Res.string.appearance_oled),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = stringResource(Res.string.appearance_oled_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = oledBlack, onCheckedChange = onOledBlack)
             }
         }
     }
@@ -241,6 +231,7 @@ fun SharedAboutPanel(
     versionName: String,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberSharedSettingsPalette()
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -250,11 +241,11 @@ fun SharedAboutPanel(
         Text(
             text = stringResource(Res.string.settings_about),
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
         )
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = palette.cardSurface,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -279,7 +270,7 @@ fun SharedAboutPanel(
                 }
                 Text(
                     text = stringResource(Res.string.about_version, versionName),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.bodyMedium.sharedTabular(),
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(

@@ -15,17 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,11 +35,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.book.model.BookSource
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -130,12 +136,11 @@ fun SharedBookSourcesScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.ArrowBack,
-                        contentDescription = stringResource(Res.string.action_back),
-                    )
-                }
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = onBack,
+                )
             }
             Column(Modifier.weight(1f)) {
                 Text(
@@ -194,17 +199,14 @@ fun SharedBookSourcesScreen(
             }
         }
 
+        val palette = rememberSharedSettingsPalette()
+
         if (sources.isNotEmpty()) {
-            OutlinedTextField(
-                value = filterQuery,
-                onValueChange = { filterQuery = it },
-                placeholder = { Text(stringResource(Res.string.book_sources_search_hint)) },
-                leadingIcon = {
-                    Icon(SharedIcons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+            SharedSearchFieldRow(
+                query = filterQuery,
+                onQueryChange = { filterQuery = it },
+                placeholder = stringResource(Res.string.book_sources_search_hint),
+                onSubmit = {},
             )
 
             if (allGroups.isNotEmpty()) {
@@ -230,7 +232,7 @@ fun SharedBookSourcesScreen(
         if (sources.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = palette.cardSurface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -253,7 +255,7 @@ fun SharedBookSourcesScreen(
             )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 84.dp),
+                contentPadding = PaddingValues(bottom = 112.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(filtered, key = { it.bookSourceUrl }) { source ->
@@ -277,43 +279,63 @@ fun SharedBookSourcesScreen(
                         },
                         onDelete = { deleteCandidate = source },
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
+                    SharedMediaHairlineDivider()
                 }
             }
         }
     }
 
     if (showImportDialog) {
-        AlertDialog(
+        fun submitSourceImport() {
+            if (importBusy || importInput.isBlank()) return
+            importBusy = true
+            scope.launch {
+                val raw = importInput.trim()
+                val outcome = if (importMode == SourceImportMode.Url) {
+                    graph.books.importSourcesFromUrl(raw)
+                } else {
+                    runCatching { graph.books.importSourcesFromText(raw) }
+                }
+                importBusy = false
+                outcome.onSuccess { res ->
+                    statusNotice = if (res.totalImported > 0) {
+                        getString(Res.string.book_sources_import_done, res.totalImported, res.added, res.updated)
+                    } else {
+                        getString(Res.string.book_sources_import_none)
+                    }
+                    if (res.totalImported > 0) {
+                        importInput = ""
+                        showImportDialog = false
+                    }
+                }.onFailure {
+                    statusNotice = getString(Res.string.book_sources_import_failed)
+                }
+            }
+        }
+        XmAlertDialog(
             onDismissRequest = { if (!importBusy) showImportDialog = false },
             title = { Text(stringResource(Res.string.book_source_import_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BookFilterPill(
-                            label = stringResource(Res.string.book_sources_import_url),
-                            selected = importMode == SourceImportMode.Url,
-                            onClick = { importMode = SourceImportMode.Url },
-                        )
-                        BookFilterPill(
-                            label = stringResource(Res.string.book_sources_import_paste),
-                            selected = importMode == SourceImportMode.Paste,
-                            onClick = { importMode = SourceImportMode.Paste },
-                        )
-                    }
-                    OutlinedTextField(
+                    SharedSlidingSegments(
+                        labels = listOf(
+                            stringResource(Res.string.book_sources_import_url),
+                            stringResource(Res.string.book_sources_import_paste),
+                        ),
+                        selected = if (importMode == SourceImportMode.Url) 0 else 1,
+                        onSelect = { importMode = if (it == 0) SourceImportMode.Url else SourceImportMode.Paste },
+                    )
+                    SharedXmTextField(
                         value = importInput,
                         onValueChange = { importInput = it },
-                        placeholder = {
-                            Text(
-                                stringResource(
-                                    if (importMode == SourceImportMode.Url) Res.string.book_sources_url_hint
-                                    else Res.string.book_sources_paste_hint,
-                                ),
-                            )
-                        },
+                        placeholder = stringResource(
+                            if (importMode == SourceImportMode.Url) Res.string.book_sources_url_hint
+                            else Res.string.book_sources_paste_hint,
+                        ),
                         minLines = if (importMode == SourceImportMode.Paste) 4 else 1,
-                        maxLines = if (importMode == SourceImportMode.Paste) 8 else 2,
+                        maxLines = if (importMode == SourceImportMode.Paste) 8 else 1,
+                        imeAction = if (importMode == SourceImportMode.Url) ImeAction.Done else ImeAction.Default,
+                        onImeAction = if (importMode == SourceImportMode.Url) ::submitSourceImport else null,
                         enabled = !importBusy,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -322,31 +344,7 @@ fun SharedBookSourcesScreen(
             confirmButton = {
                 Button(
                     enabled = !importBusy && importInput.isNotBlank(),
-                    onClick = {
-                        importBusy = true
-                        scope.launch {
-                            val raw = importInput.trim()
-                            val outcome = if (importMode == SourceImportMode.Url) {
-                                graph.books.importSourcesFromUrl(raw)
-                            } else {
-                                runCatching { graph.books.importSourcesFromText(raw) }
-                            }
-                            importBusy = false
-                            outcome.onSuccess { res ->
-                                statusNotice = if (res.totalImported > 0) {
-                                    getString(Res.string.book_sources_import_done, res.totalImported, res.added, res.updated)
-                                } else {
-                                    getString(Res.string.book_sources_import_none)
-                                }
-                                if (res.totalImported > 0) {
-                                    importInput = ""
-                                    showImportDialog = false
-                                }
-                            }.onFailure {
-                                statusNotice = getString(Res.string.book_sources_import_failed)
-                            }
-                        }
-                    },
+                    onClick = ::submitSourceImport,
                 ) {
                     if (importBusy) {
                         CircularProgressIndicator(
@@ -368,7 +366,7 @@ fun SharedBookSourcesScreen(
     }
 
     deleteCandidate?.let { source ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { deleteCandidate = null },
             title = { Text(stringResource(Res.string.book_sources_delete_confirm, source.bookSourceName)) },
             confirmButton = {
@@ -453,6 +451,6 @@ private fun BookSourceRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = source.enabled, onCheckedChange = onToggleEnabled)
+        SharedXmSwitch(checked = source.enabled, onCheckedChange = onToggleEnabled)
     }
 }

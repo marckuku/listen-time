@@ -1,8 +1,5 @@
 package io.github.marckuku.listentime.shared.listen
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,16 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +26,15 @@ import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.formatDockTime
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
+import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
+import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_expired
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
@@ -81,11 +83,10 @@ fun SharedAlbumCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(2.dp),
+            .sharedPressable(onClick = onClick, hoverShape = RoundedCornerShape(14.dp))
+            .padding(4.dp),
     ) {
         SharedArtworkImage(
             url = album.coverUrl,
@@ -117,8 +118,8 @@ fun SharedAlbumCard(
 }
 
 /**
- * Clean media list row following `harness/rules/ui.md` §2.1:
- * pure canvas surface, text-aligned hairline divider, and playing state highlighted solely by primary semi-bold title.
+ * Clean media list row following `harness/rules/ui.md` §2.1 & `desktop.md` §4:
+ * pure canvas surface, text-aligned hairline divider, desktop hover highlight, and playing indicator.
  */
 @Composable
 fun SharedEpisodeRow(
@@ -128,23 +129,32 @@ fun SharedEpisodeRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(vertical = 11.dp, horizontal = 4.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
+                .padding(vertical = 11.dp, horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = indexLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = if (isCurrent) colors.primary else colors.onSurfaceVariant,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.width(36.dp),
-            )
+            Box(
+                modifier = Modifier.width(34.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (isCurrent) {
+                    SharedPlayingBars(
+                        modifier = Modifier.size(SharedPlayingMarkSize),
+                        color = colors.primary,
+                    )
+                } else {
+                    Text(
+                        text = indexLabel,
+                        style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = track.title,
@@ -166,7 +176,7 @@ fun SharedEpisodeRow(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -174,10 +184,7 @@ fun SharedEpisodeRow(
                 }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 40.dp),
-            color = colors.outlineVariant.copy(alpha = 0.24f),
-        )
+        SharedMediaHairlineDivider(startIndent = 40.dp)
     }
 }
 
@@ -188,21 +195,12 @@ fun SharedModePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-        )
-    }
+    SharedBrowseChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -211,9 +209,10 @@ fun SharedRetryCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberSharedSettingsPalette()
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = palette.cardSurface,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -225,9 +224,11 @@ fun SharedRetryCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = onRetry) {
-                Text(stringResource(Res.string.action_retry))
-            }
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_retry),
+                primary = true,
+                onClick = onRetry,
+            )
         }
     }
 }

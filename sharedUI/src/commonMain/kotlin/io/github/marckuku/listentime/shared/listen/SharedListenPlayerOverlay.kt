@@ -80,6 +80,13 @@ import io.github.marckuku.listentime.shared.music.SharedSongRow
 import io.github.marckuku.listentime.shared.playback.SharedNowPlayingState
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
 import io.github.marckuku.listentime.shared.playback.findActiveLyricIndex
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmSwap
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import org.jetbrains.compose.resources.stringResource
 
 enum class SharedPlayerCompanionTab { Lyrics, Queue, Speed, Sleep }
@@ -122,51 +129,56 @@ fun SharedListenPlayerOverlay(
     var draggingRatio by remember { mutableStateOf<Float?>(null) }
 
     val authRecoverable = !isSong && state.errorCode in setOf("login_required", "login_expired", "insufficient_quota")
+    val palette = rememberSharedSettingsPalette()
 
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(Modifier.fillMaxSize()) {
-            // Top dismiss & companion switcher bar
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        SharedIcons.Filled.KeyboardArrowDown,
+        Box(Modifier.fillMaxSize()) {
+            SharedDetailArtworkBackdrop(
+                artworkUrl = content.artworkUrl,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Column(Modifier.fillMaxSize()) {
+                // Top dismiss & companion switcher bar
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SharedTopGlassIconButton(
+                        icon = SharedIcons.Filled.KeyboardArrowDown,
                         contentDescription = stringResource(Res.string.player_minimize),
+                        onClick = onDismiss,
                     )
-                }
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isSong) {
-                        SharedModePill(
-                            label = stringResource(Res.string.music_type_lyric),
-                            selected = companionTab == SharedPlayerCompanionTab.Lyrics,
-                            onClick = { companionTab = SharedPlayerCompanionTab.Lyrics },
+                    Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isSong) {
+                            SharedBrowseChip(
+                                label = stringResource(Res.string.music_type_lyric),
+                                selected = companionTab == SharedPlayerCompanionTab.Lyrics,
+                                onClick = { companionTab = SharedPlayerCompanionTab.Lyrics },
+                            )
+                        }
+                        SharedBrowseChip(
+                            label = stringResource(Res.string.player_queue),
+                            selected = companionTab == SharedPlayerCompanionTab.Queue,
+                            onClick = { companionTab = SharedPlayerCompanionTab.Queue },
+                        )
+                        if (!isSong) {
+                            SharedBrowseChip(
+                                label = stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed)),
+                                selected = companionTab == SharedPlayerCompanionTab.Speed,
+                                onClick = { companionTab = SharedPlayerCompanionTab.Speed },
+                            )
+                        }
+                        SharedBrowseChip(
+                            label = stringResource(Res.string.player_sleep),
+                            selected = companionTab == SharedPlayerCompanionTab.Sleep,
+                            onClick = { companionTab = SharedPlayerCompanionTab.Sleep },
                         )
                     }
-                    SharedModePill(
-                        label = stringResource(Res.string.player_queue),
-                        selected = companionTab == SharedPlayerCompanionTab.Queue,
-                        onClick = { companionTab = SharedPlayerCompanionTab.Queue },
-                    )
-                    if (!isSong) {
-                        SharedModePill(
-                            label = stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed)),
-                            selected = companionTab == SharedPlayerCompanionTab.Speed,
-                            onClick = { companionTab = SharedPlayerCompanionTab.Speed },
-                        )
-                    }
-                    SharedModePill(
-                        label = stringResource(Res.string.player_sleep),
-                        selected = companionTab == SharedPlayerCompanionTab.Sleep,
-                        onClick = { companionTab = SharedPlayerCompanionTab.Sleep },
-                    )
                 }
-            }
 
             val stagePane: @Composable (Modifier) -> Unit = { paneModifier ->
                 Column(
@@ -333,11 +345,7 @@ fun SharedListenPlayerOverlay(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .size(64.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onTogglePlay,
-                                ),
+                                .sharedPressable(onClick = onTogglePlay),
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 if (state.isBusy) {
@@ -347,14 +355,16 @@ fun SharedListenPlayerOverlay(
                                         strokeWidth = 2.5.dp,
                                     )
                                 } else {
-                                    Icon(
-                                        imageVector = if (state.isPlaying) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                        contentDescription = stringResource(
-                                            if (state.isPlaying) Res.string.action_pause else Res.string.action_play,
-                                        ),
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(32.dp),
-                                    )
+                                    SharedXmSwap(target = state.isPlaying) { playing ->
+                                        Icon(
+                                            imageVector = if (playing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                                            contentDescription = stringResource(
+                                                if (playing) Res.string.action_pause else Res.string.action_play,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(32.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -390,7 +400,7 @@ fun SharedListenPlayerOverlay(
             val companionPane: @Composable (Modifier) -> Unit = { paneModifier ->
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = palette.cardSurface.copy(alpha = 0.88f),
                     border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                     modifier = paneModifier.padding(18.dp),
                 ) {
@@ -671,6 +681,7 @@ fun SharedListenPlayerOverlay(
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                     stagePane(Modifier.weight(1f).fillMaxWidth())
                 }
+            }
             }
         }
     }

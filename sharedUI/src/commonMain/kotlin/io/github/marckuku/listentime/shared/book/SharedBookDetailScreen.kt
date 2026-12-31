@@ -21,11 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +47,17 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassActionCapsule
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassCapsuleAction
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_close
@@ -137,135 +143,139 @@ fun SharedBookDetailScreen(
         else -> book.originName
     }
 
+    val palette = rememberSharedSettingsPalette()
     val infoPane: @Composable () -> Unit = {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = spec.pagePadding, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.ArrowBack,
-                        contentDescription = stringResource(Res.string.action_back),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (!book.isLocal) {
-                    IconButton(onClick = { showSwitchDialog = true }) {
-                        Icon(
-                            imageVector = SharedIcons.Outlined.ChangeCircle,
-                            contentDescription = stringResource(Res.string.book_switch_source),
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        loadingChapters = true
-                        scope.launch {
-                            graph.books.loadChapters(book, forceRefresh = true).onSuccess { loaded ->
-                                chapters = loaded
-                            }
-                            loadingChapters = false
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.Refresh,
-                        contentDescription = stringResource(Res.string.book_toc_refresh),
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                BookCoverTile(
-                    book = book,
-                    modifier = Modifier.width(116.dp).aspectRatio(3f / 4f),
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = book.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (book.author.isNotBlank()) {
-                        Text(
-                            text = book.author,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (originDisplay.isNotBlank()) {
-                        Text(
-                            text = stringResource(Res.string.book_detail_source_label, originDisplay),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = {
-                        val targetIndex = book.durChapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
-                        onStartReading(book, targetIndex)
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (book.durChapterIndex > 0 || book.durChapterPos > 0) {
-                                Res.string.book_detail_continue_reading
-                            } else {
-                                Res.string.book_detail_start_reading
-                            },
-                        ),
-                    )
-                }
-                FilledTonalButton(
-                    onClick = {
-                        if (onShelf) {
-                            graph.books.removeFromShelf(book.bookUrl)
-                        } else {
-                            graph.books.addToShelf(book)
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (onShelf) {
-                            SharedIcons.Filled.CollectionsBookmark
-                        } else {
-                            SharedIcons.Outlined.CollectionsBookmark
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            if (onShelf) Res.string.book_detail_in_shelf else Res.string.book_detail_add_shelf,
-                        ),
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
+        Box(Modifier.fillMaxSize()) {
+            SharedDetailArtworkBackdrop(
+                artworkUrl = book.displayCoverUrl,
+                modifier = Modifier.fillMaxWidth().height(240.dp),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spec.pagePadding, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = book.intro?.trim()?.takeIf { it.isNotBlank() }
-                        ?: stringResource(Res.string.book_detail_intro_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SharedTopGlassIconButton(
+                        icon = SharedIcons.Outlined.ArrowBack,
+                        contentDescription = stringResource(Res.string.action_back),
+                        onClick = onBack,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    SharedTopGlassActionCapsule {
+                        if (!book.isLocal) {
+                            SharedTopGlassCapsuleAction(
+                                icon = SharedIcons.Outlined.ChangeCircle,
+                                contentDescription = stringResource(Res.string.book_switch_source),
+                                onClick = { showSwitchDialog = true },
+                            )
+                        }
+                        SharedTopGlassCapsuleAction(
+                            icon = SharedIcons.Outlined.Refresh,
+                            contentDescription = stringResource(Res.string.book_toc_refresh),
+                            onClick = {
+                                loadingChapters = true
+                                scope.launch {
+                                    graph.books.loadChapters(book, forceRefresh = true).onSuccess { loaded ->
+                                        chapters = loaded
+                                    }
+                                    loadingChapters = false
+                                }
+                            },
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                    BookCoverTile(
+                        book = book,
+                        modifier = Modifier.width(116.dp).aspectRatio(3f / 4f),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = book.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (book.author.isNotBlank()) {
+                            Text(
+                                text = book.author,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (originDisplay.isNotBlank()) {
+                            Text(
+                                text = stringResource(Res.string.book_detail_source_label, originDisplay),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            val targetIndex = book.durChapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+                            onStartReading(book, targetIndex)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (book.durChapterIndex > 0 || book.durChapterPos > 0) {
+                                    Res.string.book_detail_continue_reading
+                                } else {
+                                    Res.string.book_detail_start_reading
+                                },
+                            ),
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (onShelf) {
+                                graph.books.removeFromShelf(book.bookUrl)
+                            } else {
+                                graph.books.addToShelf(book)
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (onShelf) {
+                                SharedIcons.Filled.CollectionsBookmark
+                            } else {
+                                SharedIcons.Outlined.CollectionsBookmark
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (onShelf) Res.string.book_detail_in_shelf else Res.string.book_detail_add_shelf,
+                            ),
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.cardSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = book.intro?.trim()?.takeIf { it.isNotBlank() }
+                            ?: stringResource(Res.string.book_detail_intro_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
             }
         }
     }
@@ -328,13 +338,12 @@ fun SharedBookDetailScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
+                                    .sharedQuietClickable(
                                         enabled = !chapter.isVolume,
+                                        hoverShape = RoundedCornerShape(8.dp),
                                         onClick = { onStartReading(book, chapter.index) },
                                     )
-                                    .padding(vertical = 11.dp, horizontal = 4.dp),
+                                    .padding(vertical = 11.dp, horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -359,7 +368,7 @@ fun SharedBookDetailScreen(
                                     )
                                 }
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+                            SharedMediaHairlineDivider()
                         }
                     }
                 }
@@ -372,7 +381,7 @@ fun SharedBookDetailScreen(
     } else {
         Column(modifier.fillMaxSize()) {
             Box(Modifier.weight(0.52f)) { infoPane() }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+            SharedMediaHairlineDivider()
             Box(Modifier.weight(0.48f)) { tocPane() }
         }
     }
@@ -422,7 +431,7 @@ fun SharedBookSwitchSourceDialog(
         }
     }
 
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = { if (!switching) onDismiss() },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -525,7 +534,7 @@ fun SharedBookSwitchSourceDialog(
                                     )
                                 }
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+                            SharedMediaHairlineDivider()
                         }
                     }
                 }

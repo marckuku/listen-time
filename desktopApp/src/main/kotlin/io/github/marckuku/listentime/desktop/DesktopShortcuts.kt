@@ -62,11 +62,15 @@ fun resolveDesktopShortcut(
 }
 
 /** Reader-specific keyboard page turning (`-1` previous page, `+1` next page, `0` exit). */
-fun resolveReaderShortcutDelta(event: KeyEvent): Int? {
+fun resolveReaderShortcutDelta(
+    event: KeyEvent,
+    isTextInputFocused: Boolean = false,
+): Int? {
     if (event.type != KeyEventType.KeyDown) return null
     if (event.isMetaPressed || event.isCtrlPressed) return null
+    if (event.key == Key.Escape) return 0
+    if (isTextInputFocused) return null
     return when (event.key) {
-        Key.Escape -> 0
         Key.DirectionLeft, Key.PageUp -> -1
         Key.DirectionRight, Key.Spacebar, Key.PageDown -> +1
         else -> null

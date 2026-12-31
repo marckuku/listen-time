@@ -1,0 +1,351 @@
+package io.github.marckuku.listentime.shared.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import kotlin.math.PI
+import kotlin.math.sin
+
+private const val PressedScale = 0.975f
+private const val SteadySkeletonAlpha = 0.6f
+
+/** Smoothly animates a UI color transition using [MaterialTheme.motionScheme], snapping when animations are disabled. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun animateSharedColor(target: Color, label: String = "sharedUiColor"): Color {
+    val animated = rememberPlatformAnimationsEnabled()
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    return animateColorAsState(target, if (animated) spec else snap(), label = label).value
+}
+
+/** Smoothly animates a UI dimension transition using [MaterialTheme.motionScheme], snapping when disabled. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun animateSharedDp(target: Dp, label: String = "sharedUiDp"): Dp {
+    val animated = rememberPlatformAnimationsEnabled()
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+    return animateDpAsState(target, if (animated) spec else snap(), label = label).value
+}
+
+/** Smoothly animates a UI float transition using [MaterialTheme.motionScheme], snapping when disabled. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun animateSharedFloat(target: Float, label: String = "sharedUiFloat"): Float {
+    val animated = rememberPlatformAnimationsEnabled()
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    return animateFloatAsState(target, if (animated) spec else snap(), label = label).value
+}
+
+/**
+ * Tactile press effect for cards, tiles, and glass buttons (`ui.md` §2.4 & `desktop.md` §4.1):
+ * zero Material ripple, `0.975×` critically-damped spring scale on press, hand pointer cursor on desktop,
+ * and optional calm hover surface highlight.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+fun Modifier.sharedPressable(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    role: Role? = Role.Button,
+    onClickLabel: String? = null,
+    enabled: Boolean = true,
+    hoverShape: Shape? = null,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val animated = rememberPlatformAnimationsEnabled()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && animated) PressedScale else 1f,
+        animationSpec = if (animated) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "sharedPress",
+    )
+    val hoverTint = animateSharedColor(
+        if (hovered && enabled && hoverShape != null) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+        } else {
+            Color.Transparent
+        },
+        label = "sharedPressHover",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .then(if (hoverShape != null) Modifier.clip(hoverShape).background(hoverTint) else Modifier)
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .hoverable(interaction, enabled = enabled)
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+}
+
+/**
+ * Clickable modifier with zero Material ripple, desktop hand cursor, and optional subtle hover tint for media/list rows.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.sharedQuietClickable(
+    enabled: Boolean = true,
+    onClickLabel: String? = null,
+    role: Role? = null,
+    onLongClick: (() -> Unit)? = null,
+    hoverShape: Shape? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val hoverBg = animateSharedColor(
+        if (hovered && enabled && hoverShape != null) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+        } else {
+            Color.Transparent
+        },
+        label = "sharedRowHover",
+    )
+    val base = this
+        .then(if (hoverShape != null) Modifier.clip(hoverShape).background(hoverBg) else Modifier)
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .hoverable(interaction, enabled = enabled)
+    if (onLongClick != null) {
+        base.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+    } else {
+        base.clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+            onClick = onClick,
+        )
+    }
+}
+
+/** Selectable modifier with zero Material ripple and desktop hand pointer for tabs, swatches, and choice tiles. */
+fun Modifier.sharedQuietSelectable(
+    selected: Boolean,
+    enabled: Boolean = true,
+    role: Role? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    this
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .hoverable(interaction, enabled = enabled)
+        .selectable(
+            selected = selected,
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick,
+        )
+}
+
+/** Toggleable modifier with zero Material ripple and desktop hand pointer for switch rows. */
+fun Modifier.sharedQuietToggleable(
+    value: Boolean,
+    enabled: Boolean = true,
+    role: Role? = Role.Switch,
+    onValueChange: (Boolean) -> Unit,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    this
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .hoverable(interaction, enabled = enabled)
+        .toggleable(
+            value = value,
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onValueChange = onValueChange,
+        )
+}
+
+/** Smoothly swaps content with scale + fade + [SizeTransform] via [MaterialTheme.motionScheme]. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <S> SharedXmSwap(
+    target: S,
+    modifier: Modifier = Modifier,
+    scale: Float = 0.94f,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable (S) -> Unit,
+) {
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = target,
+        modifier = modifier,
+        transitionSpec = {
+            if (animated) {
+                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultEffectsSpec(), initialScale = scale)) togetherWith
+                    (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastEffectsSpec(), targetScale = scale)) using
+                    SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec() }
+            } else {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            }
+        },
+        contentAlignment = contentAlignment,
+        label = "SharedXmSwap",
+    ) { content(it) }
+}
+
+/**
+ * Animated three-bar audio waveform indicator (`ui.md` §2.4 & `desktop.md` §4.2):
+ * freezes immediately when paused, when window rendering is paused/minimized, or when Reduce Motion is enabled.
+ */
+@Composable
+fun SharedPlayingBars(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    running: Boolean = LocalSharedPlaybackRunning.current,
+) {
+    val renderingPaused = LocalSharedRenderingPaused.current
+    val animated = rememberPlatformAnimationsEnabled()
+    val at = if (running && !renderingPaused && animated) {
+        val phase by rememberInfiniteTransition(label = "sharedPlaying").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 1_100, easing = LinearEasing)),
+            label = "phase",
+        )
+        phase
+    } else {
+        0.35f
+    }
+    Canvas(modifier) {
+        val bars = 3
+        val width = size.width / (bars * 2f - 1f)
+        val gap = width
+        val low = size.height * 0.22f
+        val high = size.height
+        for (index in 0 until bars) {
+            val wave = sin((at + index * 0.16f) * 2f * PI.toFloat())
+            val height = low + (high - low) * (0.5f + 0.5f * wave)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(index * (width + gap), size.height - height),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(width / 2f),
+            )
+        }
+    }
+}
+
+val SharedPlayingMarkSize = 18.dp
+
+/** Softly pulsing placeholder block that stops pulsing when minimized or animations are disabled. */
+@Composable
+fun Modifier.sharedSkeleton(shape: Shape = MaterialTheme.shapes.small): Modifier {
+    val renderingPaused = LocalSharedRenderingPaused.current
+    val alpha = if (rememberPlatformAnimationsEnabled() && !renderingPaused) {
+        val pulse by rememberInfiniteTransition(label = "sharedSkeleton").animateFloat(
+            initialValue = 0.4f,
+            targetValue = 0.88f,
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+            label = "alpha",
+        )
+        pulse
+    } else {
+        SteadySkeletonAlpha
+    }
+    return background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha), shape)
+}
+
+/** Matching-geometry media list skeleton so loading views never show a lonely centered spinner. */
+@Composable
+fun SharedListSkeleton(
+    modifier: Modifier = Modifier,
+    rows: Int = 6,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        repeat(rows) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(48.dp).sharedSkeleton(RoundedCornerShape(10.dp)))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth(0.55f).height(14.dp).sharedSkeleton())
+                    Box(Modifier.fillMaxWidth(0.32f).height(11.dp).sharedSkeleton())
+                }
+            }
+        }
+    }
+}

@@ -35,18 +35,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,6 +75,16 @@ import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_close
@@ -718,15 +724,13 @@ fun SharedBookReaderScreen(
                                 contentDescription = stringResource(Res.string.action_more),
                             )
                         }
-                        DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            if (onShelf) Res.string.book_detail_remove_shelf else Res.string.book_detail_add_shelf,
-                                        ),
-                                    )
-                                },
+                        SharedMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                            SharedMenuItem(
+                                text = stringResource(
+                                    if (onShelf) Res.string.book_detail_remove_shelf else Res.string.book_detail_add_shelf,
+                                ),
+                                icon = if (onShelf) SharedIcons.Filled.CollectionsBookmark else SharedIcons.Outlined.CollectionsBookmark,
+                                destructive = onShelf,
                                 onClick = {
                                     showMoreMenu = false
                                     if (onShelf) graph.books.removeFromShelf(book.bookUrl) else graph.books.addToShelf(book)
@@ -1138,13 +1142,11 @@ private fun ReaderTocDrawerContent(
             }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text(stringResource(Res.string.book_toc_search_hint)) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
+        SharedSearchFieldRow(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = stringResource(Res.string.book_toc_search_hint),
+            onSubmit = {},
         )
         if (query.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -1235,27 +1237,20 @@ private fun ReaderSettingsSheetContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BookFilterPill(
-                label = stringResource(Res.string.book_reader_tab_style),
-                selected = activeTab == ReaderSettingsTab.Style,
-                onClick = { activeTab = ReaderSettingsTab.Style },
+            val settingTabs = listOf(
+                ReaderSettingsTab.Style to stringResource(Res.string.book_reader_tab_style),
+                ReaderSettingsTab.Typography to stringResource(Res.string.book_reader_tab_typography),
+                ReaderSettingsTab.Layout to stringResource(Res.string.book_reader_tab_layout),
+                ReaderSettingsTab.More to stringResource(Res.string.book_reader_tab_margins),
             )
-            BookFilterPill(
-                label = stringResource(Res.string.book_reader_tab_typography),
-                selected = activeTab == ReaderSettingsTab.Typography,
-                onClick = { activeTab = ReaderSettingsTab.Typography },
-            )
-            BookFilterPill(
-                label = stringResource(Res.string.book_reader_tab_layout),
-                selected = activeTab == ReaderSettingsTab.Layout,
-                onClick = { activeTab = ReaderSettingsTab.Layout },
-            )
-            BookFilterPill(
-                label = stringResource(Res.string.book_reader_tab_margins),
-                selected = activeTab == ReaderSettingsTab.More,
-                onClick = { activeTab = ReaderSettingsTab.More },
-            )
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) {
+                SharedScrollingTabs(
+                    labels = settingTabs.map { it.second },
+                    selected = settingTabs.indexOfFirst { it.first == activeTab }.coerceAtLeast(0),
+                    onSelect = { activeTab = settingTabs[it].first },
+                    showDivider = false,
+                )
+            }
             IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
                 Icon(SharedIcons.Outlined.Close, contentDescription = stringResource(Res.string.action_close), modifier = Modifier.size(18.dp))
             }
@@ -1458,7 +1453,7 @@ private fun ReaderSettingsSheetContent(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        Switch(
+                        SharedXmSwitch(
                             checked = settings.titleCenter,
                             onCheckedChange = { centered ->
                                 graph.books.updateReaderSettings { it.copy(titleCenter = centered) }
@@ -1480,7 +1475,7 @@ private fun ReaderSettingsSheetContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        SharedXmSwitch(
                             checked = purificationEnabled,
                             onCheckedChange = graph.books::setPurificationEnabled,
                         )
@@ -1491,7 +1486,7 @@ private fun ReaderSettingsSheetContent(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        Switch(
+                        SharedXmSwitch(
                             checked = settings.showFooterInfo,
                             onCheckedChange = { show ->
                                 graph.books.updateReaderSettings {
@@ -1695,7 +1690,7 @@ private fun ReaderReadAloudPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            Switch(checked = settings.ttsFollowPage, onCheckedChange = narration::setFollowPage)
+            SharedXmSwitch(checked = settings.ttsFollowPage, onCheckedChange = narration::setFollowPage)
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1703,7 +1698,7 @@ private fun ReaderReadAloudPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            Switch(checked = settings.ttsAutoNextChapter, onCheckedChange = narration::setAutoNextChapter)
+            SharedXmSwitch(checked = settings.ttsAutoNextChapter, onCheckedChange = narration::setAutoNextChapter)
         }
     }
 }
@@ -1763,65 +1758,73 @@ fun SharedBookSettingsPanel(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.book_reader_two_page_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookFilterPill(
-                        label = stringResource(Res.string.book_reader_two_page_auto),
-                        selected = settings.twoPageMode == ReaderTwoPageMode.Auto,
-                        onClick = { graph.books.updateReaderSettings { it.copy(twoPageMode = ReaderTwoPageMode.Auto) } },
-                    )
-                    BookFilterPill(
-                        label = stringResource(Res.string.book_reader_two_page_single),
-                        selected = settings.twoPageMode == ReaderTwoPageMode.Single,
-                        onClick = { graph.books.updateReaderSettings { it.copy(twoPageMode = ReaderTwoPageMode.Single) } },
-                    )
-                    BookFilterPill(
-                        label = stringResource(Res.string.book_reader_two_page_spread),
-                        selected = settings.twoPageMode == ReaderTwoPageMode.Always,
-                        onClick = { graph.books.updateReaderSettings { it.copy(twoPageMode = ReaderTwoPageMode.Always) } },
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.book_reader_purify_toggle),
-                            style = MaterialTheme.typography.titleSmall,
+        SharedSplicedSettingsGroup {
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.MenuBook,
+                    tone = SharedSettingsTone.Book,
+                    title = stringResource(Res.string.book_reader_two_page_label),
+                    trailing = {
+                        Box(Modifier.width(236.dp)) {
+                            SharedSlidingSegments(
+                                labels = listOf(
+                                    stringResource(Res.string.book_reader_two_page_auto),
+                                    stringResource(Res.string.book_reader_two_page_single),
+                                    stringResource(Res.string.book_reader_two_page_spread),
+                                ),
+                                selected = when (settings.twoPageMode) {
+                                    ReaderTwoPageMode.Auto -> 0
+                                    ReaderTwoPageMode.Single -> 1
+                                    ReaderTwoPageMode.Always -> 2
+                                },
+                                onSelect = { idx ->
+                                    graph.books.updateReaderSettings {
+                                        it.copy(
+                                            twoPageMode = when (idx) {
+                                                0 -> ReaderTwoPageMode.Auto
+                                                1 -> ReaderTwoPageMode.Single
+                                                else -> ReaderTwoPageMode.Always
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.AutoAwesome,
+                    tone = SharedSettingsTone.Amber,
+                    title = stringResource(Res.string.book_reader_purify_toggle),
+                    supporting = stringResource(Res.string.book_reader_purify_summary),
+                    checked = purificationEnabled,
+                    onClick = { graph.books.setPurificationEnabled(!purificationEnabled) },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = purificationEnabled,
+                            onCheckedChange = graph.books::setPurificationEnabled,
                         )
-                        Text(
-                            text = stringResource(Res.string.book_reader_purify_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    },
+                )
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.Storage,
+                    tone = SharedSettingsTone.Neutral,
+                    title = stringResource(Res.string.book_settings_cache_title),
+                    trailing = {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.book_settings_cache_clear),
+                            neutral = true,
+                            onClick = graph.books::clearChapterCache,
                         )
-                    }
-                    Switch(checked = purificationEnabled, onCheckedChange = graph.books::setPurificationEnabled)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(Res.string.book_settings_cache_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilledTonalButton(onClick = graph.books::clearChapterCache) {
-                        Text(stringResource(Res.string.book_settings_cache_clear))
-                    }
-                }
+                    },
+                )
             }
         }
 

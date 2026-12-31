@@ -1,5 +1,10 @@
 package io.github.marckuku.listentime.desktop
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -8,6 +13,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,20 +23,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.window.WindowDraggableArea
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmTheme
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.Track
@@ -61,6 +66,7 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.AppLocaleOption
 import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedArtworkImage
+import io.github.marckuku.listentime.shared.SharedCompactMiniPlayer
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.SharedNavItem
@@ -76,6 +82,7 @@ import io.github.marckuku.listentime.shared.book.SharedBookShelfScreen
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
 import io.github.marckuku.listentime.shared.downloads.SharedDownloadsScreen
 import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.app_name
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_dark
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_light
@@ -108,6 +115,9 @@ import io.github.marckuku.listentime.shared.generated.resources.settings_about
 import io.github.marckuku.listentime.shared.generated.resources.settings_appearance
 import io.github.marckuku.listentime.shared.generated.resources.settings_backup
 import io.github.marckuku.listentime.shared.generated.resources.settings_book_settings
+import io.github.marckuku.listentime.shared.generated.resources.settings_content_section
+import io.github.marckuku.listentime.shared.generated.resources.settings_data_other_section
+import io.github.marckuku.listentime.shared.generated.resources.settings_general_section
 import io.github.marckuku.listentime.shared.generated.resources.settings_listen_settings
 import io.github.marckuku.listentime.shared.generated.resources.settings_me_listen_signed_out
 import io.github.marckuku.listentime.shared.generated.resources.settings_me_plugins_empty
@@ -134,6 +144,16 @@ import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import io.github.marckuku.listentime.shared.settings.SharedAboutPanel
 import io.github.marckuku.listentime.shared.settings.SharedAppearancePanel
 import io.github.marckuku.listentime.shared.settings.SharedThemeMode
+import io.github.marckuku.listentime.shared.ui.LocalSharedPlaybackRunning
+import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
+import io.github.marckuku.listentime.shared.ui.LocalSharedTextInputFocusTracker
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedTextInputFocusTracker
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import org.jetbrains.compose.resources.stringResource
 
 private const val DesktopAppVersionName = "0.4.0-rc.1"
@@ -182,6 +202,7 @@ data class DesktopReaderSession(
     val chapterIndex: Int? = null,
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WindowScope.DesktopAppRoot(
     graph: AppGraph,
@@ -215,6 +236,8 @@ fun WindowScope.DesktopAppRoot(
     onShowSnackbar: (String) -> Unit,
     searchTriggerNonce: Int,
     musicSearchTriggerNonce: Int,
+    focusTracker: SharedTextInputFocusTracker,
+    clearFocusNonce: Int,
     showPlayerOverlay: Boolean,
     onShowPlayerOverlay: (Boolean) -> Unit,
     renderingPaused: Boolean,
@@ -254,13 +277,26 @@ fun WindowScope.DesktopAppRoot(
     }
 
     ProvideSharedLocale(option = localeOption) {
-        CompositionLocalProvider(LocalDesktopRenderingPaused provides renderingPaused) {
+        CompositionLocalProvider(
+            LocalDesktopRenderingPaused provides renderingPaused,
+            LocalSharedRenderingPaused provides renderingPaused,
+            LocalSharedTextInputFocusTracker provides focusTracker,
+            LocalSharedPlaybackRunning provides nowPlaying.isPlaying,
+        ) {
+            val focusManager = LocalFocusManager.current
+            LaunchedEffect(clearFocusNonce) {
+                if (clearFocusNonce > 0) focusManager.clearFocus()
+            }
+
             XmTheme(
                 seedColor = seedColorArgb?.let { Color(it.toInt()) },
                 darkTheme = darkTheme,
                 oledBlack = oledBlack,
             ) {
                 ProvideWindowAdaptiveSpec {
+                    val windowSpec = LocalWindowSpec.current
+                    val isMac = DesktopOs.current == DesktopOs.Mac
+                    val isImmersive = activeReaderSession != null || (showPlayerOverlay && nowPlaying.isActive)
                     val navItems = listOf(
                         SharedNavItem(
                             id = DesktopTab.Discover.name,
@@ -289,12 +325,14 @@ fun WindowScope.DesktopAppRoot(
                         SharedNavItem(
                             id = DesktopTab.Me.name,
                             labelRes = Res.string.tab_me,
-                            icon = SharedIcons.Filled.Person,
+                            icon = SharedIcons.Outlined.Person,
                             selectedIcon = SharedIcons.Filled.Person,
                         ),
                     )
 
                     val dockState = remember(nowPlaying) { nowPlaying.toWideDockState() }
+                    val animate = rememberPlatformAnimationsEnabled()
+                    val motion = MaterialTheme.motionScheme
 
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -306,18 +344,38 @@ fun WindowScope.DesktopAppRoot(
                                 .padding(innerPadding)
                                 .background(MaterialTheme.colorScheme.background),
                         ) {
-                            DesktopTitleBar(
-                                isMaximized = isMaximized,
-                                onMinimize = onMinimize,
-                                onToggleMaximize = onToggleMaximize,
-                                onClose = onRequestClose,
-                            )
+                            if (!isMac) {
+                                DesktopTitleBar(
+                                    isMaximized = isMaximized,
+                                    onMinimize = onMinimize,
+                                    onToggleMaximize = onToggleMaximize,
+                                    onClose = onRequestClose,
+                                )
+                            } else if (!windowSpec.useSideNav || isImmersive) {
+                                WindowDraggableArea(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .background(MaterialTheme.colorScheme.background),
+                                )
+                            }
 
                             SharedWorkspaceScaffold(
                                 destinations = navItems,
                                 selectedId = selectedTab.name,
                                 onSelect = { id ->
                                     DesktopTab.entries.firstOrNull { it.name == id }?.let(onSelectTab)
+                                },
+                                railTopContent = if (isMac && windowSpec.useSideNav) {
+                                    {
+                                        WindowDraggableArea(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(30.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
                                 },
                                 immersiveContent = when {
                                     activeReaderSession != null -> {
@@ -395,9 +453,44 @@ fun WindowScope.DesktopAppRoot(
                                         )
                                     }
                                 },
+                                compactMiniPlayer = dockState?.let { activeDock ->
+                                    {
+                                        SharedCompactMiniPlayer(
+                                            state = activeDock,
+                                            artwork = {
+                                                SharedArtworkImage(
+                                                    url = nowPlaying.content?.artworkUrl,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    fallbackIcon = if (currentSong != null) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
+                                                    modifier = Modifier.size(38.dp),
+                                                )
+                                            },
+                                            onOpenPlayer = {
+                                                playerInitialTab = null
+                                                onShowPlayerOverlay(true)
+                                            },
+                                            onTogglePlay = playback::togglePlayPause,
+                                            onOpenQueue = {
+                                                playerInitialTab = SharedPlayerCompanionTab.Queue
+                                                onShowPlayerOverlay(true)
+                                            },
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                when (selectedTab) {
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        if (animate) {
+                                            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                                        } else {
+                                            fadeIn(snap()) togetherWith fadeOut(snap())
+                                        }
+                                    },
+                                    label = "desktopTabContent",
+                                ) { activeTab ->
+                                    when (activeTab) {
                                     DesktopTab.Discover -> {
                                         when (val topRoute = listenDetailStack.lastOrNull()) {
                                             null -> SharedListenDiscoverScreen(
@@ -616,6 +709,7 @@ fun WindowScope.DesktopAppRoot(
                                         onBeforeAccountMutation = playback::settleBeforeAccountMutation,
                                     )
                                 }
+                                }
                             }
                         }
                     }
@@ -749,121 +843,194 @@ private fun DesktopMePane(
     onBeforeAccountMutation: suspend (String?) -> Unit,
 ) {
     val spec = LocalWindowSpec.current
+    var compactShowingDetail by remember { mutableStateOf(false) }
+
+    fun openSection(section: DesktopMeSection) {
+        onSelectSection(section)
+        if (!spec.isDualPane) compactShowingDetail = true
+    }
 
     val listPane: @Composable () -> Unit = {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
                 Text(
                     text = stringResource(Res.string.tab_me),
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
             item {
                 // Strictly no global Ximalaya account header on "Me" top; accounts live inside Listen settings only.
-                MeIndexRow(
-                    title = stringResource(Res.string.settings_listen_settings),
-                    subtitle = primaryAccountId ?: stringResource(Res.string.settings_me_listen_signed_out),
-                    selected = selectedSection == DesktopMeSection.Listen,
-                    onClick = { onSelectSection(DesktopMeSection.Listen) },
-                )
+                SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_content_section)) {
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Headphones,
+                            tone = SharedSettingsTone.Listen,
+                            title = stringResource(Res.string.settings_listen_settings),
+                            supporting = primaryAccountId ?: stringResource(Res.string.settings_me_listen_signed_out),
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Listen,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Listen) },
+                        )
+                    }
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.MusicNote,
+                            tone = SharedSettingsTone.Music,
+                            title = stringResource(Res.string.settings_music_settings),
+                            supporting = if (pluginCount > 0) {
+                                stringResource(Res.string.settings_me_plugins_summary, pluginCount)
+                            } else {
+                                stringResource(Res.string.settings_me_plugins_empty)
+                            },
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Music,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Music) },
+                        )
+                    }
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.MenuBook,
+                            tone = SharedSettingsTone.Book,
+                            title = stringResource(Res.string.settings_book_settings),
+                            supporting = if (totalBookSourceCount > 0) {
+                                stringResource(Res.string.book_settings_sources_hint, enabledBookSourceCount, totalBookSourceCount)
+                            } else {
+                                stringResource(Res.string.book_settings_sources_empty)
+                            },
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Book,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Book) },
+                        )
+                    }
+                }
             }
             item {
-                MeIndexRow(
-                    title = stringResource(Res.string.settings_music_settings),
-                    subtitle = if (pluginCount > 0) {
-                        stringResource(Res.string.settings_me_plugins_summary, pluginCount)
-                    } else {
-                        stringResource(Res.string.settings_me_plugins_empty)
-                    },
-                    selected = selectedSection == DesktopMeSection.Music,
-                    onClick = { onSelectSection(DesktopMeSection.Music) },
-                )
+                SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_general_section)) {
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Tune,
+                            tone = SharedSettingsTone.Neutral,
+                            title = stringResource(Res.string.desktop_settings_title),
+                            supporting = stringResource(Res.string.desktop_settings_summary),
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Desktop,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Desktop) },
+                        )
+                    }
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Palette,
+                            tone = SharedSettingsTone.Amber,
+                            title = stringResource(Res.string.settings_appearance),
+                            endValue = stringResource(
+                                when (themeMode) {
+                                    DesktopThemeMode.System -> Res.string.appearance_theme_system
+                                    DesktopThemeMode.Light -> Res.string.appearance_theme_light
+                                    DesktopThemeMode.Dark -> Res.string.appearance_theme_dark
+                                },
+                            ),
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Appearance,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Appearance) },
+                        )
+                    }
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Language,
+                            tone = SharedSettingsTone.Neutral,
+                            title = stringResource(Res.string.setting_language),
+                            endValue = stringResource(
+                                when (localeOption) {
+                                    AppLocaleOption.System -> Res.string.language_system
+                                    AppLocaleOption.Chinese -> Res.string.language_zh
+                                    AppLocaleOption.English -> Res.string.language_en
+                                },
+                            ),
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Language,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Language) },
+                        )
+                    }
+                }
             }
             item {
-                MeIndexRow(
-                    title = stringResource(Res.string.settings_book_settings),
-                    subtitle = if (totalBookSourceCount > 0) {
-                        stringResource(Res.string.book_settings_sources_hint, enabledBookSourceCount, totalBookSourceCount)
-                    } else {
-                        stringResource(Res.string.book_settings_sources_empty)
-                    },
-                    selected = selectedSection == DesktopMeSection.Book,
-                    onClick = { onSelectSection(DesktopMeSection.Book) },
-                )
-            }
-            item {
-                MeIndexRow(
-                    title = stringResource(Res.string.downloads_title),
-                    subtitle = if (downloadCount > 0) "$downloadCount" else "",
-                    selected = selectedSection == DesktopMeSection.Downloads,
-                    onClick = { onSelectSection(DesktopMeSection.Downloads) },
-                )
-            }
-            item {
-                MeIndexRow(
-                    title = stringResource(Res.string.desktop_settings_title),
-                    subtitle = stringResource(Res.string.desktop_settings_summary),
-                    selected = selectedSection == DesktopMeSection.Desktop,
-                    onClick = { onSelectSection(DesktopMeSection.Desktop) },
-                )
-            }
-            item {
-                MeIndexRow(
-                    title = stringResource(Res.string.settings_appearance),
-                    subtitle = stringResource(
-                        when (themeMode) {
-                            DesktopThemeMode.System -> Res.string.appearance_theme_system
-                            DesktopThemeMode.Light -> Res.string.appearance_theme_light
-                            DesktopThemeMode.Dark -> Res.string.appearance_theme_dark
-                        },
-                    ),
-                    selected = selectedSection == DesktopMeSection.Appearance,
-                    onClick = { onSelectSection(DesktopMeSection.Appearance) },
-                )
-            }
-            item {
-                MeIndexRow(
-                    title = stringResource(Res.string.setting_language),
-                    subtitle = stringResource(
-                        when (localeOption) {
-                            AppLocaleOption.System -> Res.string.language_system
-                            AppLocaleOption.Chinese -> Res.string.language_zh
-                            AppLocaleOption.English -> Res.string.language_en
-                        },
-                    ),
-                    selected = selectedSection == DesktopMeSection.Language,
-                    onClick = { onSelectSection(DesktopMeSection.Language) },
-                )
-            }
-            item {
-                MeIndexRow(
-                    title = stringResource(Res.string.settings_backup),
-                    subtitle = "",
-                    selected = selectedSection == DesktopMeSection.Backup,
-                    onClick = { onSelectSection(DesktopMeSection.Backup) },
-                )
-            }
-            item {
-                MeIndexRow(
-                    title = stringResource(Res.string.settings_about),
-                    subtitle = DesktopAppVersionName,
-                    selected = selectedSection == DesktopMeSection.About,
-                    onClick = { onSelectSection(DesktopMeSection.About) },
-                )
+                SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_data_other_section)) {
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Download,
+                            tone = SharedSettingsTone.Listen,
+                            title = stringResource(Res.string.downloads_title),
+                            endValue = if (downloadCount > 0) "$downloadCount" else null,
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Downloads,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Downloads) },
+                        )
+                    }
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Backup,
+                            tone = SharedSettingsTone.Neutral,
+                            title = stringResource(Res.string.settings_backup),
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.Backup,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.Backup) },
+                        )
+                    }
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Info,
+                            tone = SharedSettingsTone.Neutral,
+                            title = stringResource(Res.string.settings_about),
+                            endValue = DesktopAppVersionName,
+                            selected = spec.isDualPane && selectedSection == DesktopMeSection.About,
+                            showChevron = !spec.isDualPane,
+                            onClick = { openSection(DesktopMeSection.About) },
+                        )
+                    }
+                }
             }
         }
     }
 
     val detailPane: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding, vertical = 18.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = spec.pagePadding, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (!spec.isDualPane) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SharedTopGlassIconButton(
+                        icon = SharedIcons.Outlined.ArrowBack,
+                        contentDescription = stringResource(Res.string.action_back),
+                        onClick = { compactShowingDetail = false },
+                    )
+                    Text(
+                        text = stringResource(Res.string.tab_me),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
             when (selectedSection) {
                 DesktopMeSection.Listen -> {
                     SharedXimalayaAccountPanel(
@@ -891,76 +1058,79 @@ private fun DesktopMePane(
                     Text(
                         text = stringResource(Res.string.desktop_settings_title),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
-                    DesktopSplicedCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(Res.string.desktop_lyrics_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    text = stringResource(Res.string.desktop_lyrics_summary),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    SharedSplicedSettingsGroup {
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Lyrics,
+                                tone = SharedSettingsTone.Music,
+                                title = stringResource(Res.string.desktop_lyrics_title),
+                                supporting = stringResource(Res.string.desktop_lyrics_summary),
+                                checked = lyricsVisible,
+                                onClick = { onToggleLyrics(!lyricsVisible) },
+                                trailing = {
+                                    SharedXmSwitch(
+                                        checked = lyricsVisible,
+                                        onCheckedChange = onToggleLyrics,
+                                    )
+                                },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Tune,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.desktop_close_behavior),
+                                trailing = {
+                                    Box(Modifier.width(236.dp)) {
+                                        SharedSlidingSegments(
+                                            labels = listOf(
+                                                stringResource(Res.string.desktop_close_minimize_tray),
+                                                stringResource(Res.string.desktop_close_quit),
+                                            ),
+                                            selected = if (closeBehavior == CloseBehavior.MinimizeToTray) 0 else 1,
+                                            onSelect = { idx ->
+                                                onCloseBehavior(
+                                                    if (idx == 0) CloseBehavior.MinimizeToTray else CloseBehavior.QuitImmediately,
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    SharedSplicedSettingsGroup {
+                        item { shape ->
+                            val backendLabel = when {
+                                !audioBackendReady -> stringResource(Res.string.desktop_engine_unavailable)
+                                audioBackendKind == DesktopAudioBackendKind.MacAvPlayer ->
+                                    stringResource(Res.string.desktop_engine_mac_avplayer)
+                                audioBackendKind == DesktopAudioBackendKind.Libmpv ->
+                                    stringResource(Res.string.desktop_engine_libmpv)
+                                else -> stringResource(Res.string.desktop_engine_unavailable)
                             }
-                            Switch(checked = lyricsVisible, onCheckedChange = onToggleLyrics)
-                        }
-                    }
-                    DesktopSplicedCard {
-                        Text(
-                            text = stringResource(Res.string.desktop_close_behavior),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OptionPill(
-                                label = stringResource(Res.string.desktop_close_minimize_tray),
-                                selected = closeBehavior == CloseBehavior.MinimizeToTray,
-                                onClick = { onCloseBehavior(CloseBehavior.MinimizeToTray) },
-                            )
-                            OptionPill(
-                                label = stringResource(Res.string.desktop_close_quit),
-                                selected = closeBehavior == CloseBehavior.QuitImmediately,
-                                onClick = { onCloseBehavior(CloseBehavior.QuitImmediately) },
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.GraphicEq,
+                                tone = SharedSettingsTone.Listen,
+                                title = stringResource(Res.string.desktop_engine_status),
+                                supporting = backendLabel,
                             )
                         }
-                    }
-                    DesktopSplicedCard {
-                        Text(
-                            text = stringResource(Res.string.desktop_engine_status),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        val backendLabel = when {
-                            !audioBackendReady -> stringResource(Res.string.desktop_engine_unavailable)
-                            audioBackendKind == DesktopAudioBackendKind.MacAvPlayer ->
-                                stringResource(Res.string.desktop_engine_mac_avplayer)
-                            audioBackendKind == DesktopAudioBackendKind.Libmpv ->
-                                stringResource(Res.string.desktop_engine_libmpv)
-                            else -> stringResource(Res.string.desktop_engine_unavailable)
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Tune,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.desktop_shortcuts_title),
+                                supporting = stringResource(Res.string.desktop_shortcuts_summary),
+                                supportingMaxLines = 4,
+                            )
                         }
-                        Text(
-                            text = backendLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(Res.string.desktop_shortcuts_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(Res.string.desktop_shortcuts_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
                 DesktopMeSection.Appearance -> {
@@ -989,24 +1159,40 @@ private fun DesktopMePane(
                     Text(
                         text = stringResource(Res.string.setting_language),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
-                    DesktopSplicedCard {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OptionPill(
-                                label = stringResource(Res.string.language_system),
-                                selected = localeOption == AppLocaleOption.System,
-                                onClick = { onLocaleOption(AppLocaleOption.System) },
-                            )
-                            OptionPill(
-                                label = stringResource(Res.string.language_zh),
-                                selected = localeOption == AppLocaleOption.Chinese,
-                                onClick = { onLocaleOption(AppLocaleOption.Chinese) },
-                            )
-                            OptionPill(
-                                label = stringResource(Res.string.language_en),
-                                selected = localeOption == AppLocaleOption.English,
-                                onClick = { onLocaleOption(AppLocaleOption.English) },
+                    SharedSplicedSettingsGroup {
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Language,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.setting_language),
+                                trailing = {
+                                    Box(Modifier.width(260.dp)) {
+                                        SharedSlidingSegments(
+                                            labels = listOf(
+                                                stringResource(Res.string.language_system),
+                                                stringResource(Res.string.language_zh),
+                                                stringResource(Res.string.language_en),
+                                            ),
+                                            selected = when (localeOption) {
+                                                AppLocaleOption.System -> 0
+                                                AppLocaleOption.Chinese -> 1
+                                                AppLocaleOption.English -> 2
+                                            },
+                                            onSelect = { idx ->
+                                                onLocaleOption(
+                                                    when (idx) {
+                                                        0 -> AppLocaleOption.System
+                                                        1 -> AppLocaleOption.Chinese
+                                                        else -> AppLocaleOption.English
+                                                    },
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
                             )
                         }
                     }
@@ -1030,86 +1216,9 @@ private fun DesktopMePane(
 
     if (spec.isDualPane) {
         SharedDualPaneContent(listPane = listPane, detailPane = detailPane)
+    } else if (compactShowingDetail) {
+        Box(Modifier.fillMaxSize()) { detailPane() }
     } else {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(0.45f)) { listPane() }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
-            Box(Modifier.weight(0.55f)) { detailPane() }
-        }
-    }
-}
-
-@Composable
-private fun DesktopSplicedCard(content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun MeIndexRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val containerColor = when {
-        selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        hovered -> MaterialTheme.colorScheme.surfaceContainerLow
-        else -> Color.Transparent
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(containerColor)
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        )
-        if (subtitle.isNotBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun OptionPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        modifier = Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
+        Box(Modifier.fillMaxSize()) { listPane() }
     }
 }

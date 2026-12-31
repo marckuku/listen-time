@@ -13,14 +13,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,9 +32,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.downloads.formatHumanBytes
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.backup_error_invalid
@@ -150,142 +154,143 @@ fun SharedBackupScreen(
             fontWeight = FontWeight.SemiBold,
         )
 
-        // Export Card
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.backup_include_logins_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        val palette = rememberSharedSettingsPalette()
 
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.backup_include_logins),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        if (includeLogins) {
-                            Text(
-                                text = stringResource(Res.string.backup_include_logins_warning),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                    Switch(checked = includeLogins, onCheckedChange = { includeLogins = it }, enabled = !busy)
-                }
-
-                if (localStats.count > 0) {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(Res.string.backup_include_local_books),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                text = stringResource(
-                                    Res.string.backup_include_local_books_stats,
-                                    localStats.count,
-                                    formatHumanBytes(localStats.totalBytes),
-                                ),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = includeLocalBooks,
-                            onCheckedChange = { includeLocalBooks = it },
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.backup_export)) {
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.Person,
+                    tone = if (includeLogins) SharedSettingsTone.Danger else SharedSettingsTone.Neutral,
+                    title = stringResource(Res.string.backup_include_logins),
+                    supporting = stringResource(
+                        if (includeLogins) Res.string.backup_include_logins_warning else Res.string.backup_include_logins_hint,
+                    ),
+                    supportingMaxLines = 3,
+                    checked = includeLogins,
+                    enabled = !busy,
+                    onClick = { includeLogins = !includeLogins },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = includeLogins,
+                            onCheckedChange = { includeLogins = it },
                             enabled = !busy,
                         )
-                    }
-                } else {
-                    Text(
-                        text = stringResource(Res.string.backup_include_local_books_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                Button(
-                    enabled = !busy,
-                    onClick = {
-                        if (includeLogins) {
-                            showLoginWarningDialog = true
-                        } else {
-                            executeExport()
-                        }
                     },
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.MenuBook,
+                    tone = SharedSettingsTone.Book,
+                    title = stringResource(Res.string.backup_include_local_books),
+                    supporting = if (localStats.count > 0) {
+                        stringResource(
+                            Res.string.backup_include_local_books_stats,
+                            localStats.count,
+                            formatHumanBytes(localStats.totalBytes),
                         )
                     } else {
-                        Icon(SharedIcons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        stringResource(Res.string.backup_include_local_books_hint)
+                    },
+                    checked = if (localStats.count > 0) includeLocalBooks else null,
+                    enabled = !busy && localStats.count > 0,
+                    onClick = if (localStats.count > 0) { { includeLocalBooks = !includeLocalBooks } } else null,
+                    trailing = if (localStats.count > 0) {
+                        {
+                            SharedXmSwitch(
+                                checked = includeLocalBooks,
+                                onCheckedChange = { includeLocalBooks = it },
+                                enabled = !busy,
+                            )
+                        }
+                    } else null,
+                )
+            }
+            item { shape ->
+                Surface(
+                    shape = shape,
+                    color = palette.cardSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            enabled = !busy,
+                            onClick = {
+                                if (includeLogins) {
+                                    showLoginWarningDialog = true
+                                } else {
+                                    executeExport()
+                                }
+                            },
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            } else {
+                                Icon(SharedIcons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(Res.string.backup_export))
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(Res.string.backup_export))
                 }
             }
         }
 
         // Restore Card
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.backup_restore),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(Res.string.backup_restore_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FilledTonalButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            val sourcePath = onPickImportPath() ?: return@launch
-                            busy = true
-                            val inspected = runCatching { graph.backup.inspectFile(sourcePath) }
-                            busy = false
-                            inspected.onSuccess { draft ->
-                                previewDraft?.cleanup()
-                                previewDraft = draft
-                            }.onFailure { err ->
-                                onShowMessage(resolveBackupErrorMessage(err))
-                            }
-                        }
-                    },
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.backup_restore)) {
+            item { shape ->
+                Surface(
+                    shape = shape,
+                    color = palette.cardSurface,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(SharedIcons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(Res.string.backup_restore))
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.backup_restore_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilledTonalButton(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    val sourcePath = onPickImportPath() ?: return@launch
+                                    busy = true
+                                    val inspected = runCatching { graph.backup.inspectFile(sourcePath) }
+                                    busy = false
+                                    inspected.onSuccess { draft ->
+                                        previewDraft?.cleanup()
+                                        previewDraft = draft
+                                    }.onFailure { err ->
+                                        onShowMessage(resolveBackupErrorMessage(err))
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(SharedIcons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(Res.string.backup_restore))
+                        }
+                    }
                 }
             }
         }
     }
 
     if (showLoginWarningDialog) {
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { showLoginWarningDialog = false },
             title = { Text(stringResource(Res.string.backup_export_logins_title)) },
             text = { Text(stringResource(Res.string.backup_export_logins_body)) },
@@ -356,7 +361,7 @@ fun SharedBackupRestorePreviewDialog(
         if (p.bookHttpTtsCount > 0) add(stringResource(Res.string.backup_preview_books_tts, p.bookHttpTtsCount))
     }
 
-    AlertDialog(
+    XmAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(Res.string.backup_preview_title)) },
         text = {

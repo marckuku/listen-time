@@ -1,8 +1,6 @@
 package io.github.marckuku.listentime.shared.book
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +20,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +43,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassActionCapsule
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassCapsuleAction
+import io.github.marckuku.listentime.shared.ui.onSecondaryClick
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_more
@@ -126,34 +132,16 @@ fun SharedBookShelfScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = stringResource(Res.string.book_shelf_title),
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (hasEnabledTextSources) {
-                IconButton(onClick = onOpenSearch) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.Search,
-                        contentDescription = stringResource(Res.string.book_go_search),
-                    )
-                }
-            }
-            if (books.isNotEmpty()) {
-                IconButton(onClick = { gridView = !gridView }) {
-                    Icon(
-                        imageVector = if (gridView) SharedIcons.Outlined.ViewList else SharedIcons.Outlined.GridView,
-                        contentDescription = stringResource(
-                            if (gridView) Res.string.book_layout_list else Res.string.book_layout_grid,
-                        ),
-                    )
-                }
-            }
             if (onRequestImportLocal != null) {
                 FilledTonalButton(
                     onClick = onRequestImportLocal,
@@ -171,10 +159,27 @@ fun SharedBookShelfScreen(
                     )
                 }
             }
-            IconButton(onClick = onOpenSources) {
-                Icon(
-                    imageVector = SharedIcons.Outlined.LibraryBooks,
+            SharedTopGlassActionCapsule {
+                if (hasEnabledTextSources) {
+                    SharedTopGlassCapsuleAction(
+                        icon = SharedIcons.Outlined.Search,
+                        contentDescription = stringResource(Res.string.book_go_search),
+                        onClick = onOpenSearch,
+                    )
+                }
+                if (books.isNotEmpty()) {
+                    SharedTopGlassCapsuleAction(
+                        icon = if (gridView) SharedIcons.Outlined.ViewList else SharedIcons.Outlined.GridView,
+                        contentDescription = stringResource(
+                            if (gridView) Res.string.book_layout_list else Res.string.book_layout_grid,
+                        ),
+                        onClick = { gridView = !gridView },
+                    )
+                }
+                SharedTopGlassCapsuleAction(
+                    icon = SharedIcons.Outlined.LibraryBooks,
                     contentDescription = stringResource(Res.string.book_sources_title),
+                    onClick = onOpenSources,
                 )
             }
         }
@@ -242,17 +247,14 @@ fun SharedBookShelfScreen(
                         onOpenDetail = { onOpenDetail(book) },
                         onRemove = { removeCandidate = book },
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 60.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                    )
+                    SharedMediaHairlineDivider(startIndent = 60.dp)
                 }
             }
         }
     }
 
     removeCandidate?.let { book ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { removeCandidate = null },
             title = { Text(stringResource(Res.string.book_local_remove_title, book.name)) },
             text = {
@@ -289,9 +291,10 @@ private fun BookShelfEmptyState(
     onOpenSearch: () -> Unit,
     onRequestImportLocal: (() -> Unit)?,
 ) {
+    val palette = rememberSharedSettingsPalette()
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = palette.cardSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -343,11 +346,13 @@ private fun BookGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+            .onSecondaryClick { menuExpanded = true }
+            .sharedPressable(
                 onClick = onOpenReader,
-            ),
+                onLongClick = { menuExpanded = true },
+                hoverShape = RoundedCornerShape(12.dp),
+            )
+            .padding(4.dp),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
             BookCoverTile(
@@ -363,9 +368,7 @@ private fun BookGridCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                            .sharedQuietClickable(
                                 onClickLabel = stringResource(Res.string.action_more),
                                 onClick = { menuExpanded = true },
                             ),
@@ -398,7 +401,7 @@ private fun BookGridCard(
         )
         Text(
             text = progressLabel,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.labelSmall.sharedTabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
@@ -428,12 +431,13 @@ private fun BookListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+            .onSecondaryClick { menuExpanded = true }
+            .sharedQuietClickable(
                 onClick = onOpenReader,
+                onLongClick = { menuExpanded = true },
+                hoverShape = RoundedCornerShape(10.dp),
             )
-            .padding(vertical = 10.dp),
+            .padding(vertical = 10.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BookCoverTile(
@@ -468,7 +472,7 @@ private fun BookListRow(
         }
         Text(
             text = progressLabel,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.labelMedium.sharedTabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Box {
@@ -496,21 +500,19 @@ private fun BookItemActionMenu(
     onOpenDetail: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text(stringResource(Res.string.book_action_info)) },
+    SharedMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        SharedMenuItem(
+            text = stringResource(Res.string.book_action_info),
+            icon = SharedIcons.Outlined.Info,
             onClick = {
                 onDismiss()
                 onOpenDetail()
             },
         )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(Res.string.book_detail_remove_shelf),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            },
+        SharedMenuItem(
+            text = stringResource(Res.string.book_detail_remove_shelf),
+            icon = SharedIcons.Outlined.Delete,
+            destructive = true,
             onClick = {
                 onDismiss()
                 onRemove()
@@ -571,20 +573,9 @@ internal fun BookFilterPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick,
-        ),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-        )
-    }
+    SharedBrowseChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+    )
 }

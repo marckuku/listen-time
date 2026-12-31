@@ -11,19 +11,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,14 +35,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.plugin.InstallFailure
 import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.core.plugin.PluginProtocol
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -99,6 +107,7 @@ fun SharedPluginsScreen(
     val pluginsState by graph.plugins.plugins.collectAsState()
     val protocols by graph.plugins.protocolSettings.collectAsState()
     val resolverConfig by graph.plugins.resolverConfig.collectAsState()
+    val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
 
     var installUrl by rememberSaveable { mutableStateOf("") }
@@ -129,6 +138,25 @@ fun SharedPluginsScreen(
         return getString(Res.string.plugin_install_summary, ok, fail)
     }
 
+    fun submitInstallLink() {
+        val link = installUrl.trim()
+        if (busy || link.isBlank()) return
+        scope.launch {
+            busy = true
+            statusBanner = null
+            val results = runCatching { graph.plugins.installLink(link) }.getOrDefault(emptyList())
+            statusBanner = if (results.isNotEmpty()) {
+                summarizeInstall(results)
+            } else {
+                getString(Res.string.plugin_fail_unknown)
+            }
+            if (results.any { it is InstallResult.Installed || it is InstallResult.AlreadyInstalled }) {
+                installUrl = ""
+            }
+            busy = false
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -138,11 +166,14 @@ fun SharedPluginsScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(SharedIcons.Outlined.ArrowBack, contentDescription = stringResource(Res.string.action_back))
-                }
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = onBack,
+                )
             }
             Text(
                 text = stringResource(Res.string.plugins_title),
@@ -171,8 +202,8 @@ fun SharedPluginsScreen(
         // Install from link card
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
+            color = palette.cardSurface,
+            modifier = Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -188,32 +219,18 @@ fun SharedPluginsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    SharedXmTextField(
                         value = installUrl,
                         onValueChange = { installUrl = it },
-                        placeholder = { Text(stringResource(Res.string.plugin_link_hint)) },
-                        singleLine = true,
+                        placeholder = stringResource(Res.string.plugin_link_hint),
+                        leadingIcon = SharedIcons.Outlined.Link,
+                        imeAction = ImeAction.Done,
+                        onImeAction = ::submitInstallLink,
                         modifier = Modifier.weight(1f),
                     )
                     Button(
                         enabled = !busy && installUrl.isNotBlank(),
-                        onClick = {
-                            val link = installUrl.trim()
-                            scope.launch {
-                                busy = true
-                                statusBanner = null
-                                val results = runCatching { graph.plugins.installLink(link) }.getOrDefault(emptyList())
-                                statusBanner = if (results.isNotEmpty()) {
-                                    summarizeInstall(results)
-                                } else {
-                                    getString(Res.string.plugin_fail_unknown)
-                                }
-                                if (results.any { it is InstallResult.Installed || it is InstallResult.AlreadyInstalled }) {
-                                    installUrl = ""
-                                }
-                                busy = false
-                            }
-                        },
+                        onClick = ::submitInstallLink,
                     ) {
                         Text(stringResource(Res.string.plugin_install))
                     }
@@ -237,7 +254,7 @@ fun SharedPluginsScreen(
         } else if (installed.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = palette.cardSurface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -250,149 +267,167 @@ fun SharedPluginsScreen(
                 }
             }
         } else {
-            for (plugin in installed) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = plugin.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                plugin.info.version?.takeIf { it.isNotBlank() }?.let { ver ->
-                                    Text(
-                                        text = stringResource(Res.string.plugin_version, ver),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = stringResource(
-                                    when (plugin.protocol) {
-                                        PluginProtocol.MusicFree -> Res.string.plugin_protocol_musicfree
-                                        PluginProtocol.Lx -> Res.string.plugin_protocol_lx
-                                        PluginProtocol.Ceru -> Res.string.plugin_protocol_ceru
-                                    },
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        if (!plugin.info.srcUrl.isNullOrBlank()) {
-                            IconButton(
-                                enabled = !busy,
-                                onClick = {
-                                    scope.launch {
-                                        busy = true
-                                        val res = runCatching { graph.plugins.update(plugin.platform) }.getOrNull()
-                                        if (res != null) statusBanner = summarizeInstall(listOf(res))
-                                        busy = false
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    SharedIcons.Outlined.Refresh,
-                                    contentDescription = stringResource(Res.string.plugin_update),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = !plugin.meta.disabled,
-                            enabled = !busy && plugin.protocolEnabled && plugin.info.usable,
-                            onCheckedChange = { enabled ->
-                                scope.launch { graph.plugins.setEnabled(plugin.platform, enabled) }
+            SharedSplicedSettingsGroup {
+                for (plugin in installed) {
+                    item { shape ->
+                        val protocolLabel = stringResource(
+                            when (plugin.protocol) {
+                                PluginProtocol.MusicFree -> Res.string.plugin_protocol_musicfree
+                                PluginProtocol.Lx -> Res.string.plugin_protocol_lx
+                                PluginProtocol.Ceru -> Res.string.plugin_protocol_ceru
                             },
                         )
-                        IconButton(enabled = !busy, onClick = { pendingUninstall = plugin }) {
-                            Icon(
-                                SharedIcons.Outlined.Delete,
-                                contentDescription = stringResource(Res.string.plugin_uninstall),
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        val versionTag = plugin.info.version?.takeIf { it.isNotBlank() }?.let { ver ->
+                            stringResource(Res.string.plugin_version, ver)
                         }
+                        val sub = listOfNotNull(protocolLabel, versionTag).joinToString(" · ")
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            icon = SharedIcons.Outlined.Extension,
+                            tone = SharedSettingsTone.Music,
+                            title = plugin.displayName,
+                            supporting = sub,
+                            trailing = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (!plugin.info.srcUrl.isNullOrBlank()) {
+                                        IconButton(
+                                            enabled = !busy,
+                                            onClick = {
+                                                scope.launch {
+                                                    busy = true
+                                                    val res = runCatching { graph.plugins.update(plugin.platform) }.getOrNull()
+                                                    if (res != null) statusBanner = summarizeInstall(listOf(res))
+                                                    busy = false
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                SharedIcons.Outlined.Refresh,
+                                                contentDescription = stringResource(Res.string.plugin_update),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    SharedXmSwitch(
+                                        checked = !plugin.meta.disabled,
+                                        enabled = !busy && plugin.protocolEnabled && plugin.info.usable,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch { graph.plugins.setEnabled(plugin.platform, enabled) }
+                                        },
+                                    )
+                                    IconButton(enabled = !busy, onClick = { pendingUninstall = plugin }) {
+                                        Icon(
+                                            SharedIcons.Outlined.Delete,
+                                            contentDescription = stringResource(Res.string.plugin_uninstall),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
         }
 
         // Compatible formats (MusicFree / LX / Ceru)
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(Res.string.settings_music_section_protocols),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                PluginToggleRow(
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_music_section_protocols)) {
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(Res.string.plugin_protocol_musicfree),
-                    subtitle = stringResource(Res.string.plugin_protocol_musicfree_desc),
+                    supporting = stringResource(Res.string.plugin_protocol_musicfree_desc),
                     checked = protocols.musicFree,
-                    onCheckedChange = { on -> scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.MusicFree, on) } },
+                    onClick = { scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.MusicFree, !protocols.musicFree) } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = protocols.musicFree,
+                            onCheckedChange = { on -> scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.MusicFree, on) } },
+                        )
+                    },
                 )
-                PluginToggleRow(
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(Res.string.plugin_protocol_lx),
-                    subtitle = stringResource(Res.string.plugin_protocol_lx_desc),
+                    supporting = stringResource(Res.string.plugin_protocol_lx_desc),
                     checked = protocols.lx,
-                    onCheckedChange = { on -> scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.Lx, on) } },
+                    onClick = { scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.Lx, !protocols.lx) } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = protocols.lx,
+                            onCheckedChange = { on -> scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.Lx, on) } },
+                        )
+                    },
                 )
-                PluginToggleRow(
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(Res.string.plugin_protocol_ceru),
-                    subtitle = stringResource(Res.string.plugin_protocol_ceru_desc),
+                    supporting = stringResource(Res.string.plugin_protocol_ceru_desc),
                     checked = protocols.ceru,
-                    onCheckedChange = { on -> scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.Ceru, on) } },
+                    onClick = { scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.Ceru, !protocols.ceru) } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = protocols.ceru,
+                            onCheckedChange = { on -> scope.launch { graph.plugins.setProtocolEnabled(PluginProtocol.Ceru, on) } },
+                        )
+                    },
                 )
             }
         }
 
         // Playback routing strategy
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(Res.string.plugin_policy_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                PluginToggleRow(
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.plugin_policy_title)) {
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(Res.string.plugin_resolver_fallback),
-                    subtitle = stringResource(Res.string.plugin_resolver_fallback_desc),
+                    supporting = stringResource(Res.string.plugin_resolver_fallback_desc),
                     checked = resolverConfig.fallbackOwn,
-                    onCheckedChange = { on -> scope.launch { graph.plugins.setResolverConfig { it.copy(fallbackOwn = on) } } },
+                    onClick = { scope.launch { graph.plugins.setResolverConfig { it.copy(fallbackOwn = !it.fallbackOwn) } } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = resolverConfig.fallbackOwn,
+                            onCheckedChange = { on -> scope.launch { graph.plugins.setResolverConfig { it.copy(fallbackOwn = on) } } },
+                        )
+                    },
                 )
-                PluginToggleRow(
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(Res.string.plugin_resolver_cross_source),
-                    subtitle = stringResource(Res.string.plugin_resolver_cross_source_desc),
+                    supporting = stringResource(Res.string.plugin_resolver_cross_source_desc),
                     checked = resolverConfig.crossSourceFallback,
-                    onCheckedChange = { on -> scope.launch { graph.plugins.setResolverConfig { it.copy(crossSourceFallback = on) } } },
+                    onClick = { scope.launch { graph.plugins.setResolverConfig { it.copy(crossSourceFallback = !it.crossSourceFallback) } } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = resolverConfig.crossSourceFallback,
+                            onCheckedChange = { on -> scope.launch { graph.plugins.setResolverConfig { it.copy(crossSourceFallback = on) } } },
+                        )
+                    },
                 )
-                PluginToggleRow(
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(Res.string.plugin_resolver_auto_skip),
-                    subtitle = stringResource(Res.string.plugin_resolver_auto_skip_desc),
+                    supporting = stringResource(Res.string.plugin_resolver_auto_skip_desc),
                     checked = resolverConfig.autoSkipOnFail,
-                    onCheckedChange = { on -> scope.launch { graph.plugins.setResolverConfig { it.copy(autoSkipOnFail = on) } } },
+                    onClick = { scope.launch { graph.plugins.setResolverConfig { it.copy(autoSkipOnFail = !it.autoSkipOnFail) } } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = resolverConfig.autoSkipOnFail,
+                            onCheckedChange = { on -> scope.launch { graph.plugins.setResolverConfig { it.copy(autoSkipOnFail = on) } } },
+                        )
+                    },
                 )
             }
         }
@@ -401,7 +436,7 @@ fun SharedPluginsScreen(
     }
 
     pendingUninstall?.let { target ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { pendingUninstall = null },
             title = { Text(stringResource(Res.string.plugin_uninstall_title, target.displayName)) },
             confirmButton = {
@@ -420,25 +455,5 @@ fun SharedPluginsScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun PluginToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

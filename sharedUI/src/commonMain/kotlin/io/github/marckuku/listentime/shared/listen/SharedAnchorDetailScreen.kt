@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,9 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +45,10 @@ import io.github.marckuku.listentime.shared.generated.resources.anchor_no_albums
 import io.github.marckuku.listentime.shared.generated.resources.anchor_no_tracks
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_album
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_track
+import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
+import io.github.marckuku.listentime.shared.ui.SharedListSkeleton
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -92,123 +94,129 @@ fun SharedAnchorDetailScreen(
 
     LaunchedEffect(uid) { load() }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(SharedIcons.Outlined.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+    Box(modifier = modifier.fillMaxSize()) {
+        SharedDetailArtworkBackdrop(
+            artworkUrl = profile?.avatarUrl,
+            modifier = Modifier.fillMaxWidth().height(220.dp),
+        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = onBack,
+                )
+                Text(
+                    text = profile?.nickname.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = profile?.nickname.orEmpty(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
 
-        when {
-            loading && profile == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            errorCode != null && profile == null -> Box(Modifier.padding(spec.pagePadding)) {
-                SharedRetryCard(message = stringResource(listenErrorRes(errorCode)), onRetry = ::load)
-            }
-            else -> {
-                val loaded = profile ?: return@Column
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SharedArtworkImage(
-                            url = loaded.avatarUrl,
-                            shape = CircleShape,
-                            fallbackIcon = SharedIcons.Filled.Person,
-                            modifier = Modifier.size(64.dp),
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = loaded.nickname,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
+            when {
+                loading && profile == null -> SharedListSkeleton(
+                    modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 12.dp),
+                    rows = 6,
+                )
+                errorCode != null && profile == null -> Box(Modifier.padding(spec.pagePadding)) {
+                    SharedRetryCard(message = stringResource(listenErrorRes(errorCode)), onRetry = ::load)
+                }
+                else -> {
+                    val loaded = profile ?: return@Column
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SharedArtworkImage(
+                                url = loaded.avatarUrl,
+                                shape = CircleShape,
+                                fallbackIcon = SharedIcons.Filled.Person,
+                                modifier = Modifier.size(64.dp),
                             )
-                            if (loaded.intro.isNotBlank()) {
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = loaded.intro,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = loaded.nickname,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SharedModePill(
-                            label = stringResource(Res.string.search_kind_album),
-                            selected = tab == SharedAnchorTab.Albums,
-                            onClick = { tab = SharedAnchorTab.Albums },
-                        )
-                        SharedModePill(
-                            label = stringResource(Res.string.search_kind_track),
-                            selected = tab == SharedAnchorTab.Tracks,
-                            onClick = { tab = SharedAnchorTab.Tracks },
-                        )
-                    }
-
-                    when (tab) {
-                        SharedAnchorTab.Albums -> if (albums.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = stringResource(Res.string.anchor_no_albums),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            val cols = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
-                            LazyColumn(
-                                contentPadding = PaddingValues(bottom = 96.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(albums.chunked(cols)) { row ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        for (item in row) {
-                                            SharedAlbumCard(
-                                                album = item.album,
-                                                onClick = { onOpenAlbum(item.album.id) },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-                                    }
+                                if (loaded.intro.isNotBlank()) {
+                                    Text(
+                                        text = loaded.intro,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
 
-                        SharedAnchorTab.Tracks -> if (tracks.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = stringResource(Res.string.anchor_no_tracks),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                                itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
-                                    SharedEpisodeRow(
-                                        track = track,
-                                        indexLabel = (idx + 1).toString(),
-                                        isCurrent = track.id == currentTrackId,
-                                        onClick = { onPlayTrack(track) },
+                        SharedScrollingTabs(
+                            labels = listOf(
+                                stringResource(Res.string.search_kind_album),
+                                stringResource(Res.string.search_kind_track),
+                            ),
+                            selected = if (tab == SharedAnchorTab.Albums) 0 else 1,
+                            onSelect = { tab = if (it == 0) SharedAnchorTab.Albums else SharedAnchorTab.Tracks },
+                        )
+
+                        when (tab) {
+                            SharedAnchorTab.Albums -> if (albums.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = stringResource(Res.string.anchor_no_albums),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                }
+                            } else {
+                                val cols = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                                LazyColumn(
+                                    contentPadding = PaddingValues(bottom = 112.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    items(albums.chunked(cols)) { row ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            for (item in row) {
+                                                SharedAlbumCard(
+                                                    album = item.album,
+                                                    onClick = { onOpenAlbum(item.album.id) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SharedAnchorTab.Tracks -> if (tracks.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = stringResource(Res.string.anchor_no_tracks),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                LazyColumn(contentPadding = PaddingValues(bottom = 112.dp)) {
+                                    itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
+                                        SharedEpisodeRow(
+                                            track = track,
+                                            indexLabel = (idx + 1).toString(),
+                                            isCurrent = track.id == currentTrackId,
+                                            onClick = { onPlayTrack(track) },
+                                        )
+                                    }
                                 }
                             }
                         }

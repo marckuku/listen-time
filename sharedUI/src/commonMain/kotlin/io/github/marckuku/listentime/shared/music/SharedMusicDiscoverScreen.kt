@@ -1,7 +1,5 @@
 package io.github.marckuku.listentime.shared.music
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +21,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,9 +77,24 @@ import io.github.marckuku.listentime.shared.generated.resources.plugins_title
 import io.github.marckuku.listentime.shared.generated.resources.search_clear
 import io.github.marckuku.listentime.shared.generated.resources.search_empty
 import io.github.marckuku.listentime.shared.generated.resources.search_submit
-import io.github.marckuku.listentime.shared.listen.SharedModePill
 import io.github.marckuku.listentime.shared.listen.SharedRetryCard
 import io.github.marckuku.listentime.shared.listen.formatTrackDuration
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedGlassPill
+import io.github.marckuku.listentime.shared.ui.SharedListSkeleton
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuChoice
+import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
+import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
+import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -117,7 +125,9 @@ fun SharedMusicDiscoverScreen(
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalWindowSpec.current
+    val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
+    val searchFocusRequester = remember { FocusRequester() }
     val pluginsState by graph.plugins.plugins.collectAsState()
     val likedSongs by graph.musicLibrary.liked.collectAsState()
 
@@ -132,6 +142,12 @@ fun SharedMusicDiscoverScreen(
     LaunchedEffect(searchTriggerNonce) {
         if (searchTriggerNonce > 0) {
             mode = SharedMusicMode.Search
+        }
+    }
+
+    LaunchedEffect(mode, searchTriggerNonce) {
+        if (mode == SharedMusicMode.Search) {
+            runCatching { searchFocusRequester.requestFocus() }
         }
     }
 
@@ -242,7 +258,7 @@ fun SharedMusicDiscoverScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Unified compact top bar: Recommend / Charts + Source capsule + Search + Plugins
+        // Unified compact top bar: Recommend / Charts + Source glass pill + Search + Plugins
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -250,58 +266,36 @@ fun SharedMusicDiscoverScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SharedModePill(
-                label = stringResource(Res.string.music_mode_recommend),
-                selected = mode == SharedMusicMode.Recommend,
-                onClick = { mode = SharedMusicMode.Recommend },
-            )
-            SharedModePill(
-                label = stringResource(Res.string.music_mode_ranking),
-                selected = mode == SharedMusicMode.Charts,
-                onClick = { mode = SharedMusicMode.Charts },
+            SharedModeSwitch(
+                items = listOf(SharedMusicMode.Recommend, SharedMusicMode.Charts),
+                selected = mode,
+                label = { item ->
+                    when (item) {
+                        SharedMusicMode.Recommend -> stringResource(Res.string.music_mode_recommend)
+                        SharedMusicMode.Charts -> stringResource(Res.string.music_mode_ranking)
+                        SharedMusicMode.Search -> stringResource(Res.string.search_submit)
+                    }
+                },
+                onSelect = { mode = it },
             )
             Spacer(Modifier.weight(1f))
 
             if (activePlugin != null) {
                 Box {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .widthIn(max = 156.dp)
-                            .clickable(
-                                enabled = eligiblePlugins.size > 1,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { sourceMenuExpanded = true },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = activePlugin.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (eligiblePlugins.size > 1) {
-                                Icon(
-                                    SharedIcons.Filled.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                    DropdownMenu(
+                    SharedGlassPill(
+                        label = activePlugin.displayName,
+                        enabled = eligiblePlugins.size > 1,
+                        trailingIcon = if (eligiblePlugins.size > 1) SharedIcons.Filled.ArrowDropDown else null,
+                        onClick = { if (eligiblePlugins.size > 1) sourceMenuExpanded = true },
+                    )
+                    SharedMenu(
                         expanded = sourceMenuExpanded,
                         onDismissRequest = { sourceMenuExpanded = false },
                     ) {
                         for (plugin in eligiblePlugins) {
-                            DropdownMenuItem(
-                                text = { Text(plugin.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            SharedMenuChoice(
+                                text = plugin.displayName,
+                                selected = plugin.platform == activePlugin.platform,
                                 onClick = {
                                     sourceMenuExpanded = false
                                     selectedPlatform = plugin.platform
@@ -313,53 +307,29 @@ fun SharedMusicDiscoverScreen(
             }
 
             if (catalogPlugins.any { "search" in it.info.methods }) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (mode == SharedMusicMode.Search) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.Search,
+                    contentDescription = stringResource(Res.string.search_submit),
+                    active = mode == SharedMusicMode.Search,
+                    onClick = {
+                        mode = if (mode == SharedMusicMode.Search) SharedMusicMode.Recommend else SharedMusicMode.Search
                     },
-                ) {
-                    IconButton(
-                        onClick = {
-                            mode = if (mode == SharedMusicMode.Search) SharedMusicMode.Recommend else SharedMusicMode.Search
-                        },
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Icon(
-                            SharedIcons.Outlined.Search,
-                            contentDescription = stringResource(Res.string.search_submit),
-                            tint = if (mode == SharedMusicMode.Search) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                )
             }
 
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                IconButton(onClick = onOpenPlugins, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        SharedIcons.Outlined.Extension,
-                        contentDescription = stringResource(Res.string.plugins_title),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+            SharedTopGlassIconButton(
+                icon = SharedIcons.Outlined.Extension,
+                contentDescription = stringResource(Res.string.plugins_title),
+                onClick = onOpenPlugins,
+            )
         }
 
         // Empty states when no catalog plugins are installed
         if (pluginsState == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            SharedListSkeleton(
+                modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 12.dp),
+                rows = 6,
+            )
             return@Column
         }
 
@@ -367,7 +337,7 @@ fun SharedMusicDiscoverScreen(
             Box(Modifier.fillMaxSize().padding(spec.pagePadding), contentAlignment = Alignment.Center) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = palette.cardSurface,
                     modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
                 ) {
                     Column(
@@ -417,11 +387,11 @@ fun SharedMusicDiscoverScreen(
                     val tags = sheetTags?.pinned.orEmpty()
                     if (tags.isNotEmpty()) {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             item {
-                                SharedModePill(
+                                SharedBrowseChip(
                                     label = stringResource(Res.string.music_tag_default),
                                     selected = selectedTag == null,
                                     onClick = {
@@ -431,7 +401,7 @@ fun SharedMusicDiscoverScreen(
                                 )
                             }
                             items(tags, key = { "${it.id}:${it.title}" }) { tag ->
-                                SharedModePill(
+                                SharedBrowseChip(
                                     label = tag.title,
                                     selected = selectedTag?.id == tag.id && selectedTag?.title == tag.title,
                                     onClick = {
@@ -444,9 +414,10 @@ fun SharedMusicDiscoverScreen(
                     }
 
                     when {
-                        recommendLoading && recommendSheets.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        recommendLoading && recommendSheets.isEmpty() -> SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
                         recommendError && recommendSheets.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
                                 message = stringResource(Res.string.error_plugin_source),
@@ -498,9 +469,10 @@ fun SharedMusicDiscoverScreen(
                     }
                 } else {
                     when {
-                        chartsLoading && topLists.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        chartsLoading && topLists.isEmpty() -> SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
                         chartsError && topLists.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
                                 message = stringResource(Res.string.error_plugin_source),
@@ -566,54 +538,37 @@ fun SharedMusicDiscoverScreen(
                         modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = { Text(stringResource(Res.string.music_search_hint)) },
-                                singleLine = true,
-                                trailingIcon = if (searchQuery.isNotEmpty()) {
-                                    {
-                                        IconButton(onClick = { searchQuery = ""; searchResults = emptyList(); searchPerformed = false }) {
-                                            Icon(SharedIcons.Outlined.Close, contentDescription = stringResource(Res.string.search_clear))
-                                        }
-                                    }
-                                } else null,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { runSearch(currentPlugin.platform, searchQuery, searchType) }) {
-                                Text(stringResource(Res.string.search_submit))
-                            }
-                        }
+                        SharedSearchFieldRow(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = stringResource(Res.string.music_search_hint),
+                            onSubmit = { runSearch(currentPlugin.platform, searchQuery, searchType) },
+                            onClear = {
+                                searchResults = emptyList()
+                                searchPerformed = false
+                            },
+                            focusRequester = searchFocusRequester,
+                        )
 
                         val types = listOf(
-                            SearchType.Music to Res.string.music_tab_songs,
-                            SearchType.Album to Res.string.music_tab_albums,
-                            SearchType.Artist to Res.string.music_type_artist,
-                            SearchType.Sheet to Res.string.music_type_sheet,
-                            SearchType.Lyric to Res.string.music_type_lyric,
+                            SearchType.Music to stringResource(Res.string.music_tab_songs),
+                            SearchType.Album to stringResource(Res.string.music_tab_albums),
+                            SearchType.Artist to stringResource(Res.string.music_type_artist),
+                            SearchType.Sheet to stringResource(Res.string.music_type_sheet),
+                            SearchType.Lyric to stringResource(Res.string.music_type_lyric),
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(types) { (type, labelRes) ->
-                                SharedModePill(
-                                    label = stringResource(labelRes),
-                                    selected = searchType == type,
-                                    onClick = {
-                                        searchType = type
-                                        if (searchQuery.isNotBlank()) runSearch(currentPlugin.platform, searchQuery, type)
-                                    },
-                                )
-                            }
-                        }
+                        SharedScrollingTabs(
+                            labels = types.map { it.second },
+                            selected = types.indexOfFirst { it.first == searchType }.coerceAtLeast(0),
+                            onSelect = { idx ->
+                                val type = types[idx].first
+                                searchType = type
+                                if (searchQuery.isNotBlank()) runSearch(currentPlugin.platform, searchQuery, type)
+                            },
+                        )
 
                         when {
-                            searchLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
-                            }
+                            searchLoading -> SharedListSkeleton(rows = 6)
                             searchError -> SharedRetryCard(
                                 message = stringResource(Res.string.error_plugin_source),
                                 onRetry = { runSearch(currentPlugin.platform, searchQuery, searchType) },
@@ -673,12 +628,8 @@ internal fun MusicSheetCard(
 ) {
     Column(
         modifier = modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(2.dp),
+            .sharedPressable(onClick = onClick, hoverShape = RoundedCornerShape(14.dp))
+            .padding(4.dp),
     ) {
         SharedArtworkImage(
             url = sheet.coverUrl,
@@ -722,21 +673,27 @@ fun SharedSongRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                )
-                .padding(vertical = 10.dp, horizontal = 4.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
+                .padding(vertical = 10.dp, horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = indexLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = if (isCurrent) colors.primary else colors.onSurfaceVariant,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+            Box(
                 modifier = Modifier.width(34.dp),
-            )
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (isCurrent) {
+                    SharedPlayingBars(
+                        modifier = Modifier.size(SharedPlayingMarkSize),
+                        color = colors.primary,
+                    )
+                } else {
+                    Text(
+                        text = indexLabel,
+                        style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
             SharedArtworkImage(
                 url = song.artwork,
                 shape = RoundedCornerShape(8.dp),
@@ -769,7 +726,7 @@ fun SharedSongRow(
                 if (meta.isNotBlank()) {
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -785,10 +742,7 @@ fun SharedSongRow(
                 )
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 88.dp),
-            color = colors.outlineVariant.copy(alpha = 0.24f),
-        )
+        SharedMediaHairlineDivider(startIndent = 88.dp)
     }
 }
 
@@ -804,12 +758,8 @@ private fun MusicMediaRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                )
-                .padding(vertical = 8.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SharedArtworkImage(
@@ -838,9 +788,6 @@ private fun MusicMediaRow(
                 }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 60.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-        )
+        SharedMediaHairlineDivider(startIndent = 60.dp)
     }
 }

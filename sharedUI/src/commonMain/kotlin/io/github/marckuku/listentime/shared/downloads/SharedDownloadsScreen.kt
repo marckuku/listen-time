@@ -1,7 +1,5 @@
 package io.github.marckuku.listentime.shared.downloads
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,9 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.download.DownloadTask
 import io.github.marckuku.listentime.core.download.song
@@ -49,7 +46,12 @@ import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
-import io.github.marckuku.listentime.shared.book.BookFilterPill
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.download_error_file_missing
@@ -164,40 +166,29 @@ fun SharedDownloadsScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BookFilterPill(
-                label = stringResource(
-                    Res.string.downloads_tab_count,
-                    stringResource(Res.string.downloads_tab_done),
-                    completed.size,
-                ),
-                selected = activeTab == DownloadsTab.Done,
-                onClick = { activeTab = DownloadsTab.Done },
-            )
-            BookFilterPill(
-                label = stringResource(
-                    Res.string.downloads_tab_count,
-                    stringResource(Res.string.downloads_tab_active),
-                    active.size,
-                ),
-                selected = activeTab == DownloadsTab.Active,
-                onClick = { activeTab = DownloadsTab.Active },
-            )
-        }
+        val palette = rememberSharedSettingsPalette()
+        SharedScrollingTabs(
+            labels = listOf(
+                stringResource(Res.string.downloads_tab_count, stringResource(Res.string.downloads_tab_done), completed.size),
+                stringResource(Res.string.downloads_tab_count, stringResource(Res.string.downloads_tab_active), active.size),
+            ),
+            selected = if (activeTab == DownloadsTab.Done) 0 else 1,
+            onSelect = { activeTab = if (it == 0) DownloadsTab.Done else DownloadsTab.Active },
+        )
 
         if (activeTab == DownloadsTab.Done && hasEpisodes && hasSongs) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BookFilterPill(
+                SharedBrowseChip(
                     label = stringResource(Res.string.library_filter_all),
                     selected = effectiveFilter == DoneKindFilter.All,
                     onClick = { kindFilter = DoneKindFilter.All },
                 )
-                BookFilterPill(
+                SharedBrowseChip(
                     label = stringResource(Res.string.library_filter_listen),
                     selected = effectiveFilter == DoneKindFilter.Episode,
                     onClick = { kindFilter = DoneKindFilter.Episode },
                 )
-                BookFilterPill(
+                SharedBrowseChip(
                     label = stringResource(Res.string.library_filter_music),
                     selected = effectiveFilter == DoneKindFilter.Song,
                     onClick = { kindFilter = DoneKindFilter.Song },
@@ -218,7 +209,7 @@ fun SharedDownloadsScreen(
             if (visible.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = palette.cardSurface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -230,17 +221,14 @@ fun SharedDownloadsScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 84.dp),
+                    contentPadding = PaddingValues(bottom = 112.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(visible, key = { it.trackId }) { task ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
+                                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) {
                                     if (task.kind == ContentKind.Song) {
                                         task.song()?.let(onPlayOfflineSong)
                                     } else {
@@ -262,7 +250,7 @@ fun SharedDownloadsScreen(
                                         onPlayOfflineEpisode(album, track)
                                     }
                                 }
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             SharedArtworkImage(
@@ -293,7 +281,7 @@ fun SharedDownloadsScreen(
                                 }
                                 Text(
                                     text = sub,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    style = MaterialTheme.typography.bodySmall.sharedTabular(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -308,10 +296,7 @@ fun SharedDownloadsScreen(
                                 )
                             }
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 58.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                        )
+                        SharedMediaHairlineDivider(startIndent = 58.dp)
                     }
                 }
             }
@@ -319,7 +304,7 @@ fun SharedDownloadsScreen(
             if (active.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = palette.cardSurface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -426,10 +411,7 @@ fun SharedDownloadsScreen(
                                 )
                             }
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 56.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                        )
+                        SharedMediaHairlineDivider(startIndent = 56.dp)
                     }
                 }
             }
@@ -437,7 +419,7 @@ fun SharedDownloadsScreen(
     }
 
     deleteCandidate?.let { task ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { deleteCandidate = null },
             title = {
                 Text(

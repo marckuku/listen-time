@@ -1,7 +1,5 @@
 package io.github.marckuku.listentime.shared.library
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,9 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.media.BookmarkEntry
 import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.media.UserSheet
@@ -52,8 +49,18 @@ import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
-import io.github.marckuku.listentime.shared.book.BookFilterPill
 import io.github.marckuku.listentime.shared.formatDockTime
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
+import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -155,26 +162,20 @@ fun SharedLibraryScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BookFilterPill(
-                label = stringResource(Res.string.library_tab_recent),
-                selected = activeTab == LibraryTab.Recent,
-                onClick = { activeTab = LibraryTab.Recent },
-            )
-            BookFilterPill(
-                label = stringResource(Res.string.library_tab_music),
-                selected = activeTab == LibraryTab.Music,
-                onClick = {
-                    activeTab = LibraryTab.Music
-                    musicView = MusicCollectionView.Root
-                },
-            )
-            BookFilterPill(
-                label = stringResource(Res.string.library_tab_bookmarks),
-                selected = activeTab == LibraryTab.Bookmarks,
-                onClick = { activeTab = LibraryTab.Bookmarks },
-            )
-        }
+        val tabs = listOf(
+            LibraryTab.Recent to stringResource(Res.string.library_tab_recent),
+            LibraryTab.Music to stringResource(Res.string.library_tab_music),
+            LibraryTab.Bookmarks to stringResource(Res.string.library_tab_bookmarks),
+        )
+        SharedScrollingTabs(
+            labels = tabs.map { it.second },
+            selected = tabs.indexOfFirst { it.first == activeTab }.coerceAtLeast(0),
+            onSelect = { idx ->
+                val next = tabs[idx].first
+                activeTab = next
+                if (next == LibraryTab.Music) musicView = MusicCollectionView.Root
+            },
+        )
 
         Spacer(Modifier.height(12.dp))
 
@@ -186,17 +187,17 @@ fun SharedLibraryScreen(
 
                 if (hasEpisodes && hasSongs) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BookFilterPill(
+                        SharedBrowseChip(
                             label = stringResource(Res.string.library_filter_all),
                             selected = effectiveFilter == RecentFilter.All,
                             onClick = { recentFilter = RecentFilter.All },
                         )
-                        BookFilterPill(
+                        SharedBrowseChip(
                             label = stringResource(Res.string.library_filter_listen),
                             selected = effectiveFilter == RecentFilter.Listen,
                             onClick = { recentFilter = RecentFilter.Listen },
                         )
-                        BookFilterPill(
+                        SharedBrowseChip(
                             label = stringResource(Res.string.library_filter_music),
                             selected = effectiveFilter == RecentFilter.Music,
                             onClick = { recentFilter = RecentFilter.Music },
@@ -231,12 +232,8 @@ fun SharedLibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { onResumeRecord(record) },
-                                    )
-                                    .padding(vertical = 10.dp),
+                                    .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) { onResumeRecord(record) }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SharedArtworkImage(
@@ -251,14 +248,25 @@ fun SharedLibraryScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = record.trackTitle,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (isPlaying) {
+                                            SharedPlayingBars(
+                                                modifier = Modifier.size(SharedPlayingMarkSize),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        Text(
+                                            text = record.trackTitle,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     val meta = buildString {
                                         if (record.albumTitle.isNotBlank()) append(record.albumTitle)
                                         if (record.positionMs > 0L) {
@@ -269,7 +277,7 @@ fun SharedLibraryScreen(
                                     if (meta.isNotBlank()) {
                                         Text(
                                             text = meta,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            style = MaterialTheme.typography.bodySmall.sharedTabular(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -289,10 +297,7 @@ fun SharedLibraryScreen(
                                     )
                                 }
                             }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 60.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                            )
+                            SharedMediaHairlineDivider(startIndent = 60.dp)
                         }
                     }
                 }
@@ -307,15 +312,16 @@ fun SharedLibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             item(key = "liked_card") {
+                                val palette = rememberSharedSettingsPalette()
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = palette.cardSurface,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) { musicView = MusicCollectionView.Liked },
+                                        .sharedPressable(
+                                            hoverShape = RoundedCornerShape(16.dp),
+                                            onClick = { musicView = MusicCollectionView.Liked },
+                                        ),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(14.dp),
@@ -370,11 +376,10 @@ fun SharedLibraryScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { musicView = MusicCollectionView.CustomSheet(sheet.id) }
-                                            .padding(vertical = 8.dp),
+                                            .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) {
+                                                musicView = MusicCollectionView.CustomSheet(sheet.id)
+                                            }
+                                            .padding(vertical = 8.dp, horizontal = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         SharedArtworkImage(
@@ -394,7 +399,7 @@ fun SharedLibraryScreen(
                                             )
                                             Text(
                                                 text = stringResource(Res.string.library_liked_count, sheet.songs.size),
-                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                style = MaterialTheme.typography.bodySmall.sharedTabular(),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
@@ -407,10 +412,7 @@ fun SharedLibraryScreen(
                                             )
                                         }
                                     }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 60.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                                    )
+                                    SharedMediaHairlineDivider(startIndent = 60.dp)
                                 }
                             }
 
@@ -427,11 +429,10 @@ fun SharedLibraryScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { onOpenStarredSheet(sheet) }
-                                            .padding(vertical = 8.dp),
+                                            .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) {
+                                                onOpenStarredSheet(sheet)
+                                            }
+                                            .padding(vertical = 8.dp, horizontal = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         SharedArtworkImage(
@@ -465,10 +466,7 @@ fun SharedLibraryScreen(
                                             )
                                         }
                                     }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 60.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                                    )
+                                    SharedMediaHairlineDivider(startIndent = 60.dp)
                                 }
                             }
                         }
@@ -515,12 +513,8 @@ fun SharedLibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { onOpenBookmark(bm) },
-                                    )
-                                    .padding(vertical = 10.dp),
+                                    .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) { onOpenBookmark(bm) }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 SharedArtworkImage(
@@ -544,7 +538,7 @@ fun SharedLibraryScreen(
                                     }
                                     Text(
                                         text = sub,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -560,10 +554,7 @@ fun SharedLibraryScreen(
                                     }
                                 }
                             }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 60.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                            )
+                            SharedMediaHairlineDivider(startIndent = 60.dp)
                         }
                     }
                 }
@@ -572,26 +563,29 @@ fun SharedLibraryScreen(
     }
 
     if (showCreateSheetDialog) {
-        AlertDialog(
+        fun submitCreateSheet() {
+            if (newSheetName.isBlank()) return
+            graph.musicLibrary.createSheet(newSheetName.trim())
+            newSheetName = ""
+            showCreateSheetDialog = false
+        }
+        XmAlertDialog(
             onDismissRequest = { showCreateSheetDialog = false },
             title = { Text(stringResource(Res.string.library_sheet_new)) },
             text = {
-                OutlinedTextField(
+                SharedXmTextField(
                     value = newSheetName,
                     onValueChange = { newSheetName = it },
-                    placeholder = { Text(stringResource(Res.string.library_sheet_name)) },
-                    singleLine = true,
+                    placeholder = stringResource(Res.string.library_sheet_name),
+                    imeAction = ImeAction.Done,
+                    onImeAction = ::submitCreateSheet,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 Button(
                     enabled = newSheetName.isNotBlank(),
-                    onClick = {
-                        graph.musicLibrary.createSheet(newSheetName.trim())
-                        newSheetName = ""
-                        showCreateSheetDialog = false
-                    },
+                    onClick = ::submitCreateSheet,
                 ) {
                     Text(stringResource(Res.string.library_sheet_create))
                 }
@@ -605,7 +599,7 @@ fun SharedLibraryScreen(
     }
 
     deleteSheetCandidate?.let { sheet ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { deleteSheetCandidate = null },
             title = { Text(stringResource(Res.string.library_sheet_delete)) },
             text = { Text(sheet.name) },
@@ -646,9 +640,11 @@ private fun MusicSongCollectionPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(SharedIcons.Outlined.ArrowBack, contentDescription = stringResource(Res.string.action_back))
-            }
+            SharedTopGlassIconButton(
+                icon = SharedIcons.Outlined.ArrowBack,
+                contentDescription = stringResource(Res.string.action_back),
+                onClick = onBack,
+            )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -666,7 +662,7 @@ private fun MusicSongCollectionPane(
             LibraryEmptyCard(stringResource(Res.string.library_sheets_empty))
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 92.dp),
+                contentPadding = PaddingValues(bottom = 112.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(songs, key = { it.key }) { song ->
@@ -674,11 +670,8 @@ private fun MusicSongCollectionPane(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onPlaySong(song, songs) }
-                            .padding(vertical = 10.dp),
+                            .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) { onPlaySong(song, songs) }
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SharedArtworkImage(
@@ -689,14 +682,25 @@ private fun MusicSongCollectionPane(
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (playing) {
+                                    SharedPlayingBars(
+                                        modifier = Modifier.size(SharedPlayingMarkSize),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Text(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             val sub = listOfNotNull(
                                 song.artist.takeIf { it.isNotBlank() },
                                 song.album.takeIf { it.isNotBlank() },
@@ -720,10 +724,7 @@ private fun MusicSongCollectionPane(
                             )
                         }
                     }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 58.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                    )
+                    SharedMediaHairlineDivider(startIndent = 58.dp)
                 }
             }
         }
@@ -732,9 +733,10 @@ private fun MusicSongCollectionPane(
 
 @Composable
 private fun LibraryEmptyCard(message: String) {
+    val palette = rememberSharedSettingsPalette()
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = palette.cardSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.padding(20.dp)) {

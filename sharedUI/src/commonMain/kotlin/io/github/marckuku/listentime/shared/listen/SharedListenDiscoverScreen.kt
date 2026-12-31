@@ -1,7 +1,5 @@
 package io.github.marckuku.listentime.shared.listen
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,15 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +67,17 @@ import io.github.marckuku.listentime.shared.generated.resources.search_kind_all
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_anchor
 import io.github.marckuku.listentime.shared.generated.resources.search_kind_track
 import io.github.marckuku.listentime.shared.generated.resources.search_submit
+import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedListSkeleton
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -100,12 +103,20 @@ fun SharedListenDiscoverScreen(
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalWindowSpec.current
+    val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
+    val searchFocusRequester = remember { FocusRequester() }
     var mode by rememberSaveable { mutableStateOf(SharedDiscoverMode.Recommend) }
 
     LaunchedEffect(searchTriggerNonce) {
         if (searchTriggerNonce > 0) {
             mode = SharedDiscoverMode.Search
+        }
+    }
+
+    LaunchedEffect(mode, searchTriggerNonce) {
+        if (mode == SharedDiscoverMode.Search) {
+            runCatching { searchFocusRequester.requestFocus() }
         }
     }
 
@@ -259,7 +270,7 @@ fun SharedListenDiscoverScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Mode header row: Recommend / Categories / Rankings + Search action
+        // Mode header row: Recommend / Categories / Rankings + Search glass icon
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -267,77 +278,57 @@ fun SharedListenDiscoverScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SharedModePill(
-                label = stringResource(Res.string.discover_mode_recommend),
-                selected = mode == SharedDiscoverMode.Recommend,
-                onClick = { mode = SharedDiscoverMode.Recommend },
-            )
-            SharedModePill(
-                label = stringResource(Res.string.discover_mode_categories),
-                selected = mode == SharedDiscoverMode.Categories,
-                onClick = { mode = SharedDiscoverMode.Categories },
-            )
-            SharedModePill(
-                label = stringResource(Res.string.discover_mode_rankings),
-                selected = mode == SharedDiscoverMode.Rankings,
-                onClick = { mode = SharedDiscoverMode.Rankings },
+            SharedModeSwitch(
+                items = listOf(
+                    SharedDiscoverMode.Recommend,
+                    SharedDiscoverMode.Categories,
+                    SharedDiscoverMode.Rankings,
+                ),
+                selected = mode,
+                label = { item ->
+                    when (item) {
+                        SharedDiscoverMode.Recommend -> stringResource(Res.string.discover_mode_recommend)
+                        SharedDiscoverMode.Categories -> stringResource(Res.string.discover_mode_categories)
+                        SharedDiscoverMode.Rankings -> stringResource(Res.string.discover_mode_rankings)
+                        SharedDiscoverMode.Search -> stringResource(Res.string.search_submit)
+                    }
+                },
+                onSelect = { mode = it },
             )
             Spacer(Modifier.weight(1f))
-            Surface(
-                shape = CircleShape,
-                color = if (mode == SharedDiscoverMode.Search) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
+            SharedTopGlassIconButton(
+                icon = SharedIcons.Outlined.Search,
+                contentDescription = stringResource(Res.string.search_submit),
+                active = mode == SharedDiscoverMode.Search,
+                onClick = {
+                    mode = if (mode == SharedDiscoverMode.Search) SharedDiscoverMode.Recommend else SharedDiscoverMode.Search
                 },
-            ) {
-                IconButton(
-                    onClick = {
-                        mode = if (mode == SharedDiscoverMode.Search) SharedDiscoverMode.Recommend else SharedDiscoverMode.Search
-                    },
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.Search,
-                        contentDescription = stringResource(Res.string.search_submit),
-                        tint = if (mode == SharedDiscoverMode.Search) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+            )
         }
 
         when (mode) {
             SharedDiscoverMode.Recommend -> {
                 if (channels.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(channels, key = { it.pageId }) { ch ->
-                            SharedModePill(
-                                label = ch.title,
-                                selected = ch.pageId == selectedPageId,
-                                onClick = {
-                                    selectedTabId = null
-                                    loadHome(ch.pageId, null)
-                                },
-                            )
-                        }
-                    }
+                    val selectedChannelIdx = channels.indexOfFirst { it.pageId == selectedPageId }.coerceAtLeast(0)
+                    SharedScrollingTabs(
+                        labels = channels.map { it.title },
+                        selected = selectedChannelIdx,
+                        onSelect = { idx ->
+                            val ch = channels.getOrNull(idx) ?: return@SharedScrollingTabs
+                            selectedTabId = null
+                            loadHome(ch.pageId, null)
+                        },
+                        contentPadding = PaddingValues(horizontal = spec.pagePadding),
+                    )
                 }
                 val subTabs = homeContent?.tabs.orEmpty()
                 if (subTabs.isNotEmpty()) {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(subTabs, key = { it.tabId }) { tab ->
-                            SharedModePill(
+                            SharedBrowseChip(
                                 label = tab.title,
                                 selected = tab.tabId == selectedTabId,
                                 onClick = {
@@ -351,9 +342,10 @@ fun SharedListenDiscoverScreen(
 
                 when {
                     homeLoading && homeContent == null -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
                     }
                     homeError != null && homeContent == null -> {
                         Box(Modifier.padding(spec.pagePadding)) {
@@ -422,13 +414,13 @@ fun SharedListenDiscoverScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = spec.pagePadding, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        IconButton(onClick = { selectedChannel = null; categoryAlbums = emptyList() }) {
-                            Icon(
-                                SharedIcons.Outlined.ArrowBack,
-                                contentDescription = stringResource(Res.string.action_back),
-                            )
-                        }
+                        SharedTopGlassIconButton(
+                            icon = SharedIcons.Outlined.ArrowBack,
+                            contentDescription = stringResource(Res.string.action_back),
+                            onClick = { selectedChannel = null; categoryAlbums = emptyList() },
+                        )
                         Text(
                             text = activeChannel.title,
                             style = MaterialTheme.typography.titleMedium,
@@ -436,9 +428,10 @@ fun SharedListenDiscoverScreen(
                         )
                     }
                     if (categoryLoading) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
                     } else if (categoryError != null) {
                         Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
@@ -476,9 +469,10 @@ fun SharedListenDiscoverScreen(
                     }
                 } else {
                     when {
-                        categoryLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        categoryLoading -> SharedListSkeleton(
+                            modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                            rows = 6,
+                        )
                         categoryError != null -> Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
                                 message = stringResource(listenErrorRes(categoryError)),
@@ -510,13 +504,13 @@ fun SharedListenDiscoverScreen(
                                             for (ch in rowChannels) {
                                                 Surface(
                                                     shape = RoundedCornerShape(14.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    color = palette.cardSurface,
                                                     modifier = Modifier
                                                         .weight(1f)
-                                                        .clickable(
-                                                            interactionSource = remember { MutableInteractionSource() },
-                                                            indication = null,
-                                                        ) { loadCategoryChannel(group.id, ch) },
+                                                        .sharedPressable(
+                                                            hoverShape = RoundedCornerShape(14.dp),
+                                                            onClick = { loadCategoryChannel(group.id, ch) },
+                                                        ),
                                                 ) {
                                                     Text(
                                                         text = ch.title,
@@ -539,29 +533,25 @@ fun SharedListenDiscoverScreen(
 
             SharedDiscoverMode.Rankings -> {
                 if (rankCategories.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(rankCategories, key = { it.id }) { cat ->
-                            SharedModePill(
-                                label = cat.title,
-                                selected = cat.id == selectedRankCategoryId,
-                                onClick = {
-                                    selectedRankCategoryId = cat.id
-                                    loadRankings(cat.tabs.firstOrNull()?.rankingId)
-                                },
-                            )
-                        }
-                    }
+                    val selectedRankCatIdx = rankCategories.indexOfFirst { it.id == selectedRankCategoryId }.coerceAtLeast(0)
+                    SharedScrollingTabs(
+                        labels = rankCategories.map { it.title },
+                        selected = selectedRankCatIdx,
+                        onSelect = { idx ->
+                            val cat = rankCategories.getOrNull(idx) ?: return@SharedScrollingTabs
+                            selectedRankCategoryId = cat.id
+                            loadRankings(cat.tabs.firstOrNull()?.rankingId)
+                        },
+                        contentPadding = PaddingValues(horizontal = spec.pagePadding),
+                    )
                     val activeTabs = rankCategories.firstOrNull { it.id == selectedRankCategoryId }?.tabs.orEmpty()
                     if (activeTabs.size > 1) {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(activeTabs, key = { it.rankingId }) { tab ->
-                                SharedModePill(
+                                SharedBrowseChip(
                                     label = tab.title,
                                     selected = tab.rankingId == selectedRankingId,
                                     onClick = { loadRankings(tab.rankingId) },
@@ -572,9 +562,10 @@ fun SharedListenDiscoverScreen(
                 }
 
                 when {
-                    rankLoading && rankBlocks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    rankLoading && rankBlocks.isEmpty() -> SharedListSkeleton(
+                        modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 8.dp),
+                        rows = 6,
+                    )
                     rankError != null && rankBlocks.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
                         SharedRetryCard(
                             message = stringResource(listenErrorRes(rankError)),
@@ -626,51 +617,30 @@ fun SharedListenDiscoverScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(stringResource(Res.string.search_hint)) },
-                            singleLine = true,
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { searchQuery = ""; searchPage = null }) {
-                                        Icon(
-                                            SharedIcons.Outlined.Close,
-                                            contentDescription = stringResource(Res.string.search_clear),
-                                        )
-                                    }
-                                }
-                            } else null,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { runSearch(searchQuery, searchKind) }) {
-                            Text(stringResource(Res.string.search_submit))
-                        }
-                    }
+                    SharedSearchFieldRow(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = stringResource(Res.string.search_hint),
+                        onSubmit = { runSearch(searchQuery, searchKind) },
+                        onClear = { searchPage = null },
+                        focusRequester = searchFocusRequester,
+                    )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val kinds = listOf(
-                            SearchKind.All to Res.string.search_kind_all,
-                            SearchKind.Album to Res.string.search_kind_album,
-                            SearchKind.Track to Res.string.search_kind_track,
-                            SearchKind.Anchor to Res.string.search_kind_anchor,
-                        )
-                        for ((kind, labelRes) in kinds) {
-                            SharedModePill(
-                                label = stringResource(labelRes),
-                                selected = searchKind == kind,
-                                onClick = {
-                                    searchKind = kind
-                                    if (searchQuery.isNotBlank()) runSearch(searchQuery, kind)
-                                },
-                            )
-                        }
-                    }
+                    val kinds = listOf(
+                        SearchKind.All to stringResource(Res.string.search_kind_all),
+                        SearchKind.Album to stringResource(Res.string.search_kind_album),
+                        SearchKind.Track to stringResource(Res.string.search_kind_track),
+                        SearchKind.Anchor to stringResource(Res.string.search_kind_anchor),
+                    )
+                    SharedScrollingTabs(
+                        labels = kinds.map { it.second },
+                        selected = kinds.indexOfFirst { it.first == searchKind }.coerceAtLeast(0),
+                        onSelect = { idx ->
+                            val kind = kinds[idx].first
+                            searchKind = kind
+                            if (searchQuery.isNotBlank()) runSearch(searchQuery, kind)
+                        },
+                    )
 
                     if (searchPage == null && !searchLoading && searchError == null) {
                         if (hotWords.isNotEmpty()) {
@@ -681,7 +651,7 @@ fun SharedListenDiscoverScreen(
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(hotWords) { word ->
-                                    SharedModePill(
+                                    SharedBrowseChip(
                                         label = word.display.ifBlank { word.word },
                                         selected = false,
                                         onClick = { runSearch(word.word, searchKind) },
@@ -690,9 +660,7 @@ fun SharedListenDiscoverScreen(
                             }
                         }
                     } else if (searchLoading) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        SharedListSkeleton(rows = 6)
                     } else if (searchError != null) {
                         SharedRetryCard(
                             message = stringResource(listenErrorRes(searchError)),
@@ -771,19 +739,18 @@ private fun RankedAlbumRow(
     album: Album,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(vertical = 8.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (rank != null) {
                 Text(
                     text = rank.toString(),
-                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.titleSmall.sharedTabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(32.dp),
@@ -814,10 +781,7 @@ private fun RankedAlbumRow(
                 }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = if (rank != null) 96.dp else 64.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-        )
+        SharedMediaHairlineDivider(startIndent = if (rank != null) 96.dp else 64.dp)
     }
 }
 
@@ -827,19 +791,18 @@ private fun RankedAnchorRow(
     anchor: AnchorProfile,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(vertical = 8.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (rank != null) {
                 Text(
                     text = rank.toString(),
-                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.titleSmall.sharedTabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(32.dp),
@@ -871,9 +834,6 @@ private fun RankedAnchorRow(
                 }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = if (rank != null) 90.dp else 58.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-        )
+        SharedMediaHairlineDivider(startIndent = if (rank != null) 90.dp else 58.dp)
     }
 }

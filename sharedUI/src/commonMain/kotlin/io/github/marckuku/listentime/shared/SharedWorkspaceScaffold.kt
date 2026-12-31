@@ -10,7 +10,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +81,10 @@ import io.github.marckuku.listentime.shared.generated.resources.nav_rail_collaps
 import io.github.marckuku.listentime.shared.generated.resources.nav_rail_expand
 import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
+import io.github.marckuku.listentime.shared.ui.SharedXmSwap
+import io.github.marckuku.listentime.shared.ui.animateSharedColor
+import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietSelectable
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -121,8 +127,10 @@ fun SharedWorkspaceScaffold(
     selectedId: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    railTopContent: (@Composable () -> Unit)? = null,
     immersiveContent: (@Composable () -> Unit)? = null,
     wideDock: (@Composable () -> Unit)? = null,
+    compactMiniPlayer: (@Composable () -> Unit)? = null,
     compactOverlay: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -147,6 +155,7 @@ fun SharedWorkspaceScaffold(
                     expanded = railExpanded,
                     canExpand = windowSpec.canExpandRail,
                     onToggleExpanded = { railOverride = !railExpanded },
+                    topContent = railTopContent,
                 )
             }
             Box(
@@ -155,25 +164,58 @@ fun SharedWorkspaceScaffold(
                     .fillMaxHeight(),
             ) {
                 content()
-                if (windowSpec.isDualPane && wideDock != null) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                            .padding(horizontal = 24.dp, vertical = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        wideDock()
+                when {
+                    windowSpec.isDualPane && wideDock != null -> {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                .padding(horizontal = 24.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            wideDock()
+                        }
                     }
-                } else if (compactOverlay != null) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        compactOverlay()
+                    !windowSpec.useSideNav -> {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            compactMiniPlayer?.invoke()
+                            SharedFloatingBottomBar(
+                                destinations = destinations,
+                                selectedId = selectedId,
+                                onSelect = onSelect,
+                            )
+                        }
+                    }
+                    compactMiniPlayer != null -> {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            compactMiniPlayer()
+                        }
+                    }
+                    compactOverlay != null -> {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            compactOverlay()
+                        }
                     }
                 }
             }
@@ -231,6 +273,7 @@ fun SharedNavigationRail(
     canExpand: Boolean,
     onToggleExpanded: () -> Unit,
     modifier: Modifier = Modifier,
+    topContent: (@Composable () -> Unit)? = null,
 ) {
     val animate = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
@@ -264,16 +307,18 @@ fun SharedNavigationRail(
             }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
             .width(width)
-            .padding(horizontal = 10.dp, vertical = 12.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
             .selectableGroup(),
         horizontalAlignment = if (effectiveExpanded) Alignment.Start else Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        topContent?.invoke()
+
         if (canExpand) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (effectiveExpanded) Arrangement.spacedBy(8.dp) else Arrangement.Center,
             ) {
@@ -308,8 +353,20 @@ fun SharedNavigationRail(
         destinations.forEach { destination ->
             key(destination.id) {
                 val active = destination.id == selectedId
-                val tint = if (active) colors.primary else colors.onSurfaceVariant
-                val pillBg = if (active) colors.primary.copy(alpha = if (isDark) 0.16f else 0.11f) else Color.Transparent
+                val hoverInteraction = remember { MutableInteractionSource() }
+                val hovered by hoverInteraction.collectIsHoveredAsState()
+                val tint = animateSharedColor(
+                    if (active) colors.primary else colors.onSurfaceVariant,
+                    label = "sharedRailTint",
+                )
+                val pillBg = animateSharedColor(
+                    when {
+                        active -> colors.primary.copy(alpha = if (isDark) 0.16f else 0.11f)
+                        hovered -> colors.onSurface.copy(alpha = 0.045f)
+                        else -> Color.Transparent
+                    },
+                    label = "sharedRailBg",
+                )
                 AnimatedContent(
                     targetState = effectiveExpanded,
                     transitionSpec = {
@@ -318,18 +375,16 @@ fun SharedNavigationRail(
                     },
                     label = "sharedRailItem",
                 ) { isExpanded ->
-                    val interaction = remember { MutableInteractionSource() }
                     if (isExpanded) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 46.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(pillBg)
-                                .selectable(
+                                .hoverable(hoverInteraction)
+                                .sharedQuietSelectable(
                                     selected = active,
-                                    interactionSource = interaction,
-                                    indication = null,
                                     role = Role.Tab,
                                     onClick = { onSelect(destination.id) },
                                 )
@@ -356,13 +411,12 @@ fun SharedNavigationRail(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 56.dp)
+                                .heightIn(min = 54.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(pillBg)
-                                .selectable(
+                                .hoverable(hoverInteraction)
+                                .sharedQuietSelectable(
                                     selected = active,
-                                    interactionSource = interaction,
-                                    indication = null,
                                     role = Role.Tab,
                                     onClick = { onSelect(destination.id) },
                                 )
@@ -389,6 +443,203 @@ fun SharedNavigationRail(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Static Liquid Glass floating bottom navigation capsule for `<600dp` compact windows (`ui.md` §3 & §4.1):
+ * 58dp height, 29dp radius, Outlined vs Filled icons, and zero active pill background.
+ */
+@Composable
+fun SharedFloatingBottomBar(
+    destinations: List<SharedNavItem>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val shape = RoundedCornerShape(29.dp)
+    val container = if (isDark) Color(0xEC1B1F25) else Color(0xF2FFFFFF)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.52f)
+    val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+
+    Surface(
+        modifier = modifier
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .height(58.dp)
+            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = isDark),
+        shape = shape,
+        color = container,
+        shadowElevation = 0.dp,
+        border = BorderStroke(0.5.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    val inset = 22.dp.toPx().coerceAtMost(size.width / 4f)
+                    val y = 0.75.dp.toPx()
+                    drawLine(
+                        color = topRim,
+                        start = Offset(inset, y),
+                        end = Offset(size.width - inset, y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+                .selectableGroup()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            destinations.forEach { destination ->
+                val active = destination.id == selectedId
+                val tint = animateSharedColor(
+                    if (active) colors.primary else colors.onSurfaceVariant,
+                    label = "sharedBottomNavTint",
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .sharedQuietSelectable(
+                            selected = active,
+                            role = Role.Tab,
+                            onClick = { onSelect(destination.id) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(
+                        imageVector = if (active) destination.selectedIcon else destination.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(21.dp),
+                        tint = tint,
+                    )
+                    Text(
+                        text = stringResource(destination.labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Static Liquid Glass floating compact mini player bar for `<840dp` windows. */
+@Composable
+fun SharedCompactMiniPlayer(
+    state: WideDockState,
+    artwork: @Composable () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val shape = RoundedCornerShape(22.dp)
+    val container = if (isDark) Color(0xEC1B1F25) else Color(0xF2FFFFFF)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.55f)
+    val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+
+    Surface(
+        modifier = modifier
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .height(54.dp)
+            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = isDark),
+        shape = shape,
+        color = container,
+        shadowElevation = 0.dp,
+        border = BorderStroke(0.5.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    val inset = 20.dp.toPx().coerceAtMost(size.width / 4f)
+                    val y = 0.75.dp.toPx()
+                    drawLine(
+                        color = topRim,
+                        start = Offset(inset, y),
+                        end = Offset(size.width - inset, y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .sharedPressable(onClick = onOpenPlayer)
+                    .padding(start = 8.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                artwork()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (state.subtitle.isNotBlank()) {
+                        Text(
+                            text = state.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                    if (state.isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.primary,
+                        )
+                    } else {
+                        SharedXmSwap(target = state.isPlaying) { playing ->
+                            Icon(
+                                imageVector = if (playing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (playing) Res.string.action_pause else Res.string.action_play,
+                                ),
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.primary,
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.QueueMusic,
+                        contentDescription = stringResource(Res.string.player_queue),
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                progress = { state.progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = colors.primary,
+                trackColor = colors.outlineVariant.copy(alpha = 0.25f),
+                drawStopIndicator = {},
+            )
         }
     }
 }

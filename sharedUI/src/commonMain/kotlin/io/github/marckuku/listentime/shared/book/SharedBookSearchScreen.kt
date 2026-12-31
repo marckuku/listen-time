@@ -1,7 +1,5 @@
 package io.github.marckuku.listentime.shared.book
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,25 +10,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,15 +31,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.book.model.AggregatedSearchBook
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.shared.AppGraph
-import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_clear
@@ -78,6 +74,7 @@ fun SharedBookSearchScreen(
 ) {
     val spec = LocalWindowSpec.current
     val scope = rememberCoroutineScope()
+    val searchFocusRequester = remember { FocusRequester() }
     val history by graph.books.searchHistory.collectAsState()
     val sources by graph.books.sources.collectAsState()
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
@@ -86,6 +83,10 @@ fun SharedBookSearchScreen(
     var submittedQuery by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf<SharedBookSearchProgress?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(Unit) {
+        runCatching { searchFocusRequester.requestFocus() }
+    }
 
     fun submit(keyword: String) {
         val trimmed = keyword.trim()
@@ -109,49 +110,19 @@ fun SharedBookSearchScreen(
             .fillMaxSize()
             .padding(horizontal = spec.pagePadding, vertical = 12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = SharedIcons.Outlined.ArrowBack,
-                    contentDescription = stringResource(Res.string.action_back),
-                )
-            }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text(stringResource(Res.string.book_search_hint)) },
-                leadingIcon = {
-                    Icon(SharedIcons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                searchJob?.cancel()
-                                query = ""
-                                submittedQuery = ""
-                                progress = null
-                            },
-                        ) {
-                            Icon(
-                                imageVector = SharedIcons.Outlined.Close,
-                                contentDescription = stringResource(Res.string.action_clear),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(22.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit(query) }),
-                modifier = Modifier.weight(1f),
-            )
-        }
+        SharedSearchFieldRow(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = stringResource(Res.string.book_search_hint),
+            onSubmit = { submit(query) },
+            onBack = onBack,
+            onClear = {
+                searchJob?.cancel()
+                submittedQuery = ""
+                progress = null
+            },
+            focusRequester = searchFocusRequester,
+        )
 
         val currentProgress = progress
         if (currentProgress != null && !currentProgress.done && currentProgress.totalSources > 0) {
@@ -241,10 +212,7 @@ fun SharedBookSearchScreen(
                                 onOpenBook(book)
                             },
                         )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 66.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                        )
+                        SharedMediaHairlineDivider(startIndent = 66.dp)
                     }
                 }
             }
@@ -257,18 +225,15 @@ private fun BookSearchResultRow(
     item: AggregatedSearchBook,
     onClick: () -> Unit,
 ) {
+    val palette = rememberSharedSettingsPalette()
     val previewBook = remember(item) {
         item.primary.toBook().copy(coverUrl = item.coverUrl ?: item.primary.coverUrl)
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(vertical = 12.dp),
+            .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.Top,
     ) {
         BookCoverTile(
@@ -291,7 +256,7 @@ private fun BookSearchResultRow(
                 )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = palette.softSurface,
                 ) {
                     Text(
                         text = if (item.origins.size > 1) {

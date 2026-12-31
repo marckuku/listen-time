@@ -11,19 +11,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,9 +39,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.account.AccountSummary
 import io.github.marckuku.listentime.core.account.AccountsState
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_add
 import io.github.marckuku.listentime.shared.generated.resources.account_empty
@@ -94,6 +101,7 @@ fun SharedXimalayaAccountPanel(
     modifier: Modifier = Modifier,
 ) {
     val state by graph.accounts.state.collectAsState()
+    val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
 
     var showImport by rememberSaveable { mutableStateOf(false) }
@@ -161,8 +169,8 @@ fun SharedXimalayaAccountPanel(
         if (showImport) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
+                color = palette.cardSurface,
+                modifier = Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth(),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -178,10 +186,10 @@ fun SharedXimalayaAccountPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    SharedXmTextField(
                         value = importText,
                         onValueChange = { importText = it },
-                        label = { Text(stringResource(Res.string.account_login_info)) },
+                        label = stringResource(Res.string.account_login_info),
                         visualTransformation = if (showRawInput) VisualTransformation.None else PasswordVisualTransformation(),
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
@@ -277,33 +285,31 @@ fun SharedXimalayaAccountPanel(
                         )
                     }
                 } else {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(Res.string.reward_auto),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    text = stringResource(Res.string.reward_auto_summary),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
+                    SharedSplicedSettingsGroup {
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.AutoAwesome,
+                                tone = SharedSettingsTone.Amber,
+                                title = stringResource(Res.string.reward_auto),
+                                supporting = stringResource(Res.string.reward_auto_summary),
                                 checked = current.autoClaim,
                                 enabled = !busy,
-                                onCheckedChange = { enabled ->
+                                onClick = {
                                     scope.launch {
-                                        runCatching { graph.accounts.setAutoClaim(enabled) }
+                                        runCatching { graph.accounts.setAutoClaim(!current.autoClaim) }
                                     }
+                                },
+                                trailing = {
+                                    SharedXmSwitch(
+                                        checked = current.autoClaim,
+                                        enabled = !busy,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch {
+                                                runCatching { graph.accounts.setAutoClaim(enabled) }
+                                            }
+                                        },
+                                    )
                                 },
                             )
                         }
@@ -353,7 +359,7 @@ fun SharedXimalayaAccountPanel(
     }
 
     pendingClaim?.let { target ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { pendingClaim = null },
             title = { Text(stringResource(Res.string.reward_claim_title)) },
             text = { Text(stringResource(Res.string.reward_claim_detail, target.uid)) },
@@ -388,7 +394,7 @@ fun SharedXimalayaAccountPanel(
     }
 
     pendingRemove?.let { target ->
-        AlertDialog(
+        XmAlertDialog(
             onDismissRequest = { pendingRemove = null },
             title = { Text(stringResource(Res.string.account_remove_title)) },
             text = { Text(stringResource(Res.string.account_remove_detail, target.uid)) },
@@ -434,6 +440,7 @@ private fun AccountSummaryCard(
     onClaim: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val palette = rememberSharedSettingsPalette()
     val totalMinutes = (account.quota.remainingSeconds / 60L).coerceAtLeast(0L)
     val quotaText = if (totalMinutes == 0L) {
         stringResource(Res.string.account_quota_less_minute)
@@ -443,7 +450,7 @@ private fun AccountSummaryCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = palette.cardSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -458,7 +465,7 @@ private fun AccountSummaryCard(
                     ) {
                         Text(
                             text = account.uid,
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.titleSmall.sharedTabular(),
                             fontWeight = FontWeight.SemiBold,
                         )
                         if (account.primary) {
@@ -477,7 +484,7 @@ private fun AccountSummaryCard(
                     }
                     Text(
                         text = stringResource(Res.string.account_quota_value, quotaText),
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (account.expired) {
@@ -504,13 +511,18 @@ private fun AccountSummaryCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!account.primary) {
-                    OutlinedButton(onClick = onSetPrimary, enabled = !busy) {
-                        Text(stringResource(Res.string.account_make_primary))
-                    }
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.account_make_primary),
+                        neutral = true,
+                        enabled = !busy,
+                        onClick = onSetPrimary,
+                    )
                 }
-                OutlinedButton(onClick = onClaim, enabled = !busy) {
-                    Text(stringResource(Res.string.reward_claim))
-                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.reward_claim),
+                    enabled = !busy,
+                    onClick = onClaim,
+                )
             }
         }
     }
