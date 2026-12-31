@@ -979,6 +979,23 @@ fun WindowScope.DesktopAppRoot(
                                             )
                                             playback.playEpisode(album, track, listOf(track), startPositionMs = bm.positionMs)
                                         },
+                                        onOpenAlbum = { album ->
+                                            onSelectTab(DesktopTab.Discover)
+                                            onPushListenRoute(DesktopListenRoute.AlbumDetail(album.id))
+                                        },
+                                        onPlayTrack = { track, positionMs ->
+                                            val album = Album(
+                                                id = track.albumId.ifBlank { track.id },
+                                                title = track.albumTitle.ifBlank { track.title },
+                                                artist = track.artist,
+                                                coverUrl = track.coverUrl,
+                                            )
+                                            playback.playEpisode(album, track, listOf(track), startPositionMs = positionMs)
+                                        },
+                                        onOpenAccounts = {
+                                            onSelectTab(DesktopTab.Me)
+                                            onSelectMeSection(DesktopMeSection.Listen)
+                                        },
                                     )
 
                                     DesktopTab.Me -> DesktopMePane(
