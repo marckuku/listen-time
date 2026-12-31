@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -302,6 +303,8 @@ fun SharedBookReaderScreen(
     var chapterSwitching by remember(book.bookUrl) { mutableStateOf(false) }
     var loadError by remember(book.bookUrl) { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
+    var lastRefresh by remember(book.bookUrl) { mutableIntStateOf(0) }
+    var chaptersReloadNonce by remember(book.bookUrl) { mutableIntStateOf(0) }
 
     // Scroll-mode continuous chapter stream
     var scrollChapters by remember(book.bookUrl) {
@@ -422,22 +425,35 @@ fun SharedBookReaderScreen(
     }
 
     // Load chapter list once per book/source and warm local cache asynchronously.
-    LaunchedEffect(book.bookUrl) {
+    LaunchedEffect(book.bookUrl, chaptersReloadNonce) {
+        if (chapters.isEmpty()) {
+            loading = true
+        }
+        loadError = false
         graph.books.markBookOpened(book.bookUrl)
         graph.books.warmCache(book, chapterIndex)
-        graph.books.loadChapters(book, forceRefresh = false).onSuccess { loaded ->
+        graph.books.loadChapters(book, forceRefresh = chaptersReloadNonce > 0).onSuccess { loaded ->
             if (loaded.isNotEmpty()) {
                 chapters = loaded
                 val safeIdx = chapterIndex.coerceIn(0, loaded.lastIndex)
                 if (safeIdx != chapterIndex) chapterIndex = safeIdx
+            } else if (chapters.isEmpty()) {
+                loading = false
+                loadError = true
+            }
+        }.onFailure {
+            if (chapters.isEmpty()) {
+                loading = false
+                loadError = true
             }
         }
     }
 
-    // Load active chapter content: sync memory peek -> disk cache -> network, never blanking during chapter switches.
+    // Load active chapter content: sync memory peek -> disk cache -> network, aligning loading states with mobile.
     LaunchedEffect(book.bookUrl, chapters, chapterIndex, reloadNonce, purificationEnabled) {
         val current = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
-        val force = reloadNonce > 0
+        val force = reloadNonce > 0 && reloadNonce != lastRefresh
+        lastRefresh = reloadNonce
         loadError = false
 
         var resolved: LoadedChapterContent? = null
@@ -452,21 +468,29 @@ fun SharedBookReaderScreen(
             loading = false
             chapterSwitching = false
         } else {
-            if (displayedChapter == null) {
-                loading = true
-            } else {
-                chapterSwitching = true
-            }
             val diskCached = if (!force) {
                 graph.books.readCachedChapterText(book, current)?.toLoadedChapter(current.index, current.title)
             } else null
 
-            val finalContent = diskCached ?: graph.books.loadChapterText(
-                book = book,
-                chapter = current,
-                chapters = chapters,
-                forceRefresh = force,
-            ).getOrNull()?.toLoadedChapter(current.index, current.title)
+            val finalContent = if (diskCached != null) {
+                diskCached
+            } else {
+                if (!force && displayedChapter?.index != current.index) {
+                    // Uncached target chapter: immediately transition to the centered mobile-style loading screen.
+                    displayedChapter = null
+                    scrollChapters = emptyList()
+                    loading = true
+                } else if (displayedChapter == null) {
+                    loading = true
+                }
+                chapterSwitching = true
+                graph.books.loadChapterText(
+                    book = book,
+                    chapter = current,
+                    chapters = chapters,
+                    forceRefresh = force,
+                ).getOrNull()?.toLoadedChapter(current.index, current.title)
+            }
 
             if (finalContent != null) {
                 displayedChapter = finalContent
@@ -530,19 +554,39 @@ fun SharedBookReaderScreen(
     fun jumpToChapter(targetIdx: Int, endOfChapter: Boolean = false) {
         if (chapters.isEmpty()) return
         val safe = targetIdx.coerceIn(0, chapters.lastIndex)
-        if (safe == chapterIndex && !endOfChapter) return
+        val step = if (safe >= chapterIndex) 1 else -1
+        var resolved = safe
+        while (resolved in chapters.indices && chapters[resolved].isVolume) {
+            resolved += step
+        }
+        if (resolved !in chapters.indices) return
+        if (displayedChapter?.index == resolved && !loadError && !endOfChapter) return
         jumpToLastPageOnLoad = endOfChapter
         targetCharPos = 0
-        chapterIndex = safe
-        // Reset scroll stream so jumping via TOC/slider opens cleanly at target chapter.
-        val peeked = graph.books.peekChapterText(book, chapters[safe])?.toLoadedChapter(safe, chapters[safe].title)
+        reloadNonce = 0
+        lastRefresh = 0
+        val targetCh = chapters[resolved]
+        val peeked = graph.books.peekChapterText(book, targetCh)?.toLoadedChapter(resolved, targetCh.title)
         if (peeked != null) {
             displayedChapter = peeked
             scrollChapters = listOf(peeked)
-            persistProgress(safe, 0, peeked.title)
-        } else {
+            loading = false
+            chapterSwitching = false
+            loadError = false
+            persistProgress(resolved, 0, peeked.title)
+        } else if (resolved !in cachedIndices) {
+            // Uncached chapter: jump immediately to the centered loading screen (matching Android BookReaderScreen).
+            displayedChapter = null
             scrollChapters = emptyList()
+            loading = true
+            chapterSwitching = true
+            loadError = false
+        } else {
+            // Cached on disk: let LaunchedEffect read disk quickly without flashing a loading screen.
+            scrollChapters = emptyList()
+            loadError = false
         }
+        chapterIndex = resolved
     }
 
     fun goAdjacentChapter(delta: Int, endOfChapter: Boolean = false): Boolean {
@@ -810,34 +854,80 @@ fun SharedBookReaderScreen(
                 CompositionLocalProvider(LocalTextToolbar provides customTextToolbar) {
                     val stageTopSafe = topSafeInset + if (topLeadingInset > 0.dp && !showPinnedToc) 26.dp else 0.dp
                     val curChapter = displayedChapter
+                    val targetChapterTitle = chapters.getOrNull(chapterIndex)?.title
                     when {
                         loading && curChapter == null -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.4.dp)
-                                Text(
-                                    text = stringResource(Res.string.book_reader_loading),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = paperFg.copy(alpha = 0.68f),
-                                )
-                            }
+                            ReaderChapterLoadingView(
+                                title = targetChapterTitle.orEmpty(),
+                                paperFg = paperFg,
+                                mutedFg = overlaySub,
+                                onTap = {
+                                    selectionPopup = null
+                                    if (panelMode != ReaderPanelMode.None) {
+                                        panelMode = ReaderPanelMode.None
+                                    } else {
+                                        menusVisible = !menusVisible
+                                    }
+                                },
+                            )
                         }
                         loadError && curChapter == null -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) {
+                                        detectTapGestures {
+                                            selectionPopup = null
+                                            if (panelMode != ReaderPanelMode.None) {
+                                                panelMode = ReaderPanelMode.None
+                                            } else {
+                                                menusVisible = !menusVisible
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 32.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = stringResource(Res.string.book_reader_load_failed),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = paperFg.copy(alpha = 0.78f),
-                                )
-                                Button(onClick = { reloadNonce++ }) {
-                                    Text(stringResource(Res.string.action_retry))
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    targetChapterTitle?.takeIf { it.isNotBlank() }?.let { title ->
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = paperFg,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(Res.string.book_reader_load_failed),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = overlaySub,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (!book.isLocal) {
+                                            FilledTonalButton(onClick = { showSwitchDialog = true }) {
+                                                Text(stringResource(Res.string.book_switch_source))
+                                            }
+                                        }
+                                        Button(
+                                            onClick = {
+                                                loadError = false
+                                                loading = true
+                                                if (chapters.isEmpty()) {
+                                                    chaptersReloadNonce++
+                                                } else {
+                                                    reloadNonce++
+                                                }
+                                            },
+                                        ) {
+                                            Text(stringResource(Res.string.action_retry))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -948,6 +1038,7 @@ fun SharedBookReaderScreen(
                                 isDarkPaper = isDarkPaper,
                                 overlayBg = overlayBg,
                                 overlayFg = overlayFg,
+                                overlaySub = overlaySub,
                                 overlayBorder = overlayBorder,
                                 topSafePadding = stageTopSafe,
                                 isDesktopMode = isDesktopReader,
@@ -1902,6 +1993,8 @@ fun SharedBookReaderScreen(
                 chapters = nextChapters
                 displayedChapter = null
                 scrollChapters = emptyList()
+                loading = true
+                loadError = false
                 chapterIndex = nextBook.durChapterIndex.coerceIn(0, (nextChapters.size - 1).coerceAtLeast(0))
                 targetCharPos = 0
                 reloadNonce++
@@ -2032,6 +2125,7 @@ private fun PagedReaderStage(
     isDarkPaper: Boolean,
     overlayBg: Color,
     overlayFg: Color,
+    overlaySub: Color,
     overlayBorder: Color,
     topSafePadding: Dp,
     isDesktopMode: Boolean,
@@ -2513,6 +2607,7 @@ private fun PagedReaderStage(
                                         ChapterTransitionPlaceholder(
                                             title = prevChapterFallbackTitle.orEmpty(),
                                             paperFg = paperFg,
+                                            mutedFg = overlaySub,
                                         )
                                     }
                                 }
@@ -2540,6 +2635,7 @@ private fun PagedReaderStage(
                                         ChapterTransitionPlaceholder(
                                             title = nextChapterFallbackTitle.orEmpty(),
                                             paperFg = paperFg,
+                                            mutedFg = overlaySub,
                                         )
                                     }
                                 }
@@ -2785,30 +2881,65 @@ private fun ReaderPageColumn(
 }
 
 @Composable
+private fun ReaderChapterLoadingView(
+    title: String,
+    paperFg: Color,
+    mutedFg: Color,
+    onTap: (() -> Unit)? = null,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (onTap != null) {
+                    Modifier.pointerInput(Unit) { detectTapGestures { onTap() } }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (title.isNotBlank()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = paperFg,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            CircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
+                strokeWidth = 2.5.dp,
+                color = mutedFg,
+            )
+            Text(
+                text = stringResource(Res.string.book_reader_loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = mutedFg,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChapterTransitionPlaceholder(
     title: String,
     paperFg: Color,
+    mutedFg: Color,
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        if (title.isNotBlank()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = paperFg.copy(alpha = 0.82f),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(14.dp))
-        }
-        CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
-            strokeWidth = 2.dp,
-            color = paperFg.copy(alpha = 0.55f),
-        )
-    }
+    ReaderChapterLoadingView(
+        title = title,
+        paperFg = paperFg,
+        mutedFg = mutedFg,
+    )
 }
 
 /**
