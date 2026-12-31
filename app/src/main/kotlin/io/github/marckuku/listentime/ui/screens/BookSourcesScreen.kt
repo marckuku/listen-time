@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.ui.components.XmFieldSize
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.SourceLink
@@ -253,6 +254,7 @@ fun BookSourcesScreen(
                         placeholder = stringResource(R.string.book_sources_search_hint),
                         leadingIcon = XmIcons.Outlined.Search,
                         imeAction = ImeAction.Search,
+                        size = XmFieldSize.Compact,
                     )
                 }
 

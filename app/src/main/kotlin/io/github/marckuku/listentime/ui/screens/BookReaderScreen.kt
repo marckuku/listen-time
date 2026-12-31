@@ -163,8 +163,12 @@ import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.XmFieldSize
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.xmTextFieldLabelTopOffset
+import io.github.marckuku.listentime.ui.components.xmTextFieldSingleLineContainerHeight
 import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
@@ -3223,51 +3227,40 @@ private fun ReaderTocDrawer(
                         .windowInsetsPadding(WindowInsets.statusBars),
                 ) {
                     if (searching) {
+                        val topOffset = xmTextFieldLabelTopOffset(XmFieldSize.Compact)
+                        val fieldHeight = xmTextFieldSingleLineContainerHeight(XmFieldSize.Compact)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            TextField(
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = topOffset)
+                                    .height(fieldHeight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        queryState.setTextAndPlaceCursorAtEnd("")
+                                        searching = false
+                                    },
+                                ) {
+                                    Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
+                                }
+                            }
+                            XmTextField(
                                 state = queryState,
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(focusRequester),
-                                placeholder = { Text(stringResource(R.string.book_toc_search_hint), maxLines = 1) },
-                                leadingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            queryState.setTextAndPlaceCursorAtEnd("")
-                                            searching = false
-                                        },
-                                    ) {
-                                        Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
-                                    }
-                                },
-                                trailingIcon = {
-                                    if (queryState.text.isNotEmpty()) {
-                                        IconButton(
-                                            onClick = {
-                                                queryState.setTextAndPlaceCursorAtEnd("")
-                                                focusRequester.requestFocus()
-                                            },
-                                        ) {
-                                            Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear))
-                                        }
-                                    }
-                                },
-                                lineLimits = TextFieldLineLimits.SingleLine,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                shape = CircleShape,
-                                colors = TextFieldDefaults.colors(
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                    errorIndicatorColor = Color.Transparent,
-                                    disabledIndicatorColor = Color.Transparent,
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                ),
+                                label = stringResource(R.string.book_toc_search_hint),
+                                leadingIcon = XmIcons.Outlined.Search,
+                                imeAction = ImeAction.Search,
+                                onClear = { focusRequester.requestFocus() },
+                                size = XmFieldSize.Compact,
                             )
                         }
                     } else {

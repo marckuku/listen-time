@@ -135,8 +135,8 @@ internal fun SearchFieldRow(
     onClear: () -> Unit,
     submit: (String) -> Unit,
 ) {
-    val topOffset = xmTextFieldLabelTopOffset()
-    val controlHeight = xmTextFieldSingleLineContainerHeight()
+    val topOffset = xmTextFieldLabelTopOffset(XmFieldSize.Compact)
+    val controlHeight = xmTextFieldSingleLineContainerHeight(XmFieldSize.Compact)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -169,6 +169,7 @@ internal fun SearchFieldRow(
                 onClear()
                 focusRequester.requestFocus()
             },
+            size = XmFieldSize.Compact,
         )
         Box(
             modifier = Modifier

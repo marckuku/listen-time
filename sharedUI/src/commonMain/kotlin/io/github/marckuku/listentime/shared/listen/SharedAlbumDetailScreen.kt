@@ -124,6 +124,7 @@ import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
 import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
 import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedFieldSize
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
@@ -1426,8 +1427,8 @@ private fun SharedEpisodeToolbar(
 
             SharedEpisodeToolbarMode.Search -> {
                 val searchFocus = remember { FocusRequester() }
-                val topOffset = sharedXmTextFieldLabelTopOffset()
-                val fieldHeight = sharedXmTextFieldSingleLineContainerHeight()
+                val topOffset = sharedXmTextFieldLabelTopOffset(SharedFieldSize.Compact)
+                val fieldHeight = sharedXmTextFieldSingleLineContainerHeight(SharedFieldSize.Compact)
                 LaunchedEffect(Unit) { runCatching { searchFocus.requestFocus() } }
                 SharedSearchFieldRow(
                     query = searchKeyword,
