@@ -3,9 +3,13 @@ package io.github.marckuku.listentime.desktop
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.Container
+import java.awt.Desktop
+import java.awt.Frame
 import java.awt.KeyboardFocusManager
 import java.awt.Toolkit
 import java.awt.Window
+import java.awt.desktop.AppForegroundEvent
+import java.awt.desktop.AppForegroundListener
 import java.awt.event.AWTEventListener
 import java.awt.event.ContainerAdapter
 import java.awt.event.ContainerEvent
@@ -17,23 +21,37 @@ import javax.swing.JLayeredPane
 import javax.swing.JRootPane
 import javax.swing.RootPaneContainer
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 
 /**
  * Self-healing AWT/Compose focus guardian for macOS/Desktop (`ComposeWindow` + `JLayeredPane`).
  *
- * Works around Compose Multiplatform Desktop 1.13.x focus loss where:
- * 1. Closing a `Dialog` / `Popup` (`SwingComposeSceneLayer` / `WindowComposeSceneLayer`) removes the focused
- *    overlay component from `JLayeredPane` without returning AWT focus to the primary `SkiaLayer`.
- * 2. Switching back from an external app (e.g. system browser after Geetest) or `ComposeSceneMediator.resetFocus()`
- *    leaves AWT `focusOwner` on `null` / `JRootPane` / `JLayeredPane` / `InvisibleComponent`, or leaves
- *    `WindowInfo.isWindowFocused` out of sync.
- * 3. `ComposeSceneMediator`'s `mousePressed` does not call `requestFocusInWindow()`, so clicking any text field
- *    highlights Compose focus without a blinking cursor or keyboard/IME routing.
+ * Fixes two Compose Multiplatform Desktop 1.13.x / macOS AWT bugs:
+ * 1. App-switch desync: returning from another macOS app can make `NSWindow` visually active (colored
+ *    traffic lights) while AWT's `KeyboardFocusManager.focusedWindow` remains `null` (`window.isFocused == false`).
+ *    In that state, Compose's `DesktopPlatformContext.requestFocus()` calls `requestFocusInWindow()`, which AWT
+ *    silently rejects (`false`), yet Compose discards `false` and draws a focused green outline with no cursor
+ *    (`WindowInfo.isWindowFocused == false`) and no key/IME delivery.
+ * 2. Overlay close drop: `SwingComposeSceneLayer.close()` / `WindowComposeSceneLayer.close()` removes the
+ *    focused dialog/menu layer from `JLayeredPane` without returning AWT focus to the main `SkiaLayer`.
  */
 internal fun installDesktopFocusGuardian(window: Window): () -> Unit {
     val rootPane = (window as? RootPaneContainer)?.rootPane
     val layeredPane = rootPane?.layeredPane
     var resyncingWindowFocus = false
+    var disposed = false
+
+    fun isMainWindowVisibleAndNormal(): Boolean {
+        if (disposed || !window.isShowing || !window.isDisplayable) return false
+        val frame = window as? Frame
+        if (frame != null && (frame.extendedState and Frame.ICONIFIED) != 0) return false
+        return true
+    }
+
+    fun hasOtherActiveAppWindow(): Boolean {
+        val activeWindow = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+        return activeWindow != null && activeWindow !== window
+    }
 
     fun syncComposeWindowFocus() {
         if (resyncingWindowFocus || !window.isShowing || !window.isFocused) return
@@ -50,42 +68,103 @@ internal fun installDesktopFocusGuardian(window: Window): () -> Unit {
         }
     }
 
-    fun restoreCanvasFocusIfStranded() {
+    fun requestForegroundSafely() {
+        runCatching {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_REQUEST_FOREGROUND)) {
+                Desktop.getDesktop().requestForeground(true)
+            }
+        }
+    }
+
+    /**
+     * Forces AWT to re-bind both `focusedWindow` and `focusOwner` to the active Compose canvas.
+     * Critically uses `target.requestFocus()` (not only `requestFocusInWindow()`) whenever `!window.isFocused`
+     * or `requestFocusInWindow()` returns `false`, because AWT rejects `requestFocusInWindow()` if
+     * `KeyboardFocusManager.focusedWindow != window`.
+     */
+    fun ensureCanvasFocus(preferredTarget: Component? = null, forceForeground: Boolean = false) {
+        if (!isMainWindowVisibleAndNormal() || hasOtherActiveAppWindow()) return
+
+        val focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+        val validOwner = focusOwner != null && isValidActiveFocusOwner(window, focusOwner)
+        if (window.isFocused && validOwner) {
+            syncComposeWindowFocus()
+            return
+        }
+
+        val target = when {
+            preferredTarget != null && preferredTarget.isFocusable && !isNonInputShellComponent(preferredTarget) ->
+                preferredTarget
+            else -> findActiveComposeCanvas(window)
+        } ?: return
+
+        if (!window.isFocused) {
+            if (forceForeground) {
+                requestForegroundSafely()
+            }
+            runCatching { window.toFront() }
+            // Cross-window requestFocus() asks AWT + AppKit to make `window` the focusedWindow AND `target` focusOwner.
+            target.requestFocus()
+        } else if (!target.isFocusOwner) {
+            if (!target.requestFocusInWindow()) {
+                target.requestFocus()
+            }
+        }
+        if (window.isFocused) {
+            syncComposeWindowFocus()
+        }
+    }
+
+    fun scheduleFocusHeal(
+        preferredTarget: Component? = null,
+        forceForeground: Boolean = false,
+        retryDelaysMs: IntArray = intArrayOf(50, 150),
+    ) {
         SwingUtilities.invokeLater {
-            if (!window.isShowing || !window.isActive) return@invokeLater
-            // Do not steal focus if a child Swing dialog / popup window is currently active.
-            val activeWindow = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
-            if (activeWindow != null && activeWindow !== window) return@invokeLater
-
-            if (window.isFocused) {
-                syncComposeWindowFocus()
-            }
-
-            val focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
-            if (focusOwner != null && isValidActiveFocusOwner(window, focusOwner)) {
-                return@invokeLater
-            }
-
-            val target = findActiveComposeCanvas(window) ?: return@invokeLater
-            if (!target.isFocusOwner) {
-                target.requestFocusInWindow()
+            ensureCanvasFocus(preferredTarget = preferredTarget, forceForeground = forceForeground)
+        }
+        for (delayMs in retryDelaysMs) {
+            Timer(delayMs) {
+                if (!isMainWindowVisibleAndNormal() || hasOtherActiveAppWindow()) return@Timer
+                val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+                val healthy = window.isFocused && owner != null && isValidActiveFocusOwner(window, owner)
+                if (!healthy) {
+                    ensureCanvasFocus(preferredTarget = preferredTarget, forceForeground = forceForeground)
+                } else {
+                    syncComposeWindowFocus()
+                }
+            }.apply {
+                isRepeats = false
+                start()
             }
         }
     }
 
     val windowListener = object : WindowAdapter() {
+        override fun windowOpened(e: WindowEvent?) {
+            scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(80))
+        }
+
         override fun windowActivated(e: WindowEvent?) {
-            restoreCanvasFocusIfStranded()
+            scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(50, 150))
         }
 
         override fun windowGainedFocus(e: WindowEvent?) {
-            restoreCanvasFocusIfStranded()
+            scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(40))
         }
+    }
+
+    val appForegroundListener = object : AppForegroundListener {
+        override fun appRaisedToForeground(e: AppForegroundEvent?) {
+            scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(50, 150))
+        }
+
+        override fun appMovedToBackground(e: AppForegroundEvent?) = Unit
     }
 
     val layerContainerListener = object : ContainerAdapter() {
         override fun componentRemoved(e: ContainerEvent?) {
-            restoreCanvasFocusIfStranded()
+            scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(40))
         }
     }
 
@@ -94,7 +173,7 @@ internal fun installDesktopFocusGuardian(window: Window): () -> Unit {
         if (evt.propertyName != "permanentFocusOwner") return@PropertyChangeListener
         val newOwner = evt.newValue as? Component
         if (window.isShowing && window.isActive && (newOwner == null || !isValidActiveFocusOwner(window, newOwner))) {
-            restoreCanvasFocusIfStranded()
+            scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(40))
         }
     }
 
@@ -104,24 +183,17 @@ internal fun installDesktopFocusGuardian(window: Window): () -> Unit {
         val source = mouse.component ?: return@AWTEventListener
         if (SwingUtilities.getWindowAncestor(source) !== window) return@AWTEventListener
 
-        if (!window.isFocused) {
-            runCatching {
-                window.toFront()
-                window.requestFocus()
-            }
-        }
-
         val target = when {
             source.isFocusable && !isNonInputShellComponent(source) -> source
             else -> findActiveComposeCanvas(window)
         }
-        if (target != null && !target.isFocusOwner) {
-            target.requestFocusInWindow()
-        }
-        if (window.isFocused) {
-            syncComposeWindowFocus()
+        val owner = focusManager.focusOwner
+        val needsHeal = !window.isFocused || owner == null || !isValidActiveFocusOwner(window, owner)
+        if (needsHeal) {
+            ensureCanvasFocus(preferredTarget = target, forceForeground = !window.isFocused)
+            scheduleFocusHeal(preferredTarget = target, forceForeground = false, retryDelaysMs = intArrayOf(50, 150))
         } else {
-            restoreCanvasFocusIfStranded()
+            syncComposeWindowFocus()
         }
     }
 
@@ -129,15 +201,26 @@ internal fun installDesktopFocusGuardian(window: Window): () -> Unit {
     window.addWindowFocusListener(windowListener)
     layeredPane?.addContainerListener(layerContainerListener)
     focusManager.addPropertyChangeListener("permanentFocusOwner", focusOwnerListener)
+    val desktop = if (Desktop.isDesktopSupported()) runCatching { Desktop.getDesktop() }.getOrNull() else null
+    if (desktop != null) {
+        runCatching { desktop.addAppEventListener(appForegroundListener) }
+    }
     runCatching {
         Toolkit.getDefaultToolkit().addAWTEventListener(mousePressListener, AWTEvent.MOUSE_EVENT_MASK)
     }
 
+    // Re-sync initial focus once macOS finishes applying `apple.awt.fullWindowContent` styleMask.
+    scheduleFocusHeal(forceForeground = false, retryDelaysMs = intArrayOf(80, 200))
+
     return {
+        disposed = true
         window.removeWindowListener(windowListener)
         window.removeWindowFocusListener(windowListener)
         layeredPane?.removeContainerListener(layerContainerListener)
         focusManager.removePropertyChangeListener("permanentFocusOwner", focusOwnerListener)
+        if (desktop != null) {
+            runCatching { desktop.removeAppEventListener(appForegroundListener) }
+        }
         runCatching {
             Toolkit.getDefaultToolkit().removeAWTEventListener(mousePressListener)
         }
@@ -156,7 +239,7 @@ private fun isValidActiveFocusOwner(window: Window, owner: Component): Boolean {
 }
 
 /**
- * Picks the topmost visible focusable Compose canvas (`SkiaLayer` / `Compose` content component) inside [window],
+ * Picks the topmost visible focusable Compose canvas (`SkiaLayer` / `HardwareLayer`) inside [window],
  * preferring any active `SwingComposeSceneLayer` popup/dialog above the main scene so open modals keep focus.
  */
 private fun findActiveComposeCanvas(window: Window): Component? {
