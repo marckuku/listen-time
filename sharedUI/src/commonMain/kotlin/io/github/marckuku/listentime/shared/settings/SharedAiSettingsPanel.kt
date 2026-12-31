@@ -476,6 +476,7 @@ fun SharedAiSettingsPanel(
             dismissButton = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
+                    neutral = true,
                     onClick = { showKeyDialog = false },
                 )
             },
@@ -529,7 +530,6 @@ fun SharedAiSettingsPanel(
                         SharedInlineActionButton(
                             label = stringResource(Res.string.ai_action_fetch_models),
                             size = SharedFieldSize.Compact,
-                            alignWithLabelField = false,
                             primary = false,
                             enabled = config.effectiveBaseUrl.isNotBlank() && !fetching,
                             onClick = {
@@ -586,6 +586,7 @@ fun SharedAiSettingsPanel(
             dismissButton = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
+                    neutral = true,
                     onClick = { showModelDialog = false },
                 )
             },
@@ -676,6 +677,7 @@ fun SharedAiSettingsPanel(
             dismissButton = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
+                    neutral = true,
                     onClick = { showThinkingDialog = false },
                 )
             },
