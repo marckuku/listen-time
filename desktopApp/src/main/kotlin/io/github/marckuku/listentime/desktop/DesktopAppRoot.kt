@@ -100,6 +100,7 @@ import io.github.marckuku.listentime.shared.backup.SharedBackupScreen
 import io.github.marckuku.listentime.shared.book.SharedBookDetailScreen
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedBookReaderScreen
+import io.github.marckuku.listentime.shared.book.SharedReaderCommand
 import io.github.marckuku.listentime.shared.book.SharedBookSearchScreen
 import io.github.marckuku.listentime.shared.book.SharedBookShelfScreen
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
@@ -291,7 +292,7 @@ fun WindowScope.DesktopAppRoot(
     activeReaderSession: DesktopReaderSession?,
     onOpenReader: (Book, Int?) -> Unit,
     onCloseReader: () -> Unit,
-    readerPageTurnEvent: Pair<Int, Int>?,
+    readerCommandEvent: Pair<Int, SharedReaderCommand>?,
     onRequestImportLocalBook: () -> Unit,
     onRequestImportBookSourceFile: () -> Unit,
     onRequestImportPluginFile: () -> Unit,
@@ -512,7 +513,9 @@ fun WindowScope.DesktopAppRoot(
                                                 initialChapterIndex = activeReaderSession.chapterIndex,
                                                 graph = graph,
                                                 narration = bookNarration,
-                                                pageTurnEvent = readerPageTurnEvent,
+                                                readerCommandEvent = readerCommandEvent,
+                                                topLeadingInset = if (isMac) 78.dp else 0.dp,
+                                                topSafeInset = if (!isMac) 36.dp else 0.dp,
                                                 onExit = onCloseReader,
                                             )
                                         }

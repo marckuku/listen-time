@@ -34,6 +34,7 @@ import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
 import io.github.marckuku.listentime.shared.backup.SharedBackupRestorePreviewDialog
 import io.github.marckuku.listentime.shared.backup.resolveBackupErrorMessage
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
+import io.github.marckuku.listentime.shared.book.SharedReaderCommand
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
@@ -162,8 +163,8 @@ fun main() {
         var bookDetailStack by remember { mutableStateOf<List<DesktopBookRoute>>(emptyList()) }
         var libraryDetailStack by remember { mutableStateOf<List<DesktopLibraryRoute>>(emptyList()) }
         var activeReaderSession by remember { mutableStateOf<DesktopReaderSession?>(null) }
-        var readerPageTurnEvent by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-        var readerPageTurnNonce by remember { mutableIntStateOf(0) }
+        var readerCommandEvent by remember { mutableStateOf<Pair<Int, SharedReaderCommand>?>(null) }
+        var readerCommandNonce by remember { mutableIntStateOf(0) }
         var showPlayerOverlay by remember { mutableStateOf(false) }
         var droppedBackupDraft by remember { mutableStateOf<SharedBackupDraft?>(null) }
         var restoringDroppedBackup by remember { mutableStateOf(false) }
@@ -414,14 +415,10 @@ fun main() {
                     return@Window true
                 }
                 if (activeReaderSession != null) {
-                    val readerDelta = resolveReaderShortcutDelta(event, isTextInputFocused = textFocused)
-                    if (readerDelta != null) {
-                        if (readerDelta == 0) {
-                            activeReaderSession = null
-                        } else {
-                            readerPageTurnNonce++
-                            readerPageTurnEvent = readerPageTurnNonce to readerDelta
-                        }
+                    val readerCmd = resolveReaderShortcutCommand(event, isTextInputFocused = textFocused)
+                    if (readerCmd != null) {
+                        readerCommandNonce++
+                        readerCommandEvent = readerCommandNonce to readerCmd
                         return@Window true
                     }
                 }
@@ -614,7 +611,7 @@ fun main() {
                     activeReaderSession = DesktopReaderSession(book = book, chapterIndex = chapterIndex)
                 },
                 onCloseReader = { activeReaderSession = null },
-                readerPageTurnEvent = readerPageTurnEvent,
+                readerCommandEvent = readerCommandEvent,
                 onRequestImportLocalBook = { pickLocalBookFile(window) },
                 onRequestImportBookSourceFile = { pickBookSourceFile(window) },
                 onRequestImportPluginFile = { pickPluginFile(window) },

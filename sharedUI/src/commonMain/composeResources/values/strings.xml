@@ -1778,4 +1778,16 @@
     <string name="rss_web_source_hint">Web page source — open in browser or import source links found below</string>
     <string name="rss_detected_sources">Detected source links (%1$d)</string>
     <string name="rss_import_link_done">Imported %1$d sources</string>
+    <string name="book_reader_exit_shelf_title">Add to bookshelf?</string>
+    <string name="book_reader_exit_shelf_body">Keep \"%1$s\" on your bookshelf to save your reading progress?</string>
+    <string name="book_reader_exit_shelf_add">Add &amp; exit</string>
+    <string name="book_reader_exit_shelf_leave">Exit</string>
+    <string name="book_settings_show_header">Top chapter title</string>
+    <string name="book_reader_pin_bar">Pin toolbar</string>
+    <string name="book_reader_unpin_bar">Auto-hide toolbar</string>
+    <string name="book_reader_scroll_load_prev">Load previous chapter</string>
+    <string name="book_reader_scroll_loading_next">Loading next chapter…</string>
+    <string name="book_reader_scroll_end">Reached the latest chapter</string>
+    <string name="book_reader_desktop_shortcuts">Arrows/Space/Wheel to turn · T chapters · A style · R listen · D day/night · B bookmark · Cmd/Ctrl +/- font · Esc close</string>
+    <string name="book_reader_theme_delete">Delete theme</string>
 </resources>

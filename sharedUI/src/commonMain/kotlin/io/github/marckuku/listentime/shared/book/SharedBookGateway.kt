@@ -146,12 +146,17 @@ interface SharedBookGateway {
 
     suspend fun loadBookInfo(book: Book): Result<Book>
     suspend fun loadChapters(book: Book, forceRefresh: Boolean = false): Result<List<BookChapter>>
+    fun peekChapters(bookUrl: String): List<BookChapter> = emptyList()
+    fun peekChapterText(book: Book, chapter: BookChapter): SharedChapterText? = null
+    suspend fun readCachedChapterText(book: Book, chapter: BookChapter): SharedChapterText? = null
     suspend fun loadChapterText(
         book: Book,
         chapter: BookChapter,
         chapters: List<BookChapter>,
         forceRefresh: Boolean = false,
     ): Result<SharedChapterText>
+    suspend fun warmCache(book: Book, chapterIndex: Int = -1) = Unit
+    fun triggerPrefetch(book: Book, currentIndex: Int, chapters: List<BookChapter>) = Unit
 
     fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int>
     suspend fun chapterCacheTotalBytes(): Long

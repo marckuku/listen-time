@@ -34,6 +34,7 @@ data class SharedBookNarrationState(
     val voiceName: String = "",
     val engineType: TtsEngineType = TtsEngineType.System,
     val stopAfterChapter: Boolean = false,
+    val sleepPresetMinutes: Int? = null,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val error: String? = null,
 )
@@ -225,18 +226,27 @@ class SharedBookNarrationCoordinator(
     }
 
     fun startSleepMinutes(minutes: Int) {
-        mutableState.value = mutableState.value.copy(stopAfterChapter = false)
+        mutableState.value = mutableState.value.copy(
+            stopAfterChapter = false,
+            sleepPresetMinutes = minutes,
+        )
         coordinator.sleepTimer.start(minutes)
     }
 
     fun stopAfterCurrentChapter() {
         coordinator.sleepTimer.cancel()
-        mutableState.value = mutableState.value.copy(stopAfterChapter = true)
+        mutableState.value = mutableState.value.copy(
+            stopAfterChapter = true,
+            sleepPresetMinutes = null,
+        )
     }
 
     fun cancelSleepTimer() {
         coordinator.sleepTimer.cancel()
-        mutableState.value = mutableState.value.copy(stopAfterChapter = false)
+        mutableState.value = mutableState.value.copy(
+            stopAfterChapter = false,
+            sleepPresetMinutes = null,
+        )
     }
 
     fun setAutoNextChapter(enabled: Boolean) {

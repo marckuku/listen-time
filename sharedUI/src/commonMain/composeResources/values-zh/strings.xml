@@ -1738,4 +1738,16 @@
     <string name="rss_web_source_hint">网页类订阅源，可在浏览器中打开或直接导入页面中的源链接</string>
     <string name="rss_detected_sources">发现可导入源链接（%1$d）</string>
     <string name="rss_import_link_done">已导入 %1$d 个源</string>
+    <string name="book_reader_exit_shelf_title">加入书架？</string>
+    <string name="book_reader_exit_shelf_body">是否将《%1$s》加入书架，以便保存阅读进度？</string>
+    <string name="book_reader_exit_shelf_add">加入并退出</string>
+    <string name="book_reader_exit_shelf_leave">直接退出</string>
+    <string name="book_settings_show_header">顶部章节名</string>
+    <string name="book_reader_pin_bar">固定顶栏</string>
+    <string name="book_reader_unpin_bar">自动隐藏顶栏</string>
+    <string name="book_reader_scroll_load_prev">加载上一章</string>
+    <string name="book_reader_scroll_loading_next">正在加载下一章…</string>
+    <string name="book_reader_scroll_end">已读至最新章节</string>
+    <string name="book_reader_desktop_shortcuts">方向键/空格/滚轮翻页 · T 目录 · A 排版 · R 朗读 · D 日夜 · B 书签 · ⌘/Ctrl +/- 字号 · Esc 退出</string>
+    <string name="book_reader_theme_delete">删除主题</string>
 </resources>

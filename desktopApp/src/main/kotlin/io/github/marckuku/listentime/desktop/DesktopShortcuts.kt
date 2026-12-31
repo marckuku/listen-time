@@ -5,8 +5,10 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import io.github.marckuku.listentime.shared.book.SharedReaderCommand
 
 /** Window-scoped keyboard shortcuts defined in `docs/MULTIPLATFORM.md` §5.2. */
 enum class DesktopShortcutAction {
@@ -63,18 +65,34 @@ fun resolveDesktopShortcut(
     return resolveDesktopShortcut(event.key, primaryMod, isTextInputFocused)
 }
 
-/** Reader-specific keyboard page turning (`-1` previous page, `+1` next page, `0` exit). */
-fun resolveReaderShortcutDelta(
+/** Reader-specific desktop keyboard shortcut resolver (never hijacks text input). */
+fun resolveReaderShortcutCommand(
     event: KeyEvent,
     isTextInputFocused: Boolean = false,
-): Int? {
+): SharedReaderCommand? {
     if (event.type != KeyEventType.KeyDown) return null
-    if (event.isMetaPressed || event.isCtrlPressed) return null
-    if (event.key == Key.Escape) return 0
+    if (event.key == Key.Escape) return SharedReaderCommand.Escape
+    val primaryMod = event.isMetaPressed || event.isCtrlPressed
+    if (primaryMod) {
+        return when (event.key) {
+            Key.F -> SharedReaderCommand.SearchToc
+            Key.Equals, Key.NumPadAdd -> SharedReaderCommand.ZoomInFont
+            Key.Minus, Key.NumPadSubtract -> SharedReaderCommand.ZoomOutFont
+            Key.Backslash -> SharedReaderCommand.ToggleToc
+            else -> null
+        }
+    }
     if (isTextInputFocused) return null
     return when (event.key) {
-        Key.DirectionLeft, Key.PageUp -> -1
-        Key.DirectionRight, Key.Spacebar, Key.PageDown -> +1
+        Key.DirectionLeft, Key.PageUp -> SharedReaderCommand.PrevPage
+        Key.DirectionRight, Key.PageDown -> SharedReaderCommand.NextPage
+        Key.Spacebar -> if (event.isShiftPressed) SharedReaderCommand.PrevPage else SharedReaderCommand.NextPage
+        Key.T -> SharedReaderCommand.ToggleToc
+        Key.A -> SharedReaderCommand.ToggleSettings
+        Key.R -> SharedReaderCommand.ToggleReadAloud
+        Key.D -> SharedReaderCommand.ToggleDayNight
+        Key.B -> SharedReaderCommand.AddBookmark
+        Key.M -> SharedReaderCommand.ToggleChrome
         else -> null
     }
 }

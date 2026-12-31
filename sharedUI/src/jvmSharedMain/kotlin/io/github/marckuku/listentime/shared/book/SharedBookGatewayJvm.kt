@@ -179,6 +179,34 @@ class JvmSharedBookGateway(
     override suspend fun loadChapters(book: Book, forceRefresh: Boolean): Result<List<BookChapter>> =
         manager.loadChapters(book, forceRefresh)
 
+    override fun peekChapters(bookUrl: String): List<BookChapter> = manager.peekChapters(bookUrl)
+
+    override fun peekChapterText(book: Book, chapter: BookChapter): SharedChapterText? {
+        val raw = manager.peekChapterContent(book.bookUrl, chapter) ?: return null
+        val config = manager.replaceRules.state.value
+        val processed = manager.contentProcessor.peek(book, chapter, raw, config)
+        return if (processed != null) {
+            SharedChapterText(
+                title = processed.title.ifBlank { chapter.title },
+                body = processed.text.ifBlank { raw },
+                raw = raw,
+            )
+        } else {
+            null
+        }
+    }
+
+    override suspend fun readCachedChapterText(book: Book, chapter: BookChapter): SharedChapterText? =
+        withContext(Dispatchers.IO) {
+            val raw = manager.readCachedChapterContent(book.bookUrl, chapter) ?: return@withContext null
+            val processed = manager.contentProcessor.process(book, chapter, raw)
+            SharedChapterText(
+                title = processed.title.ifBlank { chapter.title },
+                body = processed.text.ifBlank { raw },
+                raw = raw,
+            )
+        }
+
     override suspend fun loadChapterText(
         book: Book,
         chapter: BookChapter,
@@ -191,6 +219,16 @@ class JvmSharedBookGateway(
             body = processed.text.ifBlank { raw },
             raw = raw,
         )
+    }
+
+    override suspend fun warmCache(book: Book, chapterIndex: Int) {
+        withContext(Dispatchers.IO) {
+            manager.warmCacheSync(book, chapterIndex)
+        }
+    }
+
+    override fun triggerPrefetch(book: Book, currentIndex: Int, chapters: List<BookChapter>) {
+        manager.triggerPrefetch(book, currentIndex, chapters)
     }
 
     override fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> =
