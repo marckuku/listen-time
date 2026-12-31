@@ -73,10 +73,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -2300,28 +2302,59 @@ private fun PagedReaderStage(
                 ) {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
                         beyondViewportPageCount = 1,
                     ) { pageIdx ->
-                        val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+                        // relOffset: -1 = prev page (left of viewport), 0 = active page, +1 = next page (right of viewport)
+                        val relOffset = (pageIdx - pagerState.currentPage) - pagerState.currentPageOffsetFraction
+                        val pageZIndex = when {
+                            !animate || settings.pageAnim == PageAnimMode.None || settings.pageAnim == PageAnimMode.Slide -> 0f
+                            settings.pageAnim == PageAnimMode.Cover -> if (relOffset <= 0f) 2f else 1f
+                            settings.pageAnim == PageAnimMode.Fade -> 1f - abs(relOffset).coerceIn(0f, 1f)
+                            else -> 0f
+                        }
                         val transitionMod = when {
-                            !animate || settings.pageAnim == PageAnimMode.None -> Modifier
+                            !animate || settings.pageAnim == PageAnimMode.None || settings.pageAnim == PageAnimMode.Slide -> Modifier
                             settings.pageAnim == PageAnimMode.Fade -> Modifier.graphicsLayer {
-                                translationX = size.width * pageOffset
-                                alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
+                                if (abs(relOffset) >= 1f) {
+                                    alpha = 0f
+                                    translationX = 0f
+                                } else {
+                                    translationX = -size.width * relOffset
+                                    alpha = (1f - abs(relOffset)).coerceIn(0f, 1f)
+                                }
                             }
                             settings.pageAnim == PageAnimMode.Cover -> Modifier.graphicsLayer {
-                                if (pageOffset > 0f) {
-                                    // Underlying outgoing page holds softly in place and dims slightly
-                                    translationX = size.width * pageOffset * 0.85f
-                                    alpha = (1f - pageOffset * 0.25f).coerceIn(0.65f, 1f)
+                                when {
+                                    relOffset <= -1f || relOffset >= 1f -> {
+                                        alpha = 0f
+                                        translationX = 0f
+                                        shadowElevation = 0f
+                                    }
+                                    relOffset <= 0f -> {
+                                        // Top sheet sliding out left (or incoming prev sheet sliding in from left)
+                                        alpha = 1f
+                                        translationX = 0f
+                                        shadowElevation = if (relOffset < -0.001f) 18f else 0f
+                                    }
+                                    else -> {
+                                        // Underlying next sheet held stationary beneath the opaque top sheet
+                                        translationX = -size.width * relOffset
+                                        alpha = (0.94f + 0.06f * (1f - relOffset)).coerceIn(0.94f, 1f)
+                                        shadowElevation = 0f
+                                    }
                                 }
                             }
                             else -> Modifier
                         }
 
                         Box(
-                            modifier = Modifier.fillMaxSize().then(transitionMod),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(pageZIndex)
+                                .then(transitionMod)
+                                .background(paperBg)
+                                .clipToBounds(),
                             contentAlignment = Alignment.TopCenter,
                         ) {
                             when {
