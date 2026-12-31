@@ -115,6 +115,10 @@ import io.github.marckuku.listentime.shared.listen.SharedListenDiscoverScreen
 import io.github.marckuku.listentime.shared.listen.SharedListenPlayerOverlay
 import io.github.marckuku.listentime.shared.listen.SharedPlayerCompanionTab
 import io.github.marckuku.listentime.shared.listen.SharedXimalayaAccountPanel
+import io.github.marckuku.listentime.shared.music.SharedMusicDetailScreen
+import io.github.marckuku.listentime.shared.music.SharedMusicDetailTarget
+import io.github.marckuku.listentime.shared.music.SharedMusicDiscoverScreen
+import io.github.marckuku.listentime.shared.music.SharedPluginsScreen
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import org.jetbrains.compose.resources.stringResource
@@ -144,6 +148,11 @@ sealed interface DesktopListenRoute {
     data class AnchorDetail(val uid: String) : DesktopListenRoute
 }
 
+sealed interface DesktopMusicRoute {
+    data class Detail(val target: SharedMusicDetailTarget) : DesktopMusicRoute
+    data object Plugins : DesktopMusicRoute
+}
+
 @Composable
 fun WindowScope.DesktopAppRoot(
     graph: AppGraph,
@@ -158,7 +167,11 @@ fun WindowScope.DesktopAppRoot(
     listenDetailStack: List<DesktopListenRoute>,
     onPushListenRoute: (DesktopListenRoute) -> Unit,
     onPopListenRoute: () -> Unit,
+    musicDetailStack: List<DesktopMusicRoute>,
+    onPushMusicRoute: (DesktopMusicRoute) -> Unit,
+    onPopMusicRoute: () -> Unit,
     searchTriggerNonce: Int,
+    musicSearchTriggerNonce: Int,
     showPlayerOverlay: Boolean,
     onShowPlayerOverlay: (Boolean) -> Unit,
     renderingPaused: Boolean,
@@ -174,12 +187,16 @@ fun WindowScope.DesktopAppRoot(
     val nowPlaying by playback.state.collectAsState()
     val accountsState by graph.accounts.state.collectAsState()
     val installedPlugins by graph.plugins.plugins.collectAsState()
+    val likedSongs by graph.musicLibrary.liked.collectAsState()
     val recentHistory by graph.listens.records().collectAsState(initial = emptyList())
     val readyAccounts = (accountsState as? AccountsState.Ready)?.accounts.orEmpty()
     val primaryAccountId = readyAccounts.firstOrNull { it.primary }?.uid
     val pluginList = installedPlugins.orEmpty()
     val currentEpisodeId = (nowPlaying.content as? SharedPlaybackContent.Episode)?.track?.id
-    var playerInitialTab by remember { mutableStateOf(SharedPlayerCompanionTab.Queue) }
+    val currentSong = (nowPlaying.content as? SharedPlaybackContent.Song)?.item
+    val currentSongKey = currentSong?.key
+    val isCurrentSongLiked = currentSong != null && likedSongs.any { it.isSame(currentSong) }
+    var playerInitialTab by remember { mutableStateOf<SharedPlayerCompanionTab?>(null) }
 
     val systemDark = remember { isDesktopSystemDark() }
     val darkTheme = when (themeMode) {
@@ -277,6 +294,11 @@ fun WindowScope.DesktopAppRoot(
                                                 onSelectTab(DesktopTab.Me)
                                                 onSelectMeSection(DesktopMeSection.Listen)
                                             },
+                                            isCurrentSongLiked = isCurrentSongLiked,
+                                            onToggleSongLike = {
+                                                currentSong?.let { graph.musicLibrary.toggleLike(it) }
+                                            },
+                                            onCyclePlayMode = playback::cyclePlayMode,
                                         )
                                     }
                                 } else null,
@@ -288,11 +310,12 @@ fun WindowScope.DesktopAppRoot(
                                                 SharedArtworkImage(
                                                     url = nowPlaying.content?.artworkUrl,
                                                     shape = RoundedCornerShape(12.dp),
+                                                    fallbackIcon = if (currentSong != null) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
                                                     modifier = Modifier.size(44.dp),
                                                 )
                                             },
                                             onOpenPlayer = {
-                                                playerInitialTab = SharedPlayerCompanionTab.Queue
+                                                playerInitialTab = null
                                                 onShowPlayerOverlay(true)
                                             },
                                             onPrevious = playback::previous,
@@ -363,32 +386,72 @@ fun WindowScope.DesktopAppRoot(
                                         }
                                     }
 
-                                    DesktopTab.Music -> DesktopMusicPane(
-                                        pluginNames = pluginList.map { it.info.platform },
-                                    )
+                                    DesktopTab.Music -> {
+                                        when (val topMusic = musicDetailStack.lastOrNull()) {
+                                            null -> SharedMusicDiscoverScreen(
+                                                graph = graph,
+                                                searchTriggerNonce = musicSearchTriggerNonce,
+                                                currentSongKey = currentSongKey,
+                                                onOpenDetail = { target ->
+                                                    onPushMusicRoute(DesktopMusicRoute.Detail(target))
+                                                },
+                                                onOpenPlugins = {
+                                                    onPushMusicRoute(DesktopMusicRoute.Plugins)
+                                                },
+                                                onPlaySong = { song, queue ->
+                                                    playback.playSong(song, queue)
+                                                },
+                                            )
+                                            is DesktopMusicRoute.Detail -> SharedMusicDetailScreen(
+                                                target = topMusic.target,
+                                                graph = graph,
+                                                currentSongKey = currentSongKey,
+                                                onBack = onPopMusicRoute,
+                                                onOpenAlbum = { album ->
+                                                    onPushMusicRoute(DesktopMusicRoute.Detail(SharedMusicDetailTarget.Album(album)))
+                                                },
+                                                onPlaySong = { song, queue ->
+                                                    playback.playSong(song, queue)
+                                                },
+                                            )
+                                            DesktopMusicRoute.Plugins -> SharedPluginsScreen(
+                                                graph = graph,
+                                                onBack = onPopMusicRoute,
+                                                modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
+                                            )
+                                        }
+                                    }
 
                                     DesktopTab.Book -> DesktopBookPane()
 
                                     DesktopTab.Library -> DesktopLibraryPane(
                                         records = recentHistory.take(50),
                                         onResumeRecord = { record ->
-                                            if (record.kind == ContentKind.Episode) {
-                                                val album = Album(
-                                                    id = record.albumId,
-                                                    title = record.albumTitle,
-                                                    artist = record.anchor,
-                                                    coverUrl = record.coverUrl,
-                                                )
-                                                val track = Track(
-                                                    id = record.trackId,
-                                                    title = record.trackTitle,
-                                                    artist = record.anchor,
-                                                    albumTitle = record.albumTitle,
-                                                    albumId = record.albumId,
-                                                    durationSeconds = record.durationMs / 1000.0,
-                                                    coverUrl = record.coverUrl,
-                                                )
-                                                playback.playEpisode(album, track, listOf(track), record.positionMs)
+                                            when (record.kind) {
+                                                ContentKind.Episode -> {
+                                                    val album = Album(
+                                                        id = record.albumId,
+                                                        title = record.albumTitle,
+                                                        artist = record.anchor,
+                                                        coverUrl = record.coverUrl,
+                                                    )
+                                                    val track = Track(
+                                                        id = record.trackId,
+                                                        title = record.trackTitle,
+                                                        artist = record.anchor,
+                                                        albumTitle = record.albumTitle,
+                                                        albumId = record.albumId,
+                                                        durationSeconds = record.durationMs / 1000.0,
+                                                        coverUrl = record.coverUrl,
+                                                    )
+                                                    playback.playEpisode(album, track, listOf(track), record.positionMs)
+                                                }
+                                                ContentKind.Song -> {
+                                                    record.song?.let { song ->
+                                                        playback.playSong(song, listOf(song), startPositionMs = record.positionMs)
+                                                    }
+                                                }
+                                                ContentKind.Narration -> Unit
                                             }
                                         },
                                     )
@@ -775,18 +838,7 @@ private fun DesktopMePane(
                     )
                 }
                 DesktopMeSection.Music -> {
-                    Text(
-                        text = stringResource(Res.string.settings_music_settings),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    DesktopSplicedCard {
-                        Text(
-                            text = stringResource(Res.string.desktop_empty_plugins_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    SharedPluginsScreen(graph = graph)
                 }
                 DesktopMeSection.Book -> {
                     Text(

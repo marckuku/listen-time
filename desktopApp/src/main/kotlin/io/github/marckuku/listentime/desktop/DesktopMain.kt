@@ -95,8 +95,10 @@ fun main() {
         var selectedTab by remember { mutableStateOf(DesktopTab.Discover) }
         var selectedMeSection by remember { mutableStateOf(DesktopMeSection.Desktop) }
         var listenDetailStack by remember { mutableStateOf<List<DesktopListenRoute>>(emptyList()) }
+        var musicDetailStack by remember { mutableStateOf<List<DesktopMusicRoute>>(emptyList()) }
         var showPlayerOverlay by remember { mutableStateOf(false) }
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
+        var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
         val uiScope = rememberCoroutineScope()
 
@@ -210,9 +212,14 @@ fun main() {
                             playback.setVolume((nowPlaying.volume - 0.05f).coerceAtLeast(0f))
                         DesktopShortcutAction.FocusSearch -> {
                             showPlayerOverlay = false
-                            selectedTab = DesktopTab.Discover
-                            listenDetailStack = emptyList()
-                            searchTriggerNonce++
+                            if (selectedTab == DesktopTab.Music) {
+                                musicDetailStack = emptyList()
+                                musicSearchTriggerNonce++
+                            } else {
+                                selectedTab = DesktopTab.Discover
+                                listenDetailStack = emptyList()
+                                searchTriggerNonce++
+                            }
                         }
                         DesktopShortcutAction.OpenSettings -> {
                             showPlayerOverlay = false
@@ -221,6 +228,8 @@ fun main() {
                         DesktopShortcutAction.DismissOrBack -> {
                             when {
                                 showPlayerOverlay -> showPlayerOverlay = false
+                                selectedTab == DesktopTab.Music && musicDetailStack.isNotEmpty() ->
+                                    musicDetailStack = musicDetailStack.dropLast(1)
                                 listenDetailStack.isNotEmpty() -> listenDetailStack = listenDetailStack.dropLast(1)
                             }
                         }
@@ -292,7 +301,13 @@ fun main() {
                 onPopListenRoute = {
                     if (listenDetailStack.isNotEmpty()) listenDetailStack = listenDetailStack.dropLast(1)
                 },
+                musicDetailStack = musicDetailStack,
+                onPushMusicRoute = { route -> musicDetailStack = musicDetailStack + route },
+                onPopMusicRoute = {
+                    if (musicDetailStack.isNotEmpty()) musicDetailStack = musicDetailStack.dropLast(1)
+                },
                 searchTriggerNonce = searchTriggerNonce,
+                musicSearchTriggerNonce = musicSearchTriggerNonce,
                 showPlayerOverlay = showPlayerOverlay,
                 onShowPlayerOverlay = { showPlayerOverlay = it },
                 renderingPaused = !mainWindowVisible || mainWindowMinimized,
@@ -318,8 +333,11 @@ fun main() {
 
         DesktopLyricOverlayWindow(
             state = lyricsState,
-            primaryLine = nowPlaying.content?.title.orEmpty(),
-            secondaryLine = nowPlaying.content?.subtitle.orEmpty(),
+            primaryLine = nowPlaying.activeLyricLine.ifBlank { nowPlaying.content?.title.orEmpty() },
+            secondaryLine = nowPlaying.activeTranslationLine.ifBlank {
+                if (nowPlaying.activeLyricLine.isNotBlank()) nowPlaying.content?.title.orEmpty()
+                else nowPlaying.content?.subtitle.orEmpty()
+            },
             isPlaying = nowPlaying.isPlaying,
             onPlayPause = playback::togglePlayPause,
             onPrevious = playback::previous,
