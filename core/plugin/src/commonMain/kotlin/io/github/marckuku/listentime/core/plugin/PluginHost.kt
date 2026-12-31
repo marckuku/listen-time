@@ -10,9 +10,11 @@ import io.github.marckuku.listentime.core.platform.PlatformLog
 import io.github.marckuku.listentime.core.platform.createPlatformHttpClient
 import io.github.marckuku.listentime.core.platform.sha256Hex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -110,6 +112,19 @@ class PluginRuntime(
     private val lxHostJs by lazy { assetLoader("lx/host.js") }
     private val ceruHostJs by lazy { assetLoader("ceru/host.js") }
 
+    /** Touches the shared JS prelude caches off the UI thread so first plugin use has zero asset I/O stall. */
+    fun prewarm(protocols: Set<PluginProtocol>) {
+        if (protocols.isEmpty()) return
+        packagesJs
+        for (protocol in protocols) {
+            when (protocol) {
+                PluginProtocol.MusicFree -> musicFreeHostJs
+                PluginProtocol.Lx -> lxHostJs
+                PluginProtocol.Ceru -> ceruHostJs
+            }
+        }
+    }
+
     fun detectProtocol(code: String): PluginProtocol {
         val head = code.take(16_384)
         // Ceru v2/v3 single-file container exports `exports.manifest` with `manifestVersion: 2 | 3`
@@ -179,19 +194,19 @@ class PluginHost internal constructor(
     /** Runs the plugin's code once and reports what it declared. Later calls return the same result. */
     suspend fun load(): PluginInfo = lock.withLock {
         if (closed) return@withLock failed("closed")
-        loaded ?: mount().also { loaded = it }
+        loaded ?: withContext(Dispatchers.IO) { mount() }.also { loaded = it }
     }
 
     /**
      * Calls [method] with [args] passed as JSON. Null when the plugin has no such method, as MusicFree treats a
      * missing method as an empty result. Throws [PluginCallException] when the plugin throws.
      */
-    suspend fun call(method: String, args: List<JsonElement>): JsonElement? {
+    suspend fun call(method: String, args: List<JsonElement>): JsonElement? = withContext(Dispatchers.Default) {
         val info = load()
-        if (!info.usable || method !in info.methods) return null
+        if (!info.usable || method !in info.methods) return@withContext null
         val js = lock.withLock {
-            if (closed) return null
-            val instance = engine ?: return null
+            if (closed) return@withContext null
+            val instance = engine ?: return@withContext null
             activeCalls++
             instance
         }
@@ -215,8 +230,8 @@ class PluginHost internal constructor(
             dispose?.close()
         }
         val root = Json.parseToJsonElement(reply).jsonObject
-        if (root.containsKey("missing")) return null
-        return root["value"] ?: JsonNull
+        if (root.containsKey("missing")) return@withContext null
+        root["value"] ?: JsonNull
     }
 
     /** Marks the host closed and destroys native QuickJs only once no in-flight JS evaluation is active. */

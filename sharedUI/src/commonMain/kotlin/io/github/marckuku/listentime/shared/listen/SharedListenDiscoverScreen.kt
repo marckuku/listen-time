@@ -866,7 +866,8 @@ fun SharedListenDiscoverScreen(
 
                         val featured = sections.firstOrNull()
                         val shelves = if (featured != null) sections.drop(1) else sections
-                        val gridColumns = if (spec.widthDp >= 1160.dp) 5 else if (spec.isDualPane) 4 else 3
+                        val gridColumns = if (spec.widthDp >= 1200.dp) 5 else if (spec.isDualPane) 4 else 3
+                        val visualColumns = if (spec.widthDp >= 1160.dp) 4 else if (spec.isDualPane) 3 else 2
 
                         if (sections.isEmpty() && !hasRanking) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -876,14 +877,10 @@ fun SharedListenDiscoverScreen(
                                 )
                             }
                         } else {
-                            // If a channel has only 1 feed section (like 推荐 -> 精彩推荐 with 12-20 items),
-                            // split the first 6 items into the Hero alongside the 5-item HotRanking card,
-                            // and lay out the rest in a balanced full-width grid below so there is zero empty void.
-                            val heroCount = if (spec.isDualPane && hasRanking) {
-                                if (isRecommendedChannel) 6 else 4
-                            } else {
-                                if (isRecommendedChannel) 8 else 6
-                            }
+                            // Full-width editorial flow: 2 balanced rows of featured picks (or 1 visual hero row
+                            // on genre channels), followed directly by a borderless 2-column Top 6 hot ranking
+                            // and any remaining overflow shelves — zero title collisions and zero uneven voids.
+                            val heroCount = if (isRecommendedChannel) gridColumns * 2 else visualColumns
                             val featuredOverflow = if (featured != null && shelves.isEmpty() && featured.albums.size > heroCount) {
                                 featured.albums.drop(heroCount)
                             } else {
@@ -897,85 +894,56 @@ fun SharedListenDiscoverScreen(
                                     top = 10.dp,
                                     bottom = 112.dp,
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(24.dp),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                                if (spec.isDualPane && featured != null && hasRanking) {
-                                    item(key = "hero-split-${activePageId}-${channelState.tabId}") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                            verticalAlignment = Alignment.Top,
-                                        ) {
-                                            Box(Modifier.weight(1.35f)) {
-                                                FeaturedHeroBlock(
-                                                    section = featured,
-                                                    limit = heroCount,
-                                                    compactCards = isRecommendedChannel,
-                                                    columns = if (isRecommendedChannel) 3 else 2,
-                                                    onAllAlbums = { catId, title -> openAllAlbums(catId, title) },
-                                                    onOpenAlbum = onOpenAlbum,
-                                                )
-                                            }
-                                            Box(Modifier.weight(1f)) {
-                                                HotRankingCardBlock(
-                                                    ranking = ranking!!,
-                                                    onFullRanking = {
-                                                        val fallback = ranking.section.title.ifBlank { activeChannel?.title.orEmpty() }
-                                                        openFullRanking(activeCatId, fallback)
-                                                    },
-                                                    onOpenAlbum = onOpenAlbum,
-                                                )
-                                            }
-                                        }
+                                if (featured != null) {
+                                    item(key = "featured-${activePageId}-${channelState.tabId}") {
+                                        FeaturedHeroBlock(
+                                            section = featured,
+                                            limit = heroCount,
+                                            compactCards = isRecommendedChannel,
+                                            columns = if (isRecommendedChannel) gridColumns else visualColumns,
+                                            onAllAlbums = { catId, title -> openAllAlbums(catId, title) },
+                                            onOpenAlbum = onOpenAlbum,
+                                        )
                                     }
-                                } else {
-                                    if (featured != null) {
-                                        item(key = "featured-${activePageId}-${channelState.tabId}") {
-                                            FeaturedHeroBlock(
-                                                section = featured,
-                                                limit = heroCount,
-                                                compactCards = isRecommendedChannel,
-                                                columns = if (spec.isDualPane) 4 else 3,
-                                                onAllAlbums = { catId, title -> openAllAlbums(catId, title) },
-                                                onOpenAlbum = onOpenAlbum,
-                                            )
-                                        }
+                                }
+                                if (hasRanking) {
+                                    item(key = "ranking-${activePageId}") {
+                                        HotRankingCardBlock(
+                                            ranking = ranking!!,
+                                            twoColumn = spec.isDualPane,
+                                            onFullRanking = {
+                                                val fallback = ranking.section.title.ifBlank { activeChannel?.title.orEmpty() }
+                                                openFullRanking(activeCatId, fallback)
+                                            },
+                                            onOpenAlbum = onOpenAlbum,
+                                        )
                                     }
-                                    if (hasRanking) {
-                                        item(key = "ranking-${activePageId}") {
-                                            HotRankingCardBlock(
-                                                ranking = ranking!!,
-                                                onFullRanking = {
-                                                    val fallback = ranking.section.title.ifBlank { activeChannel?.title.orEmpty() }
-                                                    openFullRanking(activeCatId, fallback)
-                                                },
-                                                onOpenAlbum = onOpenAlbum,
-                                            )
-                                        }
-                                    } else if (channelState.rankingFailed && activePageId != null) {
-                                        item(key = "ranking-retry-${activePageId}") {
-                                            SharedBrowseChip(
-                                                label = stringResource(Res.string.action_retry),
-                                                selected = false,
-                                                onClick = { fetchChannelRanking(activePageId, activeCatId) },
-                                            )
-                                        }
+                                } else if (channelState.rankingFailed && activePageId != null) {
+                                    item(key = "ranking-retry-${activePageId}") {
+                                        SharedBrowseChip(
+                                            label = stringResource(Res.string.action_retry),
+                                            selected = false,
+                                            onClick = { fetchChannelRanking(activePageId, activeCatId) },
+                                        )
                                     }
                                 }
 
                                 if (featuredOverflow.isNotEmpty() && featured != null) {
                                     item(key = "featured-overflow-${activePageId}-${channelState.tabId}") {
-                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                             featuredOverflow.chunked(gridColumns).forEach { rowAlbums ->
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 ) {
                                                     for (album in rowAlbums) {
                                                         SharedAlbumCard(
                                                             album = album,
                                                             stats = featured.stats[album.id],
+                                                            compactTitle = isRecommendedChannel,
                                                             onClick = { onOpenAlbum(album.id) },
                                                             modifier = Modifier.weight(1f),
                                                         )
@@ -1679,11 +1647,11 @@ private fun FeaturedHeroBlock(
             onAction = section.moreCategoryId?.let { catId -> { onAllAlbums(catId, title) } },
         )
         if (compactCards) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 itemsToShow.chunked(columns).forEach { rowAlbums ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         for (album in rowAlbums) {
                             SharedAlbumCard(
@@ -1700,11 +1668,11 @@ private fun FeaturedHeroBlock(
             }
         } else {
             // Visual hero cards with subtle bottom gradient scrim (mirrors Android FeaturedCarousel feel)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 itemsToShow.chunked(columns).forEach { rowAlbums ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         for (album in rowAlbums) {
                             FeaturedVisualCard(
@@ -1788,42 +1756,74 @@ private fun FeaturedVisualCard(
     }
 }
 
-/** 1:1 Android `RankingSection`: 5-item HotRanking card with indented hairlines and full-chart action. */
+/**
+ * Borderless editorial HotRanking section matching `ui.md` §2.1 & §4.3:
+ * wide screens display a balanced 2-column Top 6 (left #1–#3, right #4–#6) directly on the page canvas
+ * with text-aligned hairlines; compact screens display a single-column Top 5.
+ */
 @Composable
 private fun HotRankingCardBlock(
     ranking: HotRanking,
+    twoColumn: Boolean,
     onFullRanking: () -> Unit,
     onOpenAlbum: (String) -> Unit,
 ) {
-    val palette = rememberSharedSettingsPalette()
     val section = ranking.section
-    val topFive = section.albums.take(5)
+    val useTwoColumns = twoColumn && section.albums.size >= 4
+    val items = section.albums.take(if (useTwoColumns) 6 else 5)
     val heading = if (ranking.wholeSite) {
         stringResource(Res.string.discover_ranking_whole)
     } else {
         section.title.ifBlank { stringResource(Res.string.discover_ranking_default) }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DiscoverSectionHeaderRow(
             title = heading,
             actionLabel = stringResource(Res.string.ranking_full),
             onAction = onFullRanking,
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(palette.cardSurface)
-                .padding(vertical = 4.dp, horizontal = 6.dp),
-        ) {
-            topFive.forEachIndexed { idx, album ->
-                RankedAlbumRow(
-                    rank = idx + 1,
-                    album = album,
-                    stats = section.stats[album.id],
-                    showDivider = idx < topFive.lastIndex,
-                    onClick = { onOpenAlbum(album.id) },
-                )
+        if (useTwoColumns) {
+            val leftItems = items.take(3)
+            val rightItems = items.drop(3)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    leftItems.forEachIndexed { idx, album ->
+                        RankedAlbumRow(
+                            rank = idx + 1,
+                            album = album,
+                            stats = section.stats[album.id],
+                            showDivider = idx < leftItems.lastIndex,
+                            onClick = { onOpenAlbum(album.id) },
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    rightItems.forEachIndexed { idx, album ->
+                        RankedAlbumRow(
+                            rank = leftItems.size + idx + 1,
+                            album = album,
+                            stats = section.stats[album.id],
+                            showDivider = idx < rightItems.lastIndex,
+                            onClick = { onOpenAlbum(album.id) },
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                items.forEachIndexed { idx, album ->
+                    RankedAlbumRow(
+                        rank = idx + 1,
+                        album = album,
+                        stats = section.stats[album.id],
+                        showDivider = idx < items.lastIndex,
+                        onClick = { onOpenAlbum(album.id) },
+                    )
+                }
             }
         }
     }

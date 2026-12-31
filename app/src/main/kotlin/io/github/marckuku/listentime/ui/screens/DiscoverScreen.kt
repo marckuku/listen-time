@@ -233,34 +233,23 @@ private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Bool
             contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            if (windowSpec.isDualPane && featured != null && hasRanking) {
-                item(key = "hero-split") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Box(Modifier.weight(1.25f)) {
-                            if (recommended) RecommendedFeatured(featured, actions.onAllAlbums, actions.onAlbum)
-                            else Featured(featured, actions.onAllAlbums, actions.onAlbum)
-                        }
-                        Box(Modifier.weight(1f)) {
-                            RankingSection(ranking, { actions.onFullRanking(pageId) }, actions.onAlbum)
-                        }
-                    }
+            if (featured != null) item(key = "featured") {
+                if (recommended) RecommendedFeatured(featured, actions.onAllAlbums, actions.onAlbum)
+                else Featured(featured, actions.onAllAlbums, actions.onAlbum)
+            }
+            if (hasRanking) {
+                item(key = "ranking") {
+                    RankingSection(
+                        ranking = ranking,
+                        twoColumn = windowSpec.isDualPane,
+                        onFullRanking = { actions.onFullRanking(pageId) },
+                        onAlbum = actions.onAlbum,
+                    )
                 }
-            } else {
-                if (featured != null) item(key = "featured") {
-                    if (recommended) RecommendedFeatured(featured, actions.onAllAlbums, actions.onAlbum)
-                    else Featured(featured, actions.onAllAlbums, actions.onAlbum)
-                }
-                if (hasRanking) {
-                    item(key = "ranking") { RankingSection(ranking, { actions.onFullRanking(pageId) }, actions.onAlbum) }
-                } else if (rankingFailed) {
-                    item(key = "ranking-retry") {
-                        Box(Modifier.padding(horizontal = windowSpec.pagePadding)) {
-                            BrowsePillChip(stringResource(R.string.action_retry), selected = false, onClick = { actions.onRetryRanking(pageId) }, role = Role.Button)
-                        }
+            } else if (rankingFailed) {
+                item(key = "ranking-retry") {
+                    Box(Modifier.padding(horizontal = windowSpec.pagePadding)) {
+                        BrowsePillChip(stringResource(R.string.action_retry), selected = false, onClick = { actions.onRetryRanking(pageId) }, role = Role.Button)
                     }
                 }
             }
@@ -380,10 +369,15 @@ private fun Shelf(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (S
 }
 
 @Composable
-private fun RankingSection(ranking: HotRanking, onFullRanking: () -> Unit, onAlbum: (String) -> Unit) {
-    val palette = rememberSettingsSplicedPalette()
+private fun RankingSection(
+    ranking: HotRanking,
+    twoColumn: Boolean,
+    onFullRanking: () -> Unit,
+    onAlbum: (String) -> Unit,
+) {
     val section = ranking.section
-    val topFive = section.albums.take(5)
+    val useTwoColumns = twoColumn && section.albums.size >= 4
+    val items = section.albums.take(if (useTwoColumns) 6 else 5)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(
             if (ranking.wholeSite) stringResource(R.string.discover_ranking_whole)
@@ -391,23 +385,59 @@ private fun RankingSection(ranking: HotRanking, onFullRanking: () -> Unit, onAlb
             actionLabel = stringResource(R.string.ranking_full),
             onAction = onFullRanking,
         )
-        Column(
-            modifier = Modifier
-                .padding(horizontal = XmLayout.PagePadding)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(palette.cardSurface)
-                .padding(vertical = 4.dp),
-        ) {
-            topFive.forEachIndexed { index, album ->
-                RankRow(
-                    position = index + 1,
-                    album = album,
-                    stats = section.stats[album.id],
-                    horizontalPadding = 12.dp,
-                ) { onAlbum(album.id) }
-                if (index < topFive.lastIndex) {
-                    MediaHairlineDivider(startIndent = RankRowCardDividerIndent, endIndent = 14.dp)
+        if (useTwoColumns) {
+            val leftItems = items.take(3)
+            val rightItems = items.drop(3)
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = XmLayout.PagePadding)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    leftItems.forEachIndexed { index, album ->
+                        RankRow(
+                            position = index + 1,
+                            album = album,
+                            stats = section.stats[album.id],
+                            horizontalPadding = 0.dp,
+                        ) { onAlbum(album.id) }
+                        if (index < leftItems.lastIndex) {
+                            MediaHairlineDivider(startIndent = RankRowCardDividerIndent - 12.dp, endIndent = 0.dp)
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    rightItems.forEachIndexed { index, album ->
+                        RankRow(
+                            position = leftItems.size + index + 1,
+                            album = album,
+                            stats = section.stats[album.id],
+                            horizontalPadding = 0.dp,
+                        ) { onAlbum(album.id) }
+                        if (index < rightItems.lastIndex) {
+                            MediaHairlineDivider(startIndent = RankRowCardDividerIndent - 12.dp, endIndent = 0.dp)
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = XmLayout.PagePadding)
+                    .fillMaxWidth(),
+            ) {
+                items.forEachIndexed { index, album ->
+                    RankRow(
+                        position = index + 1,
+                        album = album,
+                        stats = section.stats[album.id],
+                        horizontalPadding = 0.dp,
+                    ) { onAlbum(album.id) }
+                    if (index < items.lastIndex) {
+                        MediaHairlineDivider(startIndent = RankRowCardDividerIndent - 12.dp, endIndent = 0.dp)
+                    }
                 }
             }
         }

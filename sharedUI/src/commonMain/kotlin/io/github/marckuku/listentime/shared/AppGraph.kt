@@ -62,8 +62,10 @@ import io.github.marckuku.listentime.core.protocol.XmlyTranscript
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Shared cross-platform application dependency graph wired via manual `by lazy` composition
@@ -224,6 +226,9 @@ class AppGraph(
         usage.load()
         downloads.start()
         plugins.start()
+        processScope.launch(Dispatchers.IO) {
+            runCatching { plugins.prewarmAssets() }
+        }
     }
 
     /**

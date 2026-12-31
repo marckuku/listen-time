@@ -119,11 +119,8 @@ fun XmApp(
     val musicBrowse: MusicBrowseViewModel = viewModel(factory = MusicBrowseViewModel.factory(application))
     val musicSearch: MusicSearchViewModel = viewModel(factory = MusicSearchViewModel.factory(application))
     val preference by application.contentPreference.state.collectAsStateWithLifecycle()
-    // A launch returns to the tab it was last on; the first launch opens on the kind that comes first.
-    val start = remember {
-        application.contentPreference.lastTab()?.let { name -> Destination.entries.firstOrNull { it.name == name } }
-            ?: tabs(preference).first()
-    }
+    // Each cold launch opens on the first preferred content tab configured in Content Preference.
+    val start = remember { tabs(preference).first() }
     var lastSelected by rememberSaveable { mutableStateOf(start) }
     val selected = lastSelected.takeIf { it in tabs(preference) } ?: preference.first.destination
     LaunchedEffect(selected, lastSelected) {

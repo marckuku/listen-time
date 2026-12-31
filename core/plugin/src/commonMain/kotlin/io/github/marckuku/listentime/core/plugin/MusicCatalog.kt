@@ -6,6 +6,8 @@ import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.platform.normalizeNfkc
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.core.model.PluginMedia
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -73,26 +75,26 @@ data class MediaSource(
  */
 class MusicCatalog(private val manager: PluginManager) {
 
-    suspend fun sheetTags(platform: String): SheetTags {
-        val root = call(platform, "getRecommendSheetTags") as? JsonObject ?: return SheetTags(emptyList(), emptyList())
+    suspend fun sheetTags(platform: String): SheetTags = withContext(Dispatchers.Default) {
+        val root = call(platform, "getRecommendSheetTags") as? JsonObject ?: return@withContext SheetTags(emptyList(), emptyList())
         val groups = root.array("data").mapNotNull { element ->
             val group = element as? JsonObject ?: return@mapNotNull null
             SheetTagGroup(group.text("title").orEmpty(), group.array("data").mapNotNull(::tag)).takeIf { it.tags.isNotEmpty() }
         }
-        return SheetTags(root.array("pinned").mapNotNull(::tag), groups)
+        SheetTags(root.array("pinned").mapNotNull(::tag), groups)
     }
 
     /** Sheets of [tag]; null asks for the plugin's default list, as MusicFree sends `{ id: "" }`. */
-    suspend fun sheets(platform: String, tag: SheetTag?, page: Int): PluginPage<MusicSheet> {
+    suspend fun sheets(platform: String, tag: SheetTag?, page: Int): PluginPage<MusicSheet> = withContext(Dispatchers.Default) {
         val argument = tag?.raw ?: buildJsonObject { put("title", DefaultTagTitle); put("id", "") }
-        val root = required(call(platform, "getRecommendSheetsByTag", argument, JsonPrimitive(page))) ?: return PluginPage.End
-        return PluginPage(root.array("data").objects().mapNotNull { MusicSheet.from(it, platform) }, root.isEnd())
+        val root = required(call(platform, "getRecommendSheetsByTag", argument, JsonPrimitive(page))) ?: return@withContext PluginPage.End
+        PluginPage(root.array("data").objects().mapNotNull { MusicSheet.from(it, platform) }, root.isEnd())
     }
 
-    suspend fun topLists(platform: String): List<SheetGroup> {
-        val reply = call(platform, "getTopLists") ?: return emptyList()
+    suspend fun topLists(platform: String): List<SheetGroup> = withContext(Dispatchers.Default) {
+        val reply = call(platform, "getTopLists") ?: return@withContext emptyList()
         val groups = reply as? JsonArray ?: throw PluginCallException("empty")
-        return groups.objects().map { group ->
+        groups.objects().map { group ->
             SheetGroup(group.text("title").orEmpty(), group.array("data").objects().mapNotNull { MusicSheet.from(it, platform) })
         }.filter { it.sheets.isNotEmpty() }
     }

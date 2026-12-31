@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.data.KeyValueStore
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.download.DownloadState
@@ -114,10 +115,13 @@ import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -167,7 +171,7 @@ fun SharedMusicDiscoverScreen(
     val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
-    val historyStore = remember(graph) { graph.kvFactory.open(MusicHistoryKvName) }
+    var historyStore by remember(graph) { mutableStateOf<KeyValueStore?>(null) }
     val pluginsState by graph.plugins.plugins.collectAsState()
     val likedSongs by graph.musicLibrary.liked.collectAsState()
     val downloadTasks by graph.downloads.list.collectAsState()
@@ -248,13 +252,18 @@ fun SharedMusicDiscoverScreen(
     // Search state + persistent history + pagination
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchType by rememberSaveable { mutableStateOf(SearchType.Music) }
-    var searchHistory by remember {
-        mutableStateOf(
-            historyStore.getString(MusicHistoryKey, null)
+    var searchHistory by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(graph) {
+        val (store, loaded) = withContext(Dispatchers.IO) {
+            val s = graph.kvFactory.open(MusicHistoryKvName)
+            val items = s.getString(MusicHistoryKey, null)
                 ?.split('\u001F')
                 ?.filter { it.isNotBlank() }
-                .orEmpty(),
-        )
+                .orEmpty()
+            s to items
+        }
+        historyStore = store
+        searchHistory = loaded
     }
     var searchResults by remember { mutableStateOf<List<PluginMedia>>(emptyList()) }
     var searchPageNum by remember { mutableIntStateOf(1) }
@@ -272,9 +281,13 @@ fun SharedMusicDiscoverScreen(
 
     fun saveHistory(next: List<String>) {
         searchHistory = next
-        historyStore.edit {
-            if (next.isEmpty()) remove(MusicHistoryKey)
-            else putString(MusicHistoryKey, next.joinToString("\u001F"))
+        val store = historyStore
+        scope.launch(Dispatchers.IO) {
+            val target = store ?: graph.kvFactory.open(MusicHistoryKvName).also { historyStore = it }
+            target.edit {
+                if (next.isEmpty()) remove(MusicHistoryKey)
+                else putString(MusicHistoryKey, next.joinToString("\u001F"))
+            }
         }
     }
 
@@ -291,10 +304,17 @@ fun SharedMusicDiscoverScreen(
                 recommendError = false
             }
             try {
-                if (sheetTags == null) {
-                    sheetTags = runCatching { graph.musicCatalog.sheetTags(platform) }.getOrNull()
+                val shouldLoadTags = !append && sheetTags == null
+                val (loadedTags, res) = coroutineScope {
+                    val tagsJob = if (shouldLoadTags) {
+                        async { runCatching { graph.musicCatalog.sheetTags(platform) }.getOrNull() }
+                    } else null
+                    val sheetsJob = async { graph.musicCatalog.sheets(platform, tag, page = page) }
+                    tagsJob?.await() to sheetsJob.await()
                 }
-                val res = graph.musicCatalog.sheets(platform, tag, page = page)
+                if (shouldLoadTags && loadedTags != null) {
+                    sheetTags = loadedTags
+                }
                 recommendSheets = if (append) (recommendSheets + res.items).distinctBy { "${it.platform}:${it.id}" } else res.items
                 recommendPage = page
                 recommendIsEnd = res.isEnd

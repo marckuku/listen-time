@@ -149,15 +149,12 @@ fun main() {
         var mainWindowVisible by remember { mutableStateOf(true) }
         var mainWindowMinimized by remember { mutableStateOf(false) }
         var selectedTab by remember {
-            val saved = graph.contentModules.lastTab()?.let { name ->
-                DesktopTab.entries.firstOrNull { it.name == name }
-            }
-            val fallback = when (graph.contentModules.state.value.first) {
+            val initial = when (graph.contentModules.state.value.first) {
                 SharedContentModule.Listen -> DesktopTab.Discover
                 SharedContentModule.Music -> DesktopTab.Music
                 SharedContentModule.Book -> DesktopTab.Book
             }
-            mutableStateOf(saved ?: fallback)
+            mutableStateOf(initial)
         }
         var selectedMeSection by remember { mutableStateOf(DesktopMeSection.Listen) }
         var listenDetailStack by remember { mutableStateOf<List<DesktopListenRoute>>(emptyList()) }
@@ -354,7 +351,9 @@ fun main() {
         }
 
         LaunchedEffect(Unit) {
-            graph.startup()
+            withContext(Dispatchers.IO) {
+                graph.startup()
+            }
             if (Desktop.isDesktopSupported()) {
                 runCatching {
                     Desktop.getDesktop().setQuitHandler { _, response ->

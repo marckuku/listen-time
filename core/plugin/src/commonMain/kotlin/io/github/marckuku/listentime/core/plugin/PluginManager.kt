@@ -211,13 +211,30 @@ class PluginManager(
         }
     }
 
+    /** Pre-loads shared JS prelude bundles off the main thread when at least one plugin is enabled. */
+    suspend fun prewarmAssets() {
+        val activeProtocols = lock.withLock {
+            records.mapNotNull { (_, info) ->
+                if (info.usable && metas[info.platform]?.disabled != true && protocols.isEnabled(info.protocol)) {
+                    info.protocol
+                } else null
+            }.toSet()
+        }
+        if (activeProtocols.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            runtime.prewarm(activeProtocols)
+        }
+    }
+
     /** The running plugin for [platform], loaded on first use. Null when it is missing, broken or disabled. */
     suspend fun host(platform: String): PluginHost? = lock.withLock {
         val (file, info) = records.firstOrNull { it.second.platform == platform } ?: return null
         if (!info.usable || metas[platform]?.disabled == true || !protocols.isEnabled(info.protocol)) return null
         hosts.getOrPut(file) {
-            val code = withContext(Dispatchers.IO) { PlatformFiles.readTextOrNull(PlatformFiles.join(folder, file)).orEmpty() }
-            runtime.host(code, info.protocol, info.platform) { metas[platform]?.variables.orEmpty() }
+            withContext(Dispatchers.IO) {
+                val code = PlatformFiles.readTextOrNull(PlatformFiles.join(folder, file)).orEmpty()
+                runtime.host(code, info.protocol, info.platform) { metas[platform]?.variables.orEmpty() }
+            }
         }
     }
 
