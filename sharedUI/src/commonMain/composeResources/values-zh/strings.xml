@@ -1719,4 +1719,13 @@
     <string name="library_sheet_delete">删除歌单</string>
     <string name="about_summary">听书、听歌与读书一体化的原生跨端应用。</string>
     <string name="about_notice_note">开源项目署名与授权协议详见仓库根目录 NOTICE。</string>
+    <string name="book_action_pin">置顶</string>
+    <string name="book_action_unpin">取消置顶</string>
+    <string name="book_shelf_manage">管理</string>
+    <string name="book_shelf_batch_remove">移出 (%1$d)</string>
+    <string name="book_reader_theme_custom_new">新建主题</string>
+    <string name="book_reader_theme_name">主题名称</string>
+    <string name="book_reader_theme_bg">背景色 HEX</string>
+    <string name="book_reader_theme_fg">文字色 HEX</string>
+    <string name="book_reader_theme_is_dark">深色纸张</string>
 </resources>

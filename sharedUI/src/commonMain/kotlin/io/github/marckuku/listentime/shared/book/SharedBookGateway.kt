@@ -9,6 +9,8 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.RssArticle
+import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.data.AppDirectories
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +63,36 @@ data class SharedPurifyRule(
     val isRegex: Boolean = true,
 )
 
+enum class SharedBookCacheStatus {
+    Running,
+    Paused,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+data class SharedBookCacheTask(
+    val bookUrl: String,
+    val bookName: String,
+    val startIndex: Int,
+    val endIndex: Int,
+    val totalTarget: Int,
+    val completed: Int,
+    val failedCount: Int,
+    val status: SharedBookCacheStatus,
+    val errorMessage: String? = null,
+) {
+    val progress: Float
+        get() = if (totalTarget <= 0) 1f else (completed.toFloat() / totalTarget).coerceIn(0f, 1f)
+    val isActive: Boolean
+        get() = status == SharedBookCacheStatus.Running || status == SharedBookCacheStatus.Paused
+}
+
+data class SharedRssPage(
+    val items: List<RssArticle>,
+    val nextUrl: String? = null,
+)
+
 /**
  * Cross-platform reading & Legado v3 book-source facade consumed by `:sharedUI`.
  * Backed by full `BookManager` on JVM/Android/Desktop and a compile-safe lightweight adapter on iOS.
@@ -76,6 +108,9 @@ interface SharedBookGateway {
     val purificationRuleCount: StateFlow<Int>
     val removeDuplicateTitle: StateFlow<Boolean>
     val purificationRules: StateFlow<List<SharedPurifyRule>>
+    val cacheTasks: StateFlow<Map<String, SharedBookCacheTask>>
+    val rssFeeds: StateFlow<List<RssSource>>
+    val rssFavorites: StateFlow<List<RssArticle>>
 
     fun enabledTextSourcesCount(): Int = sources.value.count { it.enabled && it.isTextSource() }
 
@@ -120,6 +155,8 @@ interface SharedBookGateway {
     fun isOnShelf(bookUrl: String): Boolean = shelf.value.any { it.bookUrl == bookUrl }
     fun addToShelf(book: Book)
     fun removeFromShelf(bookUrl: String)
+    fun removeBooksFromShelf(bookUrls: Set<String>)
+    fun setBookCover(bookUrl: String, coverUrl: String?)
     fun markBookOpened(bookUrl: String)
     fun updateReadingProgress(
         bookUrl: String,
@@ -128,6 +165,31 @@ interface SharedBookGateway {
         chapterTitle: String?,
         totalChapters: Int,
     )
+
+    fun startBookCache(book: Book, chapters: List<BookChapter>, startIndex: Int, endIndex: Int)
+    fun pauseBookCache(bookUrl: String)
+    fun resumeBookCache(bookUrl: String)
+    fun cancelBookCache(bookUrl: String)
+    fun retryFailedBookCache(book: Book, chapters: List<BookChapter>)
+
+    suspend fun exportBookToFile(
+        book: Book,
+        chapters: List<BookChapter>,
+        asEpub: Boolean,
+        outputPath: String,
+    ): Result<Int>
+
+    suspend fun resplitLocalBook(book: Book, ruleId: String? = null): Result<Pair<Book, List<BookChapter>>>
+
+    suspend fun importRssFeeds(rawOrUrl: String): Result<Int>
+    fun setRssFeedEnabled(sourceUrl: String, enabled: Boolean)
+    fun removeRssFeed(sourceUrl: String)
+    suspend fun loadRssPage(source: RssSource, url: String? = null, page: Int = 1, search: String = ""): Result<SharedRssPage>
+    suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String>
+    fun toggleRssFavorite(article: RssArticle)
+
+    fun saveHttpTtsSource(source: HttpTtsSource)
+    fun deleteHttpTtsSource(id: Long)
 
     fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings)
     fun setPurificationEnabled(enabled: Boolean)

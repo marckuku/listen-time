@@ -8,6 +8,8 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.RssArticle
+import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.data.AppDirectories
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +29,9 @@ private class IosSharedBookGateway : SharedBookGateway {
     private val mutablePurifyCount = MutableStateFlow(0)
     private val mutableRemoveDup = MutableStateFlow(true)
     private val mutablePurifyRules = MutableStateFlow<List<SharedPurifyRule>>(emptyList())
+    private val mutableCacheTasks = MutableStateFlow<Map<String, SharedBookCacheTask>>(emptyMap())
+    private val mutableRssFeeds = MutableStateFlow<List<RssSource>>(emptyList())
+    private val mutableRssFavorites = MutableStateFlow<List<RssArticle>>(emptyList())
 
     override val sources: StateFlow<List<BookSource>> = mutableSources.asStateFlow()
     override val httpTtsSources: StateFlow<List<HttpTtsSource>> = mutableHttpTts.asStateFlow()
@@ -38,6 +43,9 @@ private class IosSharedBookGateway : SharedBookGateway {
     override val purificationRuleCount: StateFlow<Int> = mutablePurifyCount.asStateFlow()
     override val removeDuplicateTitle: StateFlow<Boolean> = mutableRemoveDup.asStateFlow()
     override val purificationRules: StateFlow<List<SharedPurifyRule>> = mutablePurifyRules.asStateFlow()
+    override val cacheTasks: StateFlow<Map<String, SharedBookCacheTask>> = mutableCacheTasks.asStateFlow()
+    override val rssFeeds: StateFlow<List<RssSource>> = mutableRssFeeds.asStateFlow()
+    override val rssFavorites: StateFlow<List<RssArticle>> = mutableRssFavorites.asStateFlow()
 
     override fun importSourcesFromText(rawJson: String): BookSourceImportResult {
         val parsed = runCatching { BookSource.parseList(rawJson) }.getOrDefault(emptyList())
@@ -123,7 +131,78 @@ private class IosSharedBookGateway : SharedBookGateway {
         mutableShelf.value = mutableShelf.value.filterNot { it.bookUrl == bookUrl }
     }
 
+    override fun removeBooksFromShelf(bookUrls: Set<String>) {
+        mutableShelf.value = mutableShelf.value.filterNot { it.bookUrl in bookUrls }
+    }
+
+    override fun setBookCover(bookUrl: String, coverUrl: String?) {
+        mutableShelf.value = mutableShelf.value.map {
+            if (it.bookUrl == bookUrl) it.copy(customCoverUrl = coverUrl) else it
+        }
+    }
+
     override fun markBookOpened(bookUrl: String) = Unit
+
+    override fun startBookCache(book: Book, chapters: List<BookChapter>, startIndex: Int, endIndex: Int) = Unit
+    override fun pauseBookCache(bookUrl: String) = Unit
+    override fun resumeBookCache(bookUrl: String) = Unit
+    override fun cancelBookCache(bookUrl: String) = Unit
+    override fun retryFailedBookCache(book: Book, chapters: List<BookChapter>) = Unit
+
+    override suspend fun exportBookToFile(
+        book: Book,
+        chapters: List<BookChapter>,
+        asEpub: Boolean,
+        outputPath: String,
+    ): Result<Int> = Result.failure(UnsupportedOperationException("iOS book export pending Phase X5"))
+
+    override suspend fun resplitLocalBook(book: Book, ruleId: String?): Result<Pair<Book, List<BookChapter>>> =
+        Result.failure(UnsupportedOperationException("iOS local resplit pending Phase X5"))
+
+    override suspend fun importRssFeeds(rawOrUrl: String): Result<Int> =
+        Result.failure(UnsupportedOperationException("iOS RSS import pending Phase X5"))
+
+    override fun setRssFeedEnabled(sourceUrl: String, enabled: Boolean) {
+        mutableRssFeeds.value = mutableRssFeeds.value.map {
+            if (it.sourceUrl == sourceUrl) it.copy(enabled = enabled) else it
+        }
+    }
+
+    override fun removeRssFeed(sourceUrl: String) {
+        mutableRssFeeds.value = mutableRssFeeds.value.filterNot { it.sourceUrl == sourceUrl }
+    }
+
+    override suspend fun loadRssPage(
+        source: RssSource,
+        url: String?,
+        page: Int,
+        search: String,
+    ): Result<SharedRssPage> = Result.success(SharedRssPage(emptyList(), null))
+
+    override suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String> =
+        Result.success(article.body)
+
+    override fun toggleRssFavorite(article: RssArticle) {
+        val current = mutableRssFavorites.value
+        mutableRssFavorites.value = if (current.any { it.id == article.id }) {
+            current.filterNot { it.id == article.id }
+        } else {
+            listOf(article) + current
+        }
+    }
+
+    override fun saveHttpTtsSource(source: HttpTtsSource) {
+        val existing = mutableHttpTts.value
+        mutableHttpTts.value = if (existing.any { it.id == source.id }) {
+            existing.map { if (it.id == source.id) source else it }
+        } else {
+            existing + source
+        }
+    }
+
+    override fun deleteHttpTtsSource(id: Long) {
+        mutableHttpTts.value = mutableHttpTts.value.filterNot { it.id == id }
+    }
 
     override fun updateReadingProgress(
         bookUrl: String,

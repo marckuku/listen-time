@@ -2,7 +2,14 @@ package io.github.marckuku.listentime.shared.book
 
 import io.github.marckuku.listentime.core.ai.AiSettingsStore
 import io.github.marckuku.listentime.core.ai.LlmClient
+import io.github.marckuku.listentime.core.book.BookCacheStatus
+import io.github.marckuku.listentime.core.book.BookExportFormat
+import io.github.marckuku.listentime.core.book.BookExporter
 import io.github.marckuku.listentime.core.book.BookManager
+import io.github.marckuku.listentime.core.book.RssReader
+import io.github.marckuku.listentime.core.book.SourceImport
+import io.github.marckuku.listentime.core.book.SourceKind
+import io.github.marckuku.listentime.core.book.SourceLink
 import io.github.marckuku.listentime.core.book.engine.HttpTtsSynthesizer
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
@@ -10,6 +17,8 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.RssArticle
+import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.book.store.ReplaceRule
 import io.github.marckuku.listentime.core.data.AppDirectories
@@ -83,6 +92,36 @@ class JvmSharedBookGateway(
                 )
             },
         )
+
+    override val cacheTasks: StateFlow<Map<String, SharedBookCacheTask>> = manager.cacheTasks
+        .map { map ->
+            map.mapValues { (_, task) ->
+                SharedBookCacheTask(
+                    bookUrl = task.bookUrl,
+                    bookName = task.bookName,
+                    startIndex = task.startIndex,
+                    endIndex = task.endIndex,
+                    totalTarget = task.totalTarget,
+                    completed = task.completed,
+                    failedCount = task.failedIndices.size,
+                    status = when (task.status) {
+                        BookCacheStatus.Running -> SharedBookCacheStatus.Running
+                        BookCacheStatus.Paused -> SharedBookCacheStatus.Paused
+                        BookCacheStatus.Completed -> SharedBookCacheStatus.Completed
+                        BookCacheStatus.Cancelled -> SharedBookCacheStatus.Cancelled
+                        BookCacheStatus.Failed -> SharedBookCacheStatus.Failed
+                    },
+                    errorMessage = task.errorMessage,
+                )
+            }
+        }
+        .stateIn(stateScope, SharingStarted.Eagerly, emptyMap())
+
+    override val rssFeeds: StateFlow<List<RssSource>> = manager.subscriptions.feeds
+
+    override val rssFavorites: StateFlow<List<RssArticle>> = manager.subscriptions.reading
+        .map { it.favorites }
+        .stateIn(stateScope, SharingStarted.Eagerly, manager.subscriptions.reading.value.favorites)
 
     override fun importSourcesFromText(rawJson: String): BookSourceImportResult =
         manager.importSourcesFromText(rawJson)
@@ -179,6 +218,12 @@ class JvmSharedBookGateway(
 
     override fun removeFromShelf(bookUrl: String) = manager.removeFromShelf(bookUrl)
 
+    override fun removeBooksFromShelf(bookUrls: Set<String>) = manager.shelfStore.removeAll(bookUrls)
+
+    override fun setBookCover(bookUrl: String, coverUrl: String?) {
+        manager.shelfStore.setCover(bookUrl, coverUrl?.takeIf { it.isNotBlank() })
+    }
+
     override fun markBookOpened(bookUrl: String) = manager.markBookOpened(bookUrl)
 
     override fun updateReadingProgress(
@@ -188,6 +233,99 @@ class JvmSharedBookGateway(
         chapterTitle: String?,
         totalChapters: Int,
     ) = manager.updateReadingProgress(bookUrl, chapterIndex, chapterPos, chapterTitle, totalChapters)
+
+    override fun startBookCache(book: Book, chapters: List<BookChapter>, startIndex: Int, endIndex: Int) {
+        manager.cacheDownloader.start(book, chapters, startIndex, endIndex)
+    }
+
+    override fun pauseBookCache(bookUrl: String) = manager.cacheDownloader.pause(bookUrl)
+
+    override fun resumeBookCache(bookUrl: String) = manager.cacheDownloader.resume(bookUrl)
+
+    override fun cancelBookCache(bookUrl: String) = manager.cacheDownloader.cancel(bookUrl)
+
+    override fun retryFailedBookCache(book: Book, chapters: List<BookChapter>) {
+        manager.cacheDownloader.retryFailed(book, chapters)
+    }
+
+    override suspend fun exportBookToFile(
+        book: Book,
+        chapters: List<BookChapter>,
+        asEpub: Boolean,
+        outputPath: String,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val outFile = File(outputPath)
+            outFile.parentFile?.mkdirs()
+            val format = if (asEpub) BookExportFormat.Epub else BookExportFormat.Txt
+            outFile.outputStream().use { stream ->
+                val res = BookExporter.export(
+                    book = book,
+                    chapters = chapters,
+                    chapterCache = manager.chapterCache,
+                    format = format,
+                    outputStream = stream,
+                    chapterReader = { ch -> manager.readCachedChapterContent(book.bookUrl, ch) },
+                )
+                res.exportedChapters
+            }
+        }
+    }
+
+    override suspend fun resplitLocalBook(book: Book, ruleId: String?): Result<Pair<Book, List<BookChapter>>> =
+        manager.resplitLocalBook(book = book, ruleId = ruleId ?: book.localTocRuleId)
+
+    override suspend fun importRssFeeds(rawOrUrl: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = rawOrUrl.trim()
+            val link = SourceLink.parse(trimmed) ?: SourceLink(SourceKind.RSS, trimmed)
+            val preview = SourceImport.preview(link)
+            require(preview.feeds.isNotEmpty()) { "no_feeds" }
+            manager.subscriptions.importFeeds(preview.feeds)
+            preview.feeds.size
+        }
+    }
+
+    override fun setRssFeedEnabled(sourceUrl: String, enabled: Boolean) {
+        manager.subscriptions.edit(sourceUrl) { it.copy(enabled = enabled) }
+    }
+
+    override fun removeRssFeed(sourceUrl: String) {
+        manager.subscriptions.edit(sourceUrl) { null }
+    }
+
+    override suspend fun loadRssPage(
+        source: RssSource,
+        url: String?,
+        page: Int,
+        search: String,
+    ): Result<SharedRssPage> = withContext(Dispatchers.IO) {
+        runCatching {
+            val targetUrl = url ?: RssReader.categories(source).firstOrNull()?.second ?: source.sourceUrl
+            val res = RssReader.page(source, targetUrl, page, search)
+            SharedRssPage(items = res.items, nextUrl = res.next)
+        }
+    }
+
+    override suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                manager.subscriptions.record(article, toggleFavorite = false)
+                RssReader.content(source, article)?.takeIf { it.isNotBlank() } ?: article.body
+            }
+        }
+
+    override fun toggleRssFavorite(article: RssArticle) {
+        manager.subscriptions.record(article, toggleFavorite = true)
+    }
+
+    override fun saveHttpTtsSource(source: HttpTtsSource) {
+        manager.httpTtsStore.upsert(source)
+    }
+
+    override fun deleteHttpTtsSource(id: Long) {
+        manager.httpTtsStore.remove(id)
+    }
 
     override fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) =
         manager.updateReaderSettings(transform)

@@ -1759,4 +1759,13 @@
     <string name="library_sheet_delete">Delete playlist</string>
     <string name="about_summary">Audiobooks, music and reading in one native cross-platform app.</string>
     <string name="about_notice_note">Open-source attributions and licenses are maintained in NOTICE.</string>
+    <string name="book_action_pin">Pin</string>
+    <string name="book_action_unpin">Unpin</string>
+    <string name="book_shelf_manage">Manage</string>
+    <string name="book_shelf_batch_remove">Remove (%1$d)</string>
+    <string name="book_reader_theme_custom_new">New theme</string>
+    <string name="book_reader_theme_name">Theme name</string>
+    <string name="book_reader_theme_bg">Background HEX</string>
+    <string name="book_reader_theme_fg">Text HEX</string>
+    <string name="book_reader_theme_is_dark">Dark paper</string>
 </resources>
