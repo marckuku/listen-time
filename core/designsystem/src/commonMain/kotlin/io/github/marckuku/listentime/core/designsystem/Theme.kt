@@ -1,47 +1,56 @@
 package io.github.marckuku.listentime.core.designsystem
 
-import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 
 /**
- * The text size the listener picked in 设置. A sheet or a dialog lives in its own window and takes its [LocalDensity] from
- * there, so this scale never reaches the text drawn in one through the density; text that must follow it reads the
- * scale here and multiplies its own size, and only there, so nothing is scaled twice.
+ * Reactive locale tag driving instant cross-platform UI language switching without restarting the app
+ * (`""` = follow OS, `"zh-CN"` = Simplified Chinese, `"en"` = English).
+ */
+val LocalAppLocale = compositionLocalOf { "" }
+
+/**
+ * The text size the listener picked in 设置. A separate OS overlay window (Android `DialogWindow` or Desktop
+ * floating sub-window) resets [LocalDensity], so [XmSheetTextScale] multiplies this scale back in once when
+ * [LocalXmSeparateOverlayWindow] is true, while same-canvas CMP overlays inherit host [LocalDensity] directly
+ * to prevent `scale²` double amplification.
  */
 val LocalXmTextScale = staticCompositionLocalOf { 1f }
 
 /**
- * Lets the text inside a sheet or a dialog follow the size picked in 设置. Those live in a window of their own and take
- * [LocalDensity] from it, which carries the system font scale but not the app's, so the content of one is wrapped here
- * to multiply it back in: once, and only where the density was replaced. Nothing outside a sheet needs it.
+ * Distinguishes separate OS overlay windows from same-canvas Compose Multiplatform overlays so `80%–150%`
+ * app text scaling applies exactly once on every platform.
  */
+val LocalXmSeparateOverlayWindow = staticCompositionLocalOf { platformUsesSeparateOverlayWindow }
+
 @Composable
 fun XmSheetTextScale(content: @Composable () -> Unit) {
+    if (!LocalXmSeparateOverlayWindow.current) {
+        content()
+        return
+    }
     val scale = LocalXmTextScale.current
     val density = LocalDensity.current
     if (scale == 1f) {
@@ -54,14 +63,12 @@ fun XmSheetTextScale(content: @Composable () -> Unit) {
     )
 }
 
-/**
- * Keeps a sheet's window in place while the text size changes. A sheet builds its window from the [LocalDensity] it is
- * called with, so a size picked inside one would otherwise tear the window down and build it again, and the sheet would
- * vanish and slide in from the bottom on every step. The window carries its own density for what it draws, so holding
- * the app's size back here changes nothing on screen; the content still follows it through [XmSheetTextScale].
- */
 @Composable
 fun XmSheetWindow(content: @Composable () -> Unit) {
+    if (!LocalXmSeparateOverlayWindow.current) {
+        content()
+        return
+    }
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, 1f),
@@ -143,10 +150,6 @@ object XmColors {
     val Oled: ColorScheme = Dark.withOledSurfaces()
 }
 
-/**
- * The same scheme with pure black surfaces: every background tone that fills the screen becomes black, and the raised
- * tones above it keep their steps so cards and sheets still read as above the page.
- */
 fun ColorScheme.withOledSurfaces(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
@@ -158,10 +161,6 @@ fun ColorScheme.withOledSurfaces(): ColorScheme = copy(
     surfaceContainerHighest = Color(0xFF242625),
 )
 
-/**
- * The accents of this scheme on the backgrounds of [base]: pages stay white (or the dark theme's own tone) and only the
- * colors that carry emphasis — buttons, chips, selection, dividers — come from the accent.
- */
 fun ColorScheme.withAccentsOf(base: ColorScheme): ColorScheme = copy(
     background = base.background,
     onBackground = base.onBackground,
@@ -187,19 +186,9 @@ fun ColorScheme.withAccentsOf(base: ColorScheme): ColorScheme = copy(
     scrim = base.scrim,
 )
 
-/** The wallpaper's colors, on the versions that offer them. */
-@Composable
-private fun wallpaperScheme(darkTheme: Boolean): ColorScheme? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        null
-    }
-
 /**
  * Calm, critically-damped motion scheme: preserves gesture velocity continuity on spatial transitions
- * while completely eliminating underdamped spring overshoot and visual wobble across phones and tablets.
+ * while completely eliminating underdamped spring overshoot and visual wobble across phones, tablets, and desktops.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("UNCHECKED_CAST")
@@ -228,12 +217,6 @@ object XmMotionScheme : MotionScheme {
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = slowEffects as FiniteAnimationSpec<T>
 }
 
-/**
- * The app theme. The wallpaper decides the accent when [dynamicColor] is on and the system offers them; otherwise a
- * [seedColor] does, and without one the neutral scheme above is used. Either way the pages keep the neutral
- * backgrounds: an accent never tints the white of the light theme. [oledBlack] makes the dark theme's surfaces pure
- * black, and [textScale] multiplies the system font scale so accessibility sizing still applies.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun XmTheme(
@@ -242,13 +225,14 @@ fun XmTheme(
     oledBlack: Boolean = false,
     dynamicColor: Boolean = false,
     textScale: Float = 1f,
+    localeTag: String = LocalAppLocale.current,
     content: @Composable () -> Unit,
 ) {
     val base = when {
         darkTheme -> if (oledBlack) XmColors.Oled else XmColors.Dark
         else -> XmColors.Light
     }
-    val wallpaper = if (dynamicColor) wallpaperScheme(darkTheme) else null
+    val wallpaper = if (dynamicColor) platformWallpaperScheme(darkTheme) else null
     val accented = wallpaper ?: seedColor?.let {
         rememberDynamicColorScheme(seedColor = it, isDark = darkTheme, style = PaletteStyle.TonalSpot)
     }
@@ -257,13 +241,16 @@ fun XmTheme(
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * textScale),
         LocalXmTextScale provides textScale,
+        LocalAppLocale provides localeTag,
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = XmMotionScheme,
             shapes = Shapes(
-                extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
-                medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp),
+                extraSmall = RoundedCornerShape(4.dp),
+                small = RoundedCornerShape(8.dp),
+                medium = RoundedCornerShape(12.dp),
+                large = RoundedCornerShape(16.dp),
                 extraLarge = RoundedCornerShape(24.dp),
             ),
             content = content,

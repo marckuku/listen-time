@@ -1,0 +1,604 @@
+package io.github.marckuku.listentime.shared
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.action_pause
+import io.github.marckuku.listentime.shared.generated.resources.action_play
+import io.github.marckuku.listentime.shared.generated.resources.app_name
+import io.github.marckuku.listentime.shared.generated.resources.music_next
+import io.github.marckuku.listentime.shared.generated.resources.music_previous
+import io.github.marckuku.listentime.shared.generated.resources.nav_rail_collapse
+import io.github.marckuku.listentime.shared.generated.resources.nav_rail_expand
+import io.github.marckuku.listentime.shared.generated.resources.player_open
+import io.github.marckuku.listentime.shared.generated.resources.player_queue
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** Top-level navigation item descriptor shared across mobile, tablet, and desktop shells. */
+data class SharedNavItem(
+    val id: String,
+    val labelRes: StringResource,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+)
+
+/** Snapshot rendered by [SharedWidePlaybackDock] on `≥840dp` tablet and desktop windows. */
+data class WideDockState(
+    val title: String,
+    val subtitle: String,
+    val isPlaying: Boolean,
+    val isBusy: Boolean = false,
+    val progress: Float = 0f,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val canPrevious: Boolean = true,
+    val canNext: Boolean = true,
+)
+
+private val CollapsedRailWidth = 80.dp
+private val ExpandedRailWidth = 216.dp
+private val WideDockShape = RoundedCornerShape(24.dp)
+
+/**
+ * Cross-platform adaptive workspace scaffold following `harness/rules/ui.md`:
+ * - `<600dp`: compact single column with bottom navigation & mini player slots
+ * - `600–839dp`: collapsed 80dp side rail
+ * - `≥840dp`: expandable 80dp/216dp side rail (never displaying global Ximalaya account identity) + optional
+ *   master-detail dual-pane workspace + bottom static Liquid Glass playback dock
+ * - Immersive pages (such as `BookReader` or fullscreen player) cleanly occupy 100% of the stage and hide rail & dock.
+ */
+@Composable
+fun SharedWorkspaceScaffold(
+    destinations: List<SharedNavItem>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    immersiveContent: (@Composable () -> Unit)? = null,
+    wideDock: (@Composable () -> Unit)? = null,
+    compactOverlay: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    ProvideWindowAdaptiveSpec {
+        val windowSpec = LocalWindowSpec.current
+        if (immersiveContent != null) {
+            Box(modifier.fillMaxSize()) {
+                immersiveContent()
+            }
+            return@ProvideWindowAdaptiveSpec
+        }
+
+        var railOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+        val railExpanded = railOverride ?: windowSpec.expandRailByDefault
+
+        Row(modifier.fillMaxSize()) {
+            if (windowSpec.useSideNav) {
+                SharedNavigationRail(
+                    destinations = destinations,
+                    selectedId = selectedId,
+                    onSelect = onSelect,
+                    expanded = railExpanded,
+                    canExpand = windowSpec.canExpandRail,
+                    onToggleExpanded = { railOverride = !railExpanded },
+                )
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                content()
+                if (windowSpec.isDualPane && wideDock != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        wideDock()
+                    }
+                } else if (compactOverlay != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        compactOverlay()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reusable `≥840dp` master-detail dual-pane container with independent left list width (`320–360dp`),
+ * 1px hairline divider, and fluid right detail stage. Falls back to single-pane when width `<840dp`.
+ */
+@Composable
+fun SharedDualPaneContent(
+    listPane: @Composable () -> Unit,
+    detailPane: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val windowSpec = LocalWindowSpec.current
+    if (windowSpec.isDualPane && detailPane != null) {
+        val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+        Row(modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .width(windowSpec.listPaneWidth)
+                    .fillMaxHeight()
+                    .drawBehind {
+                        drawLine(
+                            color = dividerColor,
+                            start = Offset(size.width - 0.5.dp.toPx(), 0f),
+                            end = Offset(size.width - 0.5.dp.toPx(), size.height),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    },
+            ) {
+                listPane()
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                detailPane()
+            }
+        }
+    } else {
+        Box(modifier.fillMaxSize()) {
+            listPane()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SharedNavigationRail(
+    destinations: List<SharedNavItem>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    expanded: Boolean,
+    canExpand: Boolean,
+    onToggleExpanded: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val animate = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val isOled = colors.background == Color.Black
+    val railColor = when {
+        isOled -> Color.Black
+        isDark -> Color(0xFF14161A)
+        else -> Color(0xFFFAFBFC)
+    }
+    val dividerColor = colors.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.42f)
+    val effectiveExpanded = expanded && canExpand
+    val width by animateDpAsState(
+        targetValue = if (effectiveExpanded) ExpandedRailWidth else CollapsedRailWidth,
+        animationSpec = if (animate) motion.defaultSpatialSpec() else snap(),
+        label = "sharedRailWidth",
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(railColor)
+            .drawBehind {
+                drawLine(
+                    color = dividerColor,
+                    start = Offset(size.width - 0.5.dp.toPx(), 0f),
+                    end = Offset(size.width - 0.5.dp.toPx(), size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+            .width(width)
+            .padding(horizontal = 10.dp, vertical = 12.dp)
+            .selectableGroup(),
+        horizontalAlignment = if (effectiveExpanded) Alignment.Start else Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (canExpand) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (effectiveExpanded) Arrangement.spacedBy(8.dp) else Arrangement.Center,
+            ) {
+                IconButton(onClick = onToggleExpanded) {
+                    Icon(
+                        imageVector = if (effectiveExpanded) SharedIcons.Outlined.ArrowBack else SharedIcons.Outlined.ViewList,
+                        contentDescription = stringResource(
+                            if (effectiveExpanded) Res.string.nav_rail_collapse else Res.string.nav_rail_expand,
+                        ),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+                AnimatedVisibility(
+                    visible = effectiveExpanded,
+                    enter = if (animate) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
+                    exit = if (animate) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.app_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
+
+        destinations.forEach { destination ->
+            key(destination.id) {
+                val active = destination.id == selectedId
+                val tint = if (active) colors.primary else colors.onSurfaceVariant
+                val pillBg = if (active) colors.primary.copy(alpha = if (isDark) 0.16f else 0.11f) else Color.Transparent
+                AnimatedContent(
+                    targetState = effectiveExpanded,
+                    transitionSpec = {
+                        val spec = if (animate) motion.fastEffectsSpec<Float>() else snap()
+                        fadeIn(spec) togetherWith fadeOut(spec)
+                    },
+                    label = "sharedRailItem",
+                ) { isExpanded ->
+                    val interaction = remember { MutableInteractionSource() }
+                    if (isExpanded) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(pillBg)
+                                .selectable(
+                                    selected = active,
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(destination.id) },
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (active) destination.selectedIcon else destination.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = tint,
+                            )
+                            Text(
+                                text = stringResource(destination.labelRes),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(pillBg)
+                                .selectable(
+                                    selected = active,
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(destination.id) },
+                                )
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                        ) {
+                            Icon(
+                                imageVector = if (active) destination.selectedIcon else destination.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = tint,
+                            )
+                            Text(
+                                text = stringResource(destination.labelRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = tint,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Three-zone static Liquid Glass bottom playback dock for `≥840dp` tablet and desktop windows:
+ * left artwork + title/subtitle, center previous/play-pause/next + slim progress & tabular time,
+ * right queue + expand fullscreen trigger. Strictly static surface + 1px top specular rim (no real-time blur).
+ */
+@Composable
+fun SharedWidePlaybackDock(
+    state: WideDockState,
+    artwork: @Composable () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onPrevious: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val container = if (isDark) Color(0xEC1B1F25) else Color(0xF2FFFFFF)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.55f)
+    val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+
+    Surface(
+        modifier = modifier
+            .widthIn(max = 920.dp)
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .xmShadow(XmShadowLevel.Floating, WideDockShape, darkOverride = isDark),
+        shape = WideDockShape,
+        color = container,
+        contentColor = colors.onSurface,
+        shadowElevation = 0.dp,
+        border = BorderStroke(0.5.dp, borderColor),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    val inset = 22.dp.toPx().coerceAtMost(size.width / 4f)
+                    val y = 0.75.dp.toPx()
+                    drawLine(
+                        color = topRim,
+                        start = Offset(inset, y),
+                        end = Offset(size.width - inset, y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onOpenPlayer,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    artwork()
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = state.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (state.subtitle.isNotBlank()) {
+                            Text(
+                                text = state.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1.2f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        IconButton(onClick = onPrevious, enabled = state.canPrevious, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = SharedIcons.Filled.SkipPrevious,
+                                contentDescription = stringResource(Res.string.music_previous),
+                                modifier = Modifier.size(20.dp),
+                                tint = if (state.canPrevious) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                        Surface(
+                            onClick = onTogglePlay,
+                            shape = CircleShape,
+                            color = colors.primary,
+                            contentColor = colors.onPrimary,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (state.isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.onPrimary,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (state.isPlaying) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                                        contentDescription = stringResource(
+                                            if (state.isPlaying) Res.string.action_pause else Res.string.action_play,
+                                        ),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = onNext, enabled = state.canNext, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = SharedIcons.Filled.SkipNext,
+                                contentDescription = stringResource(Res.string.music_next),
+                                modifier = Modifier.size(20.dp),
+                                tint = if (state.canNext) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = formatDockTime(state.positionMs),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        LinearProgressIndicator(
+                            progress = { state.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp),
+                            color = colors.primary,
+                            trackColor = colors.outlineVariant.copy(alpha = 0.45f),
+                            strokeCap = StrokeCap.Round,
+                            drawStopIndicator = {},
+                        )
+                        Text(
+                            text = formatDockTime(state.durationMs),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.weight(0.55f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onOpenQueue, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = SharedIcons.Outlined.QueueMusic,
+                            contentDescription = stringResource(Res.string.player_queue),
+                            modifier = Modifier.size(21.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = onOpenPlayer, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = SharedIcons.Filled.KeyboardArrowUp,
+                            contentDescription = stringResource(Res.string.player_open),
+                            modifier = Modifier.size(22.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun formatDockTime(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) / 1_000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+    } else {
+        "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+    }
+}

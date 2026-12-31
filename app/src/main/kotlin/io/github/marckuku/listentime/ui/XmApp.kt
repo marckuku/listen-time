@@ -88,6 +88,8 @@ import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.ThemeColors
 import io.github.marckuku.listentime.settings.ThemeMode
 import io.github.marckuku.listentime.settings.setAppLanguage
+import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
+import io.github.marckuku.listentime.shared.WideDockState
 import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -980,7 +982,58 @@ internal fun XmAppContent(
             ) {
                 val hasItem = holding?.active == true
                 if (hasItem) {
-                    MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
+                    if (windowSpec.isDualPane && holding != null) {
+                        val activeItem = holding.item
+                        val dockState = WideDockState(
+                            title = activeItem?.title.orEmpty(),
+                            subtitle = holding.errorCode?.let { stringResource(playbackMessage(it)) }
+                                ?: activeItem?.subtitle.orEmpty(),
+                            isPlaying = holding.wantsToPlay && holding.phase != PlaybackPhase.Failed,
+                            isBusy = holding.isLoadingQueue ||
+                                holding.phase == PlaybackPhase.Preparing ||
+                                holding.phase == PlaybackPhase.Buffering,
+                            progress = holding.progress,
+                            positionMs = holding.positionMs,
+                            durationMs = holding.durationMs,
+                            canPrevious = true,
+                            canNext = true,
+                        )
+                        SharedWidePlaybackDock(
+                            state = dockState,
+                            artwork = {
+                                val coverShape = androidx.compose.foundation.shape.RoundedCornerShape(13.dp)
+                                val coverMod = Modifier.size(44.dp)
+                                val coverUrl = activeItem?.coverUrl
+                                if (activeItem?.key?.startsWith("tts:") == true) {
+                                    BookCover(activeItem.subtitle, coverUrl, coverMod, cornerRadius = 13.dp, elevation = 0.dp)
+                                } else if (coverUrl != null) {
+                                    io.github.marckuku.listentime.ui.components.Cover(coverUrl, coverMod, coverShape, crossfade = false)
+                                } else {
+                                    Surface(
+                                        modifier = coverMod,
+                                        shape = coverShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = io.github.marckuku.listentime.ui.icons.XmIcons.Filled.MusicNote,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onOpenPlayer = ::openPlayer,
+                            onPrevious = { arbiter?.previousItem() },
+                            onTogglePlay = { arbiter?.toggle() },
+                            onNext = { arbiter?.next() },
+                            onOpenQueue = { miniQueue = holding.holder },
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        )
+                    } else {
+                        MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
+                    }
                 }
                 if (bottomBar) {
                     BottomNavigation(tabOrder, selected, onSelect, visible = isHome, hasItem = hasItem)

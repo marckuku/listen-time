@@ -29,6 +29,7 @@ dependencyResolutionManagement {
 rootProject.name = "listen-time"
 
 include(":app")
+include(":sharedUI")
 include(":core:platform")
 include(":core:designsystem")
 include(":core:model")

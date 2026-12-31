@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization) apply false
@@ -44,6 +45,53 @@ tasks.register("checkUiText") {
                 "Hard-coded UI text found, move it to string resources:\n" + problems.joinToString(
                     "\n"
                 )
+            )
+        }
+
+        // Cross-platform bilingual string resource symmetry gate (replaces Android-only Lint for CMP resources).
+        val resourcePairs = listOf(
+            file("app/src/main/res/values/strings.xml") to file("app/src/main/res/values-zh/strings.xml"),
+            file("sharedUI/src/commonMain/composeResources/values/strings.xml") to file("sharedUI/src/commonMain/composeResources/values-zh/strings.xml"),
+        )
+        val xmlFactory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        val symmetryErrors = mutableListOf<String>()
+        for ((enFile, zhFile) in resourcePairs) {
+            if (!enFile.exists() && !zhFile.exists()) continue
+            if (!enFile.exists() || !zhFile.exists()) {
+                symmetryErrors += "Missing paired string resource file: ${enFile.relativeTo(rootDir)} <-> ${zhFile.relativeTo(rootDir)}"
+                continue
+            }
+            fun parseKeys(xmlFile: File): Pair<Set<String>, Set<String>> {
+                val doc = xmlFactory.newDocumentBuilder().parse(xmlFile)
+                val translatable = LinkedHashSet<String>()
+                val nonTranslatable = LinkedHashSet<String>()
+                val children = doc.documentElement.childNodes
+                for (i in 0 until children.length) {
+                    val node = children.item(i)
+                    if (node.nodeType != org.w3c.dom.Node.ELEMENT_NODE) continue
+                    val el = node as org.w3c.dom.Element
+                    val name = el.getAttribute("name")
+                    if (name.isBlank()) continue
+                    val key = "${el.tagName}:$name"
+                    if (el.getAttribute("translatable") == "false") nonTranslatable += key else translatable += key
+                }
+                return translatable to nonTranslatable
+            }
+            val (enTranslatable, _) = parseKeys(enFile)
+            val (zhTranslatable, zhNonTranslatable) = parseKeys(zhFile)
+            val zhAll = zhTranslatable + zhNonTranslatable
+            val missingInZh = (enTranslatable - zhAll).sorted()
+            val extraInZh = (zhAll - enTranslatable).sorted()
+            if (missingInZh.isNotEmpty()) {
+                symmetryErrors += "${zhFile.relativeTo(rootDir)} missing keys: ${missingInZh.joinToString(", ")}"
+            }
+            if (extraInZh.isNotEmpty()) {
+                symmetryErrors += "${zhFile.relativeTo(rootDir)} extra keys not in default locale: ${extraInZh.joinToString(", ")}"
+            }
+        }
+        if (symmetryErrors.isNotEmpty()) {
+            throw GradleException(
+                "Bilingual string resource mismatch:\n" + symmetryErrors.joinToString("\n")
             )
         }
     }

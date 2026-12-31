@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "io.github.marckuku.listentime"
-    compileSdk { version = release(37) }
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "io.github.marckuku.listentime"
@@ -81,6 +81,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":sharedUI"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:account"))
     implementation(project(":core:data"))

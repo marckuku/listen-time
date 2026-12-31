@@ -1,6 +1,5 @@
 package io.github.marckuku.listentime.core.designsystem
 
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -25,13 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +39,13 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -56,7 +55,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -69,23 +67,6 @@ import kotlinx.coroutines.launch
 private val FloatingSheetMaxWidth = 480.dp
 private val FloatingSheetShape = RoundedCornerShape(28.dp)
 
-@Composable
-private fun rememberSheetAnimationsEnabled(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        }.getOrDefault(true)
-    }
-}
-
-/**
- * A modal bottom sheet whose text follows the size picked in 设置.
- *
- * When [floating] is true, the sheet renders as a static Liquid Glass inset card (8 dp horizontal margin, rounded on
- * all four corners, soft diffused shadow, 1 px specular top rim, sitting cleanly above the bottom safe area) without
- * a redundant drag handle bar while keeping [ModalBottomSheet]'s scrim, swipe-to-dismiss, and predictive back gestures.
- */
 @Composable
 @ExperimentalMaterial3Api
 fun XmSheet(
@@ -205,7 +186,7 @@ fun XmSideSheet(
         0.5.dp,
         if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
     )
-    val animated = rememberSheetAnimationsEnabled()
+    val animated = rememberPlatformAnimationsEnabled()
     val slideOffsetPx = with(LocalDensity.current) { 56.dp.toPx() }
     val progress = remember { Animatable(if (animated) 0f else 1f) }
     val scope = rememberCoroutineScope()
@@ -239,11 +220,9 @@ fun XmSideSheet(
 
     Dialog(
         onDismissRequest = dismissWithAnimation,
-        properties = DialogProperties(
+        properties = platformFullBleedDialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
         ),
     ) {
         XmSheetTextScale {
@@ -342,7 +321,7 @@ fun XmAlertDialog(
         if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
     )
 
-    val animated = rememberSheetAnimationsEnabled()
+    val animated = rememberPlatformAnimationsEnabled()
     val progress = remember { Animatable(if (animated) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (animated) {
@@ -354,13 +333,7 @@ fun XmAlertDialog(
 
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(
-            dismissOnBackPress = properties.dismissOnBackPress,
-            dismissOnClickOutside = properties.dismissOnClickOutside,
-            securePolicy = properties.securePolicy,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = properties.decorFitsSystemWindows,
-        ),
+        properties = platformAlertDialogProperties(properties),
     ) {
         XmSheetTextScale {
             val p = progress.value.coerceIn(0f, 1f)
@@ -403,81 +376,81 @@ fun XmAlertDialog(
                     shadowElevation = 0.dp,
                     border = borderStroke,
                 ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .drawWithContent {
-                            drawContent()
-                            val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
-                            val y = 0.75.dp.toPx()
-                            drawLine(
-                                color = topRim,
-                                start = Offset(inset, y),
-                                end = Offset(size.width - inset, y),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                        }
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (icon != null) {
-                        Box(
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CompositionLocalProvider(LocalContentColor provides iconContentColor) {
-                                icon()
-                            }
-                        }
-                    }
-                    if (title != null) {
-                        CompositionLocalProvider(LocalContentColor provides titleContentColor) {
-                            ProvideTextStyle(
-                                MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 17.sp,
-                                    lineHeight = 23.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .align(if (icon != null) Alignment.CenterHorizontally else Alignment.Start),
-                                ) {
-                                    title()
-                                }
-                            }
-                        }
-                    }
-                    if (text != null) {
-                        CompositionLocalProvider(LocalContentColor provides textContentColor) {
-                            ProvideTextStyle(
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    lineHeight = 20.sp,
-                                ),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f, fill = false),
-                                ) {
-                                    text()
-                                }
-                            }
-                        }
-                    }
-                    FlowRow(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .drawWithContent {
+                                drawContent()
+                                val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                val y = 0.75.dp.toPx()
+                                drawLine(
+                                    color = topRim,
+                                    start = Offset(inset, y),
+                                    end = Offset(size.width - inset, y),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        dismissButton?.invoke()
-                        confirmButton()
+                        if (icon != null) {
+                            Box(
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides iconContentColor) {
+                                    icon()
+                                }
+                            }
+                        }
+                        if (title != null) {
+                            CompositionLocalProvider(LocalContentColor provides titleContentColor) {
+                                ProvideTextStyle(
+                                    MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 17.sp,
+                                        lineHeight = 23.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(if (icon != null) Alignment.CenterHorizontally else Alignment.Start),
+                                    ) {
+                                        title()
+                                    }
+                                }
+                            }
+                        }
+                        if (text != null) {
+                            CompositionLocalProvider(LocalContentColor provides textContentColor) {
+                                ProvideTextStyle(
+                                    MaterialTheme.typography.bodyMedium.copy(
+                                        lineHeight = 20.sp,
+                                    ),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f, fill = false),
+                                    ) {
+                                        text()
+                                    }
+                                }
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            dismissButton?.invoke()
+                            confirmButton()
+                        }
                     }
                 }
-            }
             }
         }
     }
