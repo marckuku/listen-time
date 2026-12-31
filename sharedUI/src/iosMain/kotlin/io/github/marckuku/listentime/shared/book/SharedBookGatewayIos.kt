@@ -162,9 +162,18 @@ private class IosSharedBookGateway : SharedBookGateway {
     override suspend fun importRssFeeds(rawOrUrl: String): Result<Int> =
         Result.failure(UnsupportedOperationException("iOS RSS import pending Phase X5"))
 
+    override suspend fun importSourceLink(rawUrl: String): Result<Int> =
+        Result.failure(UnsupportedOperationException("iOS source link import pending Phase X5"))
+
     override fun setRssFeedEnabled(sourceUrl: String, enabled: Boolean) {
         mutableRssFeeds.value = mutableRssFeeds.value.map {
             if (it.sourceUrl == sourceUrl) it.copy(enabled = enabled) else it
+        }
+    }
+
+    override fun updateRssFeed(sourceUrl: String, name: String, group: String?) {
+        mutableRssFeeds.value = mutableRssFeeds.value.map {
+            if (it.sourceUrl == sourceUrl) it.copy(sourceName = name.trim().ifBlank { it.sourceName }, sourceGroup = group) else it
         }
     }
 
@@ -172,12 +181,18 @@ private class IosSharedBookGateway : SharedBookGateway {
         mutableRssFeeds.value = mutableRssFeeds.value.filterNot { it.sourceUrl == sourceUrl }
     }
 
+    override suspend fun loadRssCategories(source: RssSource): Result<List<Pair<String, String>>> =
+        Result.success(listOf("" to source.sourceUrl))
+
     override suspend fun loadRssPage(
         source: RssSource,
         url: String?,
         page: Int,
         search: String,
     ): Result<SharedRssPage> = Result.success(SharedRssPage(emptyList(), null))
+
+    override suspend fun loadRssWebSnapshot(source: RssSource): Result<SharedRssWebSnapshot> =
+        Result.success(SharedRssWebSnapshot(source.sourceName, source.sourceUrl, emptyList(), emptyList()))
 
     override suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String> =
         Result.success(article.body)

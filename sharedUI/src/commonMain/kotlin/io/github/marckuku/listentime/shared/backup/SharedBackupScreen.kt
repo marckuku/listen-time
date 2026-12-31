@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.downloads.formatHumanBytes
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
@@ -145,7 +146,8 @@ fun SharedBackupScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(

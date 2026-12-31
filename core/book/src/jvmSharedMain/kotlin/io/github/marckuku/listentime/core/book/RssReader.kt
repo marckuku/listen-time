@@ -4,11 +4,19 @@ import io.github.marckuku.listentime.core.book.engine.*
 import io.github.marckuku.listentime.core.book.model.*
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
+import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
 object RssReader {
     data class Page(val items: List<RssArticle>, val next: String? = null)
+    data class WebLink(val label: String, val url: String)
+    data class WebSnapshot(
+        val title: String,
+        val targetUrl: String,
+        val sourceLinks: List<WebLink>,
+        val summaryParagraphs: List<String>,
+    )
 
     fun fromWebsite(url: String, html: String): RssSource {
         val doc = Jsoup.parse(html, url, Parser.xmlParser())
@@ -109,5 +117,67 @@ object RssReader {
         return AnalyzeRule(data, source).setCoroutineContext(coroutineContext)
             .setContent(response.body, response.url).setRedirectUrl(response.url)
             .getString(source.ruleContent, unescape = false).ifBlank { null }
+    }
+
+    suspend fun webSnapshot(source: RssSource): WebSnapshot {
+        val targetUrl = if (!source.startHtml.isNullOrBlank()) {
+            source.sourceUrl
+        } else {
+            runCatching { categories(source).firstOrNull()?.second }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: source.sourceUrl
+        }
+        val html = if (!source.startHtml.isNullOrBlank()) {
+            runCatching {
+                content(source, RssArticle(source.sourceUrl, source.sourceName, targetUrl, start = true))
+            }.getOrNull().orEmpty()
+        } else if (targetUrl.startsWith("http://", true) || targetUrl.startsWith("https://", true)) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(targetUrl)
+                    .header("User-Agent", DEFAULT_BOOK_USER_AGENT)
+                    .build()
+                BookHttpClient.defaultClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) BookNetworkUtils.decodeResponse(resp, "UTF-8") else ""
+                }
+            }.getOrDefault("")
+        } else {
+            ""
+        }
+
+        val links = linkedMapOf<String, String>()
+        val paragraphs = mutableListOf<String>()
+        var resolvedTitle = source.sourceName
+        if (html.isNotBlank()) {
+            val doc = Jsoup.parse(html, targetUrl)
+            doc.title().trim().takeIf { it.isNotBlank() }?.let { resolvedTitle = it }
+            for (anchor in doc.select("a[href]")) {
+                val rawHref = anchor.attr("href").trim()
+                if (rawHref.isBlank() || rawHref.startsWith("#") || rawHref.startsWith("javascript:", true)) continue
+                val abs = if (SourceLink.parse(rawHref) != null) {
+                    rawHref
+                } else {
+                    BookNetworkUtils.getAbsoluteURL(targetUrl, rawHref)
+                }
+                val lowerPath = abs.substringBefore('?').substringBefore('#').lowercase()
+                val isImportable = SourceLink.parse(abs) != null || lowerPath.endsWith(".json")
+                if (isImportable && abs !in links) {
+                    val label = anchor.text().trim().ifBlank { abs.substringAfterLast('/').substringBefore('?') }
+                    links[abs] = label.ifBlank { abs }
+                }
+            }
+            doc.select("script, style, nav, footer").remove()
+            doc.select("h1, h2, h3, p, li")
+                .map { it.text().trim() }
+                .filter { it.length >= 4 }
+                .distinct()
+                .take(30)
+                .forEach { paragraphs += it }
+        }
+        return WebSnapshot(
+            title = resolvedTitle,
+            targetUrl = targetUrl,
+            sourceLinks = links.entries.map { WebLink(label = it.value, url = it.key) },
+            summaryParagraphs = paragraphs,
+        )
     }
 }

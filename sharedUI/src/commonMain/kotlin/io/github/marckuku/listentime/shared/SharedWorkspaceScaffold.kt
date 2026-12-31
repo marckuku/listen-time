@@ -48,6 +48,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +125,12 @@ enum class SharedImmersiveKind {
     Book,
 }
 
+/**
+ * Dynamic bottom safe inset provided by [SharedWorkspaceScaffold] so scrollable content never gets
+ * covered by the floating wide playback dock, compact mini player, or compact bottom navigation bar.
+ */
+val LocalSharedBottomInset = compositionLocalOf { 24.dp }
+
 private val CollapsedRailWidth = 80.dp
 private val ExpandedRailWidth = 216.dp
 private val WideDockShape = RoundedCornerShape(24.dp)
@@ -180,6 +188,13 @@ fun SharedWorkspaceScaffold(
         } else {
             fadeOut(snap())
         }
+        val bottomInset = when {
+            windowSpec.isDualPane && wideDock != null -> 124.dp
+            !windowSpec.useSideNav && compactMiniPlayer != null -> 156.dp
+            !windowSpec.useSideNav -> 92.dp
+            compactMiniPlayer != null -> 96.dp
+            else -> 24.dp
+        }
 
         Box(modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
@@ -199,7 +214,9 @@ fun SharedWorkspaceScaffold(
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-                    content()
+                    CompositionLocalProvider(LocalSharedBottomInset provides bottomInset) {
+                        content()
+                    }
                     when {
                         windowSpec.isDualPane -> {
                             androidx.compose.animation.AnimatedVisibility(

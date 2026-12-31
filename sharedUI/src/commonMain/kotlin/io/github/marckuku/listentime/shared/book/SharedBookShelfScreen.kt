@@ -48,6 +48,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
@@ -120,6 +121,7 @@ fun SharedBookShelfScreen(
     onOpenSearch: () -> Unit,
     onOpenSources: () -> Unit,
     onRequestImportLocal: (() -> Unit)? = null,
+    onOpenExternalUrl: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalWindowSpec.current
@@ -270,7 +272,11 @@ fun SharedBookShelfScreen(
         Spacer(Modifier.height(10.dp))
 
         if (workspaceMode == BookWorkspaceMode.Rss) {
-            SharedRssSubscriptionsPanel(graph = graph, modifier = Modifier.weight(1f))
+            SharedRssSubscriptionsPanel(
+                graph = graph,
+                onOpenExternalUrl = onOpenExternalUrl,
+                modifier = Modifier.weight(1f),
+            )
             return@Column
         }
 
@@ -311,7 +317,7 @@ fun SharedBookShelfScreen(
                 columns = columns,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 92.dp),
+                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(visibleBooks, key = { it.bookUrl }) { book ->
@@ -342,7 +348,7 @@ fun SharedBookShelfScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 92.dp),
+                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(visibleBooks, key = { it.bookUrl }) { book ->

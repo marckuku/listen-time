@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,6 +54,7 @@ import io.github.marckuku.listentime.core.protocol.GeetestProof
 import io.github.marckuku.listentime.core.protocol.SmsChallenge
 import io.github.marckuku.listentime.core.protocol.XmlyLogin
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_add
@@ -137,6 +140,18 @@ private const val MaxMobileLength = 19
 private const val MaxCodeLength = 8
 private const val MinCodeLength = 4
 
+private fun normalizeAsciiDigits(raw: String, allowLeadingPlus: Boolean): String = buildString(raw.length) {
+    for (ch in raw) {
+        val mapped = when (ch) {
+            in '0'..'9' -> ch
+            in '\uFF10'..'\uFF19' -> ('0'.code + (ch.code - '\uFF10'.code)).toChar()
+            '+', '\uFF0B' -> if (allowLeadingPlus && isEmpty()) '+' else null
+            else -> null
+        }
+        if (mapped != null) append(mapped)
+    }
+}
+
 /**
  * Shared Ximalaya account manager strictly scoped to "Me → Listen settings → Ximalaya accounts"
  * and audiobook playback auth recovery (`harness/rules/ui.md` §4.4).
@@ -168,6 +183,13 @@ fun SharedXimalayaAccountPanel(
     var verifiedCandidate by remember { mutableStateOf<Credentials?>(null) }
     var pendingProof by remember { mutableStateOf<GeetestProof?>(null) }
     var captchaJob by remember { mutableStateOf<Job?>(null) }
+    val smsCodeFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(smsChallenge) {
+        if (smsChallenge != null) {
+            runCatching { smsCodeFocusRequester.requestFocus() }
+        }
+    }
 
     // Import credentials state
     var importText by remember { mutableStateOf("") }
@@ -400,9 +422,8 @@ fun SharedXimalayaAccountPanel(
                                         value = mobile,
                                         onValueChange = { raw ->
                                             if (!busy && !awaitingCode) {
-                                                mobile = raw.filterIndexed { index, ch ->
-                                                    ch in '0'..'9' || (ch == '+' && index == 0)
-                                                }.take(MaxMobileLength)
+                                                mobile = normalizeAsciiDigits(raw, allowLeadingPlus = true)
+                                                    .take(MaxMobileLength)
                                                 feedbackError = null
                                             }
                                         },
@@ -441,7 +462,8 @@ fun SharedXimalayaAccountPanel(
                                         value = smsCode,
                                         onValueChange = { raw ->
                                             if (!busy) {
-                                                smsCode = raw.filter { it in '0'..'9' }.take(MaxCodeLength)
+                                                smsCode = normalizeAsciiDigits(raw, allowLeadingPlus = false)
+                                                    .take(MaxCodeLength)
                                                 feedbackError = null
                                             }
                                         },
@@ -454,6 +476,7 @@ fun SharedXimalayaAccountPanel(
                                         onImeAction = {
                                             if (smsCode.length >= MinCodeLength) verifySmsAndSignIn()
                                         },
+                                        focusRequester = smsCodeFocusRequester,
                                         modifier = Modifier.weight(1f),
                                     )
                                     SharedInlineActionButton(
@@ -701,7 +724,7 @@ fun SharedXimalayaAccountPanel(
                 }
             }
         }
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(LocalSharedBottomInset.current))
     }
 
     if (captchaJob != null) {

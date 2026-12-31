@@ -55,6 +55,7 @@ import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
 import io.github.marckuku.listentime.shared.book.SharedPurifyRule
@@ -266,7 +267,7 @@ fun SharedBookSettingsPanel(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 96.dp),
+                        .padding(bottom = LocalSharedBottomInset.current),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(
@@ -743,7 +744,7 @@ private fun SharedBookPurifySubPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 96.dp),
+            .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
@@ -936,7 +937,7 @@ private fun SharedBookTtsSubPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 96.dp),
+            .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(

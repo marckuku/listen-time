@@ -23,6 +23,8 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.github.marckuku.listentime.core.data.desktopAppDirectories
 import io.github.marckuku.listentime.core.data.desktopKeyValueStoreFactory
+import io.github.marckuku.listentime.core.plugin.InstallFailure
+import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
@@ -57,7 +59,17 @@ import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyr
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_unlock
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_quit
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_show
+import io.github.marckuku.listentime.shared.generated.resources.plugin_already
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_desktop_only
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_link
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_lower
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_network
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_parse
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_protocol_disabled
+import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_unknown
 import io.github.marckuku.listentime.shared.generated.resources.plugin_from_file
+import io.github.marckuku.listentime.shared.generated.resources.plugin_install_summary
+import io.github.marckuku.listentime.shared.generated.resources.plugin_installed
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
@@ -226,17 +238,72 @@ fun main() {
             }
         }
 
+        suspend fun formatPluginInstallResults(results: List<InstallResult>): String {
+            if (results.isEmpty()) return getString(Res.string.plugin_fail_unknown)
+            if (results.size == 1) {
+                return when (val r = results.first()) {
+                    is InstallResult.Installed -> getString(Res.string.plugin_installed, r.displayName)
+                    is InstallResult.AlreadyInstalled -> getString(Res.string.plugin_already, r.displayName)
+                    is InstallResult.Failed -> getString(
+                        when (r.reason) {
+                            InstallFailure.CannotParse -> Res.string.plugin_fail_parse
+                            InstallFailure.LowerVersion -> Res.string.plugin_fail_lower
+                            InstallFailure.BadLink -> Res.string.plugin_fail_link
+                            InstallFailure.Network -> Res.string.plugin_fail_network
+                            InstallFailure.UnsupportedDesktop -> Res.string.plugin_fail_desktop_only
+                            InstallFailure.ProtocolDisabled -> Res.string.plugin_fail_protocol_disabled
+                            InstallFailure.Unknown -> Res.string.plugin_fail_unknown
+                        },
+                    )
+                }
+            }
+            val ok = results.count { it !is InstallResult.Failed }
+            return getString(Res.string.plugin_install_summary, ok, results.size - ok)
+        }
+
+        suspend fun installPluginFiles(files: List<File>): String {
+            val loaded = withContext(Dispatchers.IO) {
+                files.map { file ->
+                    file.name to runCatching { file.readText() }.getOrNull()
+                }
+            }
+            val unreadable = loaded.filter { it.second == null }
+                .map { InstallResult.Failed(InstallFailure.CannotParse, it.first) }
+            val readable = loaded.mapNotNull { (name, text) -> text?.let { name to it } }
+            val results = mutableListOf<InstallResult>()
+            val jsFiles = mutableListOf<Pair<String, String>>()
+            for ((name, text) in readable) {
+                if (name.lowercase().endsWith(".json")) {
+                    val links = extractPluginUrlsFromManifest(text)
+                    if (links.isEmpty()) {
+                        results += InstallResult.Failed(InstallFailure.CannotParse, name)
+                    } else {
+                        for (link in links) {
+                            results += runCatching { graph.plugins.installLink(link) }
+                                .getOrDefault(listOf(InstallResult.Failed(InstallFailure.Unknown, link)))
+                        }
+                    }
+                } else {
+                    jsFiles += name to text
+                }
+            }
+            if (jsFiles.isNotEmpty()) {
+                results += runCatching { graph.plugins.installFiles(jsFiles) }
+                    .getOrDefault(jsFiles.map { InstallResult.Failed(InstallFailure.Unknown, it.first) })
+            }
+            results += unreadable
+            return formatPluginInstallResults(results)
+        }
+
         fun pickPluginFile(owner: Frame) {
             uiScope.launch {
                 val dialogTitle = getString(Res.string.plugin_from_file)
                 val chosen = withContext(Dispatchers.IO) {
-                    pickFileWithNativeDialog(owner, dialogTitle, setOf("js"))
-                } ?: return@launch
-                val raw = withContext(Dispatchers.IO) { runCatching { chosen.readText() }.getOrNull() }
-                if (raw != null) {
-                    runCatching { graph.plugins.installFiles(listOf(chosen.name to raw)) }
-                    snackbarHostState.showSnackbar(getString(Res.string.desktop_drop_plugin_ready, chosen.name))
+                    pickFilesWithNativeDialog(owner, dialogTitle, setOf("js", "json"))
                 }
+                if (chosen.isEmpty()) return@launch
+                val msg = installPluginFiles(chosen)
+                snackbarHostState.showSnackbar(msg)
             }
         }
 
@@ -432,10 +499,8 @@ fun main() {
                         val first = intents.firstOrNull() ?: return@launch
                         val message = when (first) {
                             is DroppedFileIntent.MusicPlugin -> {
-                                runCatching {
-                                    graph.plugins.installFiles(listOf(first.file.name to first.file.readText()))
-                                }
-                                getString(Res.string.desktop_drop_plugin_ready, first.file.name)
+                                val pluginFiles = intents.filterIsInstance<DroppedFileIntent.MusicPlugin>().map { it.file }
+                                installPluginFiles(pluginFiles)
                             }
                             is DroppedFileIntent.BookSource -> importBookSourceFile(first.file)
                             is DroppedFileIntent.LocalBook -> {
@@ -633,17 +698,33 @@ fun main() {
     }
 }
 
-private fun pickFileWithNativeDialog(owner: Frame, title: String, extensions: Set<String>): File? {
+private fun pickFileWithNativeDialog(owner: Frame, title: String, extensions: Set<String>): File? =
+    pickFilesWithNativeDialog(owner, title, extensions, multiple = false).firstOrNull()
+
+private fun pickFilesWithNativeDialog(
+    owner: Frame,
+    title: String,
+    extensions: Set<String>,
+    multiple: Boolean = true,
+): List<File> {
     val dialog = FileDialog(owner, title, FileDialog.LOAD)
+    dialog.isMultipleMode = multiple
     dialog.filenameFilter = FilenameFilter { _, name ->
         val ext = name.substringAfterLast('.', "").lowercase()
         ext in extensions
     }
     dialog.isVisible = true
-    val dir = dialog.directory ?: return null
-    val file = dialog.file ?: return null
-    return File(dir, file).takeIf { it.isFile }
+    val files = dialog.files?.filter { it.isFile }.orEmpty()
+    if (files.isNotEmpty()) return files
+    val dir = dialog.directory ?: return emptyList()
+    val file = dialog.file ?: return emptyList()
+    return listOfNotNull(File(dir, file).takeIf { it.isFile })
 }
+
+private fun extractPluginUrlsFromManifest(rawJson: String): List<String> = runCatching {
+    val regex = Regex(""""url"\s*:\s*"(https?://[^"]+)"""")
+    regex.findAll(rawJson).map { it.groupValues[1] }.distinct().toList()
+}.getOrDefault(emptyList())
 
 private fun saveFileWithNativeDialog(owner: Frame, title: String, defaultFileName: String): File? {
     val dialog = FileDialog(owner, title, FileDialog.SAVE)

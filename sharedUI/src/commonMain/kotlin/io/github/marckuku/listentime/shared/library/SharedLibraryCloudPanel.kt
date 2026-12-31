@@ -46,6 +46,7 @@ import io.github.marckuku.listentime.core.protocol.SubscribedAlbum
 import io.github.marckuku.listentime.core.protocol.UpdatedTrack
 import io.github.marckuku.listentime.core.protocol.XmlyHistory
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.formatDockTime
@@ -286,7 +287,7 @@ internal fun SharedLibraryCloudPanel(
                     CloudEmptyCard(stringResource(Res.string.listen_empty_subscriptions))
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 112.dp),
+                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(subscriptions, key = { it.album.id }) { item ->
@@ -357,7 +358,7 @@ internal fun SharedLibraryCloudPanel(
                     CloudEmptyCard(stringResource(Res.string.listen_empty_subscriptions))
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 112.dp),
+                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(favorites, key = { it.id }) { track ->
@@ -385,7 +386,7 @@ internal fun SharedLibraryCloudPanel(
                     CloudEmptyCard(stringResource(Res.string.listen_empty_updates))
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 112.dp),
+                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(updates, key = { it.track.id }) { item ->
@@ -413,7 +414,7 @@ internal fun SharedLibraryCloudPanel(
                     CloudEmptyCard(stringResource(Res.string.listen_empty_cloud))
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 112.dp),
+                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(cloudHistory, key = { "${it.albumId}:${it.trackId}" }) { item ->

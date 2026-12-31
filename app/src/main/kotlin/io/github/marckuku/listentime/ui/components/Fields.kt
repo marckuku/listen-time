@@ -152,87 +152,91 @@ fun XmInlineTextField(
             isError -> scheme.error
             focused -> scheme.primary
             !empty -> scheme.outline.copy(alpha = 0.72f)
-            else -> Color.Transparent
+            else -> scheme.outlineVariant.copy(alpha = 0.55f)
         },
         label = "xmInlineFieldBorder",
     )
     val bgColor = animateUiColor(
-        if (empty && !focused && !isError) scheme.surfaceContainerHighest else Color.Transparent,
+        if (focused) Color.Transparent else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
         label = "xmInlineFieldBg",
     )
 
-    Row(
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = autoCorrect,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
+        keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
         modifier = modifier
             .height(XmInlineControlHeight)
-            .clip(XmInlineControlShape)
-            .background(bgColor)
-            .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, XmInlineControlShape)
-            .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = 6.dp)
-            .alpha(if (enabled) 1f else 0.55f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = when {
-                    isError -> scheme.error
-                    focused -> scheme.primary
-                    else -> scheme.onSurfaceVariant
-                },
-            )
-        }
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (empty) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = autoCorrect,
-                    keyboardType = keyboardType,
-                    imeAction = imeAction,
-                ),
-                keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+            .onFocusChanged { focused = it.isFocused },
+        decorationBox = { innerTextField ->
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { focused = it.isFocused },
-            )
-        }
-        AnimatedVisibility(
-            visible = !empty && enabled,
-            enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f),
-            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f),
-        ) {
-            IconButton(
-                onClick = { onValueChange("") },
-                modifier = Modifier.size(32.dp),
+                    .height(XmInlineControlHeight)
+                    .clip(XmInlineControlShape)
+                    .background(bgColor)
+                    .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, XmInlineControlShape)
+                    .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = 6.dp)
+                    .alpha(if (enabled) 1f else 0.55f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = XmIcons.Outlined.Cancel,
-                    contentDescription = stringResource(R.string.action_clear),
-                    modifier = Modifier.size(18.dp),
-                    tint = scheme.onSurfaceVariant,
-                )
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                        tint = when {
+                            isError -> scheme.error
+                            focused -> scheme.primary
+                            else -> scheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (empty) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+                AnimatedVisibility(
+                    visible = !empty && enabled,
+                    enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f),
+                    exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f),
+                ) {
+                    IconButton(
+                        onClick = { onValueChange("") },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = XmIcons.Outlined.Cancel,
+                            contentDescription = stringResource(R.string.action_clear),
+                            modifier = Modifier.size(18.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /** Trailing action button matched pixel-for-pixel in height ([XmInlineControlHeight]) to [XmInlineTextField]. */

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -56,6 +57,7 @@ import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.formatDockTime
@@ -126,6 +128,26 @@ import org.jetbrains.compose.resources.stringResource
 private enum class LibraryTab { Recent, Music, Bookmarks, Cloud }
 private enum class RecentFilter { All, Listen, Music }
 
+/** One stable key per album or song, matching Android `LibraryScreen.recordKey`. */
+private fun sharedListenRecordKey(record: ListenRecord): String = "${record.kind.key}:${record.albumId}"
+
+/**
+ * Holds the display order of recent / continue-listening items while the screen stays open,
+ * matching Android `LibraryScreen.OpenedKeys`: clicking an item highlights it in place instead
+ * of jumping it to position #1 under the user's cursor, while genuinely new items prepend cleanly.
+ */
+private class SharedOpenedKeys {
+    private val shown = ArrayList<String>()
+
+    fun of(keys: List<String>): List<String> {
+        val unique = keys.distinct()
+        val fresh = unique.filterNot { it in shown }
+        shown.retainAll(unique.toSet())
+        if (fresh.isNotEmpty()) shown.addAll(0, fresh)
+        return shown.toList()
+    }
+}
+
 private sealed interface MusicCollectionView {
     data object Root : MusicCollectionView
     data object Liked : MusicCollectionView
@@ -155,9 +177,11 @@ fun SharedLibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalWindowSpec.current
+    val bottomInset = LocalSharedBottomInset.current
     val scope = rememberCoroutineScope()
 
     val recentHistory by graph.listens.records().collectAsState(initial = emptyList())
+    val openedRecentKeys = remember { SharedOpenedKeys() }
     val likedSongs by graph.musicLibrary.liked.collectAsState()
     val userSheets by graph.musicLibrary.sheets.collectAsState()
     val starredSheets by graph.musicLibrary.starred.collectAsState()
@@ -230,10 +254,15 @@ fun SharedLibraryScreen(
         }
     }
 
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
     Column(
-        modifier = modifier
+        modifier = Modifier
+            .widthIn(max = 1080.dp)
             .fillMaxSize()
-            .padding(horizontal = spec.pagePadding, vertical = 14.dp),
+            .padding(start = spec.pagePadding, end = spec.pagePadding, top = 14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -357,12 +386,24 @@ fun SharedLibraryScreen(
                 val visibleHistory = remember(recentHistory) {
                     recentHistory.filter { it.kind != ContentKind.Narration }
                 }
-                val hasEpisodes = remember(visibleHistory) { visibleHistory.any { it.kind == ContentKind.Episode } }
-                val hasSongs = remember(visibleHistory) { visibleHistory.any { it.kind == ContentKind.Song } }
+                val orderedHistory = remember(visibleHistory) {
+                    if (visibleHistory.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val latestByKey = LinkedHashMap<String, ListenRecord>()
+                        for (record in visibleHistory) {
+                            val k = sharedListenRecordKey(record)
+                            if (k !in latestByKey) latestByKey[k] = record
+                        }
+                        openedRecentKeys.of(latestByKey.keys.toList()).mapNotNull(latestByKey::get)
+                    }
+                }
+                val hasEpisodes = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Episode } }
+                val hasSongs = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Song } }
                 val effectiveFilter = if (hasEpisodes && hasSongs) recentFilter else RecentFilter.All
 
-                val filtered = remember(visibleHistory, effectiveFilter) {
-                    visibleHistory.filter { rec ->
+                val filtered = remember(orderedHistory, effectiveFilter) {
+                    orderedHistory.filter { rec ->
                         when (effectiveFilter) {
                             RecentFilter.All -> true
                             RecentFilter.Listen -> rec.kind == ContentKind.Episode
@@ -372,14 +413,16 @@ fun SharedLibraryScreen(
                 }
 
                 val continueCards = remember(filtered) {
-                    filtered.take(8)
+                    filtered.take(10)
                 }
 
                 if (filtered.isEmpty()) {
                     LibraryEmptyCard(stringResource(Res.string.library_recent_empty))
                 } else {
+                    val palette = rememberSharedSettingsPalette()
+                    val useTwoCols = spec.isDualPane
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 112.dp),
+                        contentPadding = PaddingValues(bottom = bottomInset),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (continueCards.isNotEmpty()) {
@@ -394,7 +437,7 @@ fun SharedLibraryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    items(continueCards, key = { "cont:${it.kind}:${it.albumId}:${it.trackId}" }) { record ->
+                                    items(continueCards, key = { "cont:${sharedListenRecordKey(it)}" }) { record ->
                                         ContinueListenCard(
                                             record = record,
                                             isPlaying = when (record.kind) {
@@ -406,7 +449,7 @@ fun SharedLibraryScreen(
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(14.dp))
+                                Spacer(Modifier.height(16.dp))
                             }
                         }
 
@@ -440,85 +483,178 @@ fun SharedLibraryScreen(
                                 text = stringResource(Res.string.library_recent),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                modifier = Modifier.padding(bottom = 8.dp),
                             )
                         }
 
-                        items(filtered, key = { "${it.kind}:${it.albumId}:${it.trackId}" }) { record ->
-                            val isPlaying = when (record.kind) {
-                                ContentKind.Episode -> currentTrackId != null && record.trackId == currentTrackId
-                                ContentKind.Song -> currentSongKey != null && record.song?.key == currentSongKey
-                                ContentKind.Narration -> false
+                        if (useTwoCols) {
+                            val pairs = filtered.chunked(2)
+                            items(pairs, key = { pair -> pair.joinToString("|") { sharedListenRecordKey(it) } }) { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    pair.forEach { record ->
+                                        val isPlaying = when (record.kind) {
+                                            ContentKind.Episode -> currentTrackId != null && record.trackId == currentTrackId
+                                            ContentKind.Song -> currentSongKey != null && record.song?.key == currentSongKey
+                                            ContentKind.Narration -> false
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = palette.cardSurface,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .sharedQuietClickable(hoverShape = RoundedCornerShape(14.dp)) {
+                                                    onResumeRecord(record)
+                                                },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                SharedArtworkImage(
+                                                    url = record.coverUrl,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    fallbackIcon = if (record.kind == ContentKind.Song) {
+                                                        SharedIcons.Outlined.MusicNote
+                                                    } else {
+                                                        SharedIcons.Outlined.Headphones
+                                                    },
+                                                    modifier = Modifier.size(46.dp),
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    ) {
+                                                        if (isPlaying) {
+                                                            SharedPlayingBars(
+                                                                modifier = Modifier.size(SharedPlayingMarkSize),
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = record.trackTitle,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    val meta = buildString {
+                                                        if (record.albumTitle.isNotBlank()) append(record.albumTitle)
+                                                        if (record.positionMs > 0L) {
+                                                            if (isNotEmpty()) append(" · ")
+                                                            append(formatDockTime(record.positionMs))
+                                                        }
+                                                    }
+                                                    if (meta.isNotBlank()) {
+                                                        Text(
+                                                            text = meta,
+                                                            style = MaterialTheme.typography.bodySmall.sharedTabular(),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = { scope.launch { graph.listens.remove(record) } },
+                                                    modifier = Modifier.size(32.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = SharedIcons.Outlined.Delete,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(17.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) { onResumeRecord(record) }
-                                    .padding(vertical = 10.dp, horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SharedArtworkImage(
-                                    url = record.coverUrl,
-                                    shape = RoundedCornerShape(10.dp),
-                                    fallbackIcon = if (record.kind == ContentKind.Song) {
-                                        SharedIcons.Outlined.MusicNote
-                                    } else {
-                                        SharedIcons.Outlined.Headphones
-                                    },
-                                    modifier = Modifier.size(48.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        if (isPlaying) {
-                                            SharedPlayingBars(
-                                                modifier = Modifier.size(SharedPlayingMarkSize),
-                                                color = MaterialTheme.colorScheme.primary,
+                        } else {
+                            items(filtered, key = { sharedListenRecordKey(it) }) { record ->
+                                val isPlaying = when (record.kind) {
+                                    ContentKind.Episode -> currentTrackId != null && record.trackId == currentTrackId
+                                    ContentKind.Song -> currentSongKey != null && record.song?.key == currentSongKey
+                                    ContentKind.Narration -> false
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) { onResumeRecord(record) }
+                                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SharedArtworkImage(
+                                        url = record.coverUrl,
+                                        shape = RoundedCornerShape(10.dp),
+                                        fallbackIcon = if (record.kind == ContentKind.Song) {
+                                            SharedIcons.Outlined.MusicNote
+                                        } else {
+                                            SharedIcons.Outlined.Headphones
+                                        },
+                                        modifier = Modifier.size(48.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (isPlaying) {
+                                                SharedPlayingBars(
+                                                    modifier = Modifier.size(SharedPlayingMarkSize),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            Text(
+                                                text = record.trackTitle,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        Text(
-                                            text = record.trackTitle,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    val meta = buildString {
-                                        if (record.albumTitle.isNotBlank()) append(record.albumTitle)
-                                        if (record.positionMs > 0L) {
-                                            if (isNotEmpty()) append(" · ")
-                                            append(formatDockTime(record.positionMs))
+                                        val meta = buildString {
+                                            if (record.albumTitle.isNotBlank()) append(record.albumTitle)
+                                            if (record.positionMs > 0L) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append(formatDockTime(record.positionMs))
+                                            }
+                                        }
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.bodySmall.sharedTabular(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     }
-                                    if (meta.isNotBlank()) {
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.bodySmall.sharedTabular(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch { graph.listens.remove(record) }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = SharedIcons.Outlined.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp),
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch { graph.listens.remove(record) }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = SharedIcons.Outlined.Delete,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
+                                SharedMediaHairlineDivider(startIndent = 60.dp)
                             }
-                            SharedMediaHairlineDivider(startIndent = 60.dp)
                         }
                     }
                 }
@@ -561,7 +697,7 @@ fun SharedLibraryScreen(
                 when (val view = musicView) {
                     MusicCollectionView.Root -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 112.dp),
+                            contentPadding = PaddingValues(bottom = bottomInset),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -844,7 +980,7 @@ fun SharedLibraryScreen(
                     LibraryEmptyCard(stringResource(Res.string.library_bookmarks_empty))
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 112.dp),
+                        contentPadding = PaddingValues(bottom = bottomInset),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(bookmarks, key = { "${it.albumId}:${it.trackId}:${it.createdAtMs}:${it.positionMs}" }) { bm ->
@@ -933,6 +1069,7 @@ fun SharedLibraryScreen(
                 )
             }
         }
+    }
     }
 
     if (showCreateSheetDialog) {
@@ -1251,7 +1388,7 @@ private fun LibrarySearchResultsPane(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 112.dp),
+        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
         modifier = Modifier.fillMaxSize(),
     ) {
         if (matchedRecent.isNotEmpty()) {
@@ -1440,7 +1577,7 @@ private fun MusicSongCollectionPane(
             LibraryEmptyCard(stringResource(Res.string.library_sheets_empty))
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 112.dp),
+                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->

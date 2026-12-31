@@ -38,6 +38,7 @@ import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimation
 import io.github.marckuku.listentime.core.media.HistoryUploadFeedback
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
@@ -221,7 +222,7 @@ fun SharedListenSettingsPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 96.dp),
+                    .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
@@ -496,7 +497,7 @@ fun SharedMusicSettingsPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 96.dp),
+                    .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(

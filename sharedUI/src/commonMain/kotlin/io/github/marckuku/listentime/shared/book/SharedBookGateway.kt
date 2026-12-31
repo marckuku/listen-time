@@ -93,6 +93,20 @@ data class SharedRssPage(
     val nextUrl: String? = null,
 )
 
+/** Importable Legado / JSON source link discovered inside a web RSS page. */
+data class SharedRssDetectedLink(
+    val label: String,
+    val url: String,
+)
+
+/** Snapshot of a direct single-URL or startHtml web RSS source on desktop/shared platforms. */
+data class SharedRssWebSnapshot(
+    val title: String,
+    val targetUrl: String,
+    val sourceLinks: List<SharedRssDetectedLink>,
+    val summaryParagraphs: List<String>,
+)
+
 /**
  * Cross-platform reading & Legado v3 book-source facade consumed by `:sharedUI`.
  * Backed by full `BookManager` on JVM/Android/Desktop and a compile-safe lightweight adapter on iOS.
@@ -182,9 +196,13 @@ interface SharedBookGateway {
     suspend fun resplitLocalBook(book: Book, ruleId: String? = null): Result<Pair<Book, List<BookChapter>>>
 
     suspend fun importRssFeeds(rawOrUrl: String): Result<Int>
+    suspend fun importSourceLink(rawUrl: String): Result<Int>
     fun setRssFeedEnabled(sourceUrl: String, enabled: Boolean)
+    fun updateRssFeed(sourceUrl: String, name: String, group: String?)
     fun removeRssFeed(sourceUrl: String)
+    suspend fun loadRssCategories(source: RssSource): Result<List<Pair<String, String>>>
     suspend fun loadRssPage(source: RssSource, url: String? = null, page: Int = 1, search: String = ""): Result<SharedRssPage>
+    suspend fun loadRssWebSnapshot(source: RssSource): Result<SharedRssWebSnapshot>
     suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String>
     fun toggleRssFavorite(article: RssArticle)
 

@@ -44,6 +44,7 @@ import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
@@ -221,7 +222,7 @@ fun SharedDownloadsScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 112.dp),
+                    contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(visible, key = { it.trackId }) { task ->
@@ -316,7 +317,7 @@ fun SharedDownloadsScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 84.dp),
+                    contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(active, key = { it.trackId }) { task ->

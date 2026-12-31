@@ -1730,4 +1730,8 @@
     <string name="book_reader_theme_is_dark">深色纸张</string>
     <string name="captcha_browser_hint">已在浏览器中打开安全验证，请在浏览器完成后返回此处。</string>
     <string name="captcha_browser_done">验证已完成，可关闭此标签页并返回 Listen Time。</string>
+    <string name="rss_open_browser">在浏览器中打开</string>
+    <string name="rss_web_source_hint">网页类订阅源，可在浏览器中打开或直接导入页面中的源链接</string>
+    <string name="rss_detected_sources">发现可导入源链接（%1$d）</string>
+    <string name="rss_import_link_done">已导入 %1$d 个源</string>
 </resources>

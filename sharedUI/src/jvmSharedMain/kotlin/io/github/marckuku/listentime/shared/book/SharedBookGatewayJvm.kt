@@ -280,9 +280,22 @@ class JvmSharedBookGateway(
             val trimmed = rawOrUrl.trim()
             val link = SourceLink.parse(trimmed) ?: SourceLink(SourceKind.RSS, trimmed)
             val preview = SourceImport.preview(link)
-            require(preview.feeds.isNotEmpty()) { "no_feeds" }
-            manager.subscriptions.importFeeds(preview.feeds)
-            preview.feeds.size
+            require(preview.feeds.isNotEmpty() || preview.books.isNotEmpty()) { "no_feeds" }
+            if (preview.feeds.isNotEmpty()) manager.subscriptions.importFeeds(preview.feeds)
+            if (preview.books.isNotEmpty()) manager.sourceStore.importSources(preview.books)
+            preview.feeds.size + preview.books.size
+        }
+    }
+
+    override suspend fun importSourceLink(rawUrl: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = rawUrl.trim()
+            val link = SourceLink.parse(trimmed) ?: SourceLink(SourceKind.AUTO, trimmed)
+            val preview = SourceImport.preview(link)
+            require(preview.books.isNotEmpty() || preview.feeds.isNotEmpty()) { "empty_import" }
+            if (preview.books.isNotEmpty()) manager.sourceStore.importSources(preview.books)
+            if (preview.feeds.isNotEmpty()) manager.subscriptions.importFeeds(preview.feeds)
+            preview.books.size + preview.feeds.size
         }
     }
 
@@ -290,9 +303,23 @@ class JvmSharedBookGateway(
         manager.subscriptions.edit(sourceUrl) { it.copy(enabled = enabled) }
     }
 
+    override fun updateRssFeed(sourceUrl: String, name: String, group: String?) {
+        manager.subscriptions.edit(sourceUrl) {
+            it.copy(
+                sourceName = name.trim().ifBlank { it.sourceName },
+                sourceGroup = group?.trim()?.takeIf { g -> g.isNotEmpty() },
+            )
+        }
+    }
+
     override fun removeRssFeed(sourceUrl: String) {
         manager.subscriptions.edit(sourceUrl) { null }
     }
+
+    override suspend fun loadRssCategories(source: RssSource): Result<List<Pair<String, String>>> =
+        withContext(Dispatchers.IO) {
+            runCatching { RssReader.categories(source) }
+        }
 
     override suspend fun loadRssPage(
         source: RssSource,
@@ -306,6 +333,19 @@ class JvmSharedBookGateway(
             SharedRssPage(items = res.items, nextUrl = res.next)
         }
     }
+
+    override suspend fun loadRssWebSnapshot(source: RssSource): Result<SharedRssWebSnapshot> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val snap = RssReader.webSnapshot(source)
+                SharedRssWebSnapshot(
+                    title = snap.title,
+                    targetUrl = snap.targetUrl,
+                    sourceLinks = snap.sourceLinks.map { SharedRssDetectedLink(label = it.label, url = it.url) },
+                    summaryParagraphs = snap.summaryParagraphs,
+                )
+            }
+        }
 
     override suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String> =
         withContext(Dispatchers.IO) {

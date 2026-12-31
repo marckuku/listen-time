@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -213,83 +214,87 @@ fun SharedSearchFieldRow(
             }
         }
 
-        Row(
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }, onDone = { onSubmit() }),
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 42.dp)
-                .clip(CircleShape)
-                .background(bgColor)
-                .border(if (focused) 1.2.dp else 0.6.dp, borderColor, CircleShape)
-                .padding(start = 14.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = SharedIcons.Outlined.Search,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
-            )
-
-            Box(
-                modifier = Modifier.weight(1f).padding(vertical = 9.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                    cursorBrush = SolidColor(scheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }, onDone = { onSubmit() }),
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .trackSharedTextInputFocus()
+                .onEnterKeySubmit(onSubmit = onSubmit),
+            decorationBox = { innerTextField ->
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                        .onFocusChanged { focused = it.isFocused }
-                        .trackSharedTextInputFocus()
-                        .onEnterKeySubmit(onSubmit = onSubmit),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = query.isNotEmpty(),
-                enter = if (animated) {
-                    fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
-                } else {
-                    fadeIn(snap())
-                },
-                exit = if (animated) {
-                    fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
-                } else {
-                    fadeOut(snap())
-                },
-            ) {
-                IconButton(
-                    onClick = {
-                        onQueryChange("")
-                        onClear?.invoke()
-                    },
-                    modifier = Modifier.size(32.dp),
+                        .heightIn(min = 42.dp)
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .border(if (focused) 1.2.dp else 0.6.dp, borderColor, CircleShape)
+                        .padding(start = 14.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = SharedIcons.Outlined.Cancel,
-                        contentDescription = stringResource(Res.string.action_clear),
-                        modifier = Modifier.size(18.dp),
-                        tint = scheme.onSurfaceVariant,
+                        imageVector = SharedIcons.Outlined.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                        tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
                     )
+
+                    Box(
+                        modifier = Modifier.weight(1f).padding(vertical = 9.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    }
+
+                    AnimatedVisibility(
+                        visible = query.isNotEmpty(),
+                        enter = if (animated) {
+                            fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
+                        } else {
+                            fadeIn(snap())
+                        },
+                        exit = if (animated) {
+                            fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
+                        } else {
+                            fadeOut(snap())
+                        },
+                    ) {
+                        IconButton(
+                            onClick = {
+                                onQueryChange("")
+                                onClear?.invoke()
+                            },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = SharedIcons.Outlined.Cancel,
+                                contentDescription = stringResource(Res.string.action_clear),
+                                modifier = Modifier.size(18.dp),
+                                tint = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
-            }
-        }
+            },
+        )
 
         trailing?.invoke()
     }
@@ -323,6 +328,7 @@ fun SharedInlineTextField(
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val animated = rememberPlatformAnimationsEnabled()
+    val palette = rememberSharedSettingsPalette()
     var focused by remember { mutableStateOf(false) }
     val empty = value.isEmpty()
 
@@ -331,105 +337,108 @@ fun SharedInlineTextField(
             isError -> scheme.error
             focused -> scheme.primary
             !empty -> scheme.outline.copy(alpha = 0.72f)
-            else -> Color.Transparent
+            else -> scheme.outlineVariant.copy(alpha = 0.55f)
         },
         label = "inlineFieldBorder",
     )
     val bgColor = animateSharedColor(
-        if (empty && !focused && !isError) scheme.surfaceContainerHighest else Color.Transparent,
+        if (focused) palette.raisedSurface else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
         label = "inlineFieldBg",
     )
 
-    Row(
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = true,
+        visualTransformation = visualTransformation,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = autoCorrect,
+            keyboardType = keyboardType,
+            imeAction = imeAction,
+        ),
+        keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
         modifier = modifier
             .height(SharedInlineControlHeight)
-            .clip(SharedInlineControlShape)
-            .background(bgColor)
-            .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, SharedInlineControlShape)
-            .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = 6.dp)
-            .alpha(if (enabled) 1f else 0.55f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = when {
-                    isError -> scheme.error
-                    focused -> scheme.primary
-                    else -> scheme.onSurfaceVariant
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .trackSharedTextInputFocus()
+            .then(
+                if (onImeAction != null) {
+                    Modifier.onEnterKeySubmit(enabled = enabled, onSubmit = onImeAction)
+                } else {
+                    Modifier
                 },
-            )
-        }
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (empty) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = true,
-                visualTransformation = visualTransformation,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = autoCorrect,
-                    keyboardType = keyboardType,
-                    imeAction = imeAction,
-                ),
-                keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+            ),
+        decorationBox = { innerTextField ->
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .onFocusChanged { focused = it.isFocused }
-                    .trackSharedTextInputFocus()
-                    .then(
-                        if (onImeAction != null) {
-                            Modifier.onEnterKeySubmit(enabled = enabled, onSubmit = onImeAction)
-                        } else {
-                            Modifier
-                        },
-                    ),
-            )
-        }
-        AnimatedVisibility(
-            visible = !empty && enabled,
-            enter = if (animated) {
-                fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
-            } else {
-                fadeIn(snap())
-            },
-            exit = if (animated) {
-                fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
-            } else {
-                fadeOut(snap())
-            },
-        ) {
-            IconButton(
-                onClick = { onValueChange("") },
-                modifier = Modifier.size(32.dp),
+                    .fillMaxSize()
+                    .clip(SharedInlineControlShape)
+                    .background(bgColor)
+                    .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, SharedInlineControlShape)
+                    .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = 6.dp)
+                    .alpha(if (enabled) 1f else 0.55f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = SharedIcons.Outlined.Cancel,
-                    contentDescription = stringResource(Res.string.action_clear),
-                    modifier = Modifier.size(18.dp),
-                    tint = scheme.onSurfaceVariant,
-                )
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                        tint = when {
+                            isError -> scheme.error
+                            focused -> scheme.primary
+                            else -> scheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (empty) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+                AnimatedVisibility(
+                    visible = !empty && enabled,
+                    enter = if (animated) {
+                        fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f)
+                    } else {
+                        fadeIn(snap())
+                    },
+                    exit = if (animated) {
+                        fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f)
+                    } else {
+                        fadeOut(snap())
+                    },
+                ) {
+                    IconButton(
+                        onClick = { onValueChange("") },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = SharedIcons.Outlined.Cancel,
+                            contentDescription = stringResource(Res.string.action_clear),
+                            modifier = Modifier.size(18.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /**

@@ -28,9 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -83,6 +85,7 @@ import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.AppLocaleOption
+import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedCompactMiniPlayer
@@ -901,6 +904,7 @@ fun WindowScope.DesktopAppRoot(
                                                     onOpenSearch = { onPushBookRoute(DesktopBookRoute.Search) },
                                                     onOpenSources = { onPushBookRoute(DesktopBookRoute.Sources) },
                                                     onRequestImportLocal = onRequestImportLocalBook,
+                                                    onOpenExternalUrl = onOpenExternalUrl,
                                                 )
                                                 DesktopBookRoute.Sources -> SharedBookSourcesScreen(
                                                     graph = graph,
@@ -1197,9 +1201,10 @@ private fun DesktopMePane(
     }
 
     val listPane: @Composable () -> Unit = {
+        val bottomInset = LocalSharedBottomInset.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
@@ -1421,7 +1426,7 @@ private fun DesktopMePane(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = spec.pagePadding, vertical = 18.dp),
+                .padding(start = spec.pagePadding, end = spec.pagePadding, top = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (!spec.isDualPane) {
@@ -1488,6 +1493,13 @@ private fun DesktopMePane(
                     SharedAiSettingsPanel(graph = graph)
                 }
                 DesktopMeSection.Desktop -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = LocalSharedBottomInset.current),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                     Text(
                         text = stringResource(Res.string.desktop_settings_title),
                         style = MaterialTheme.typography.titleLarge,
@@ -1565,6 +1577,7 @@ private fun DesktopMePane(
                             )
                         }
                     }
+                    }
                 }
                 DesktopMeSection.Appearance -> {
                     SharedAppearancePanel(
@@ -1591,6 +1604,13 @@ private fun DesktopMePane(
                     )
                 }
                 DesktopMeSection.Language -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = LocalSharedBottomInset.current),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                     Text(
                         text = stringResource(Res.string.setting_language),
                         style = MaterialTheme.typography.titleLarge,
@@ -1630,6 +1650,7 @@ private fun DesktopMePane(
                                 },
                             )
                         }
+                    }
                     }
                 }
                 DesktopMeSection.Backup -> {

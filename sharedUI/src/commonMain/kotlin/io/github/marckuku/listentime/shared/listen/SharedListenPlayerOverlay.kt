@@ -200,11 +200,15 @@ fun SharedListenPlayerOverlay(
         songContent != null && graph.musicLyrics.supportsComments(songContent.item.platform)
     }
 
-    val defaultTab = initialTab ?: if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Queue
+    val defaultTab = initialTab ?: if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
     var companionTab by rememberSaveable(isSong) { mutableStateOf(defaultTab) }
     var compactShowCompanion by rememberSaveable(isSong) { mutableStateOf(false) }
     var showTranslations by rememberSaveable { mutableStateOf(true) }
     var draggingRatio by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(initialTab, isSong) {
+        companionTab = initialTab ?: if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
+    }
 
     var showSkipDialog by remember { mutableStateOf(false) }
     var showVolumeDialog by remember { mutableStateOf(false) }
@@ -222,7 +226,7 @@ fun SharedListenPlayerOverlay(
             companionTab = SharedPlayerCompanionTab.Lyrics
         }
         if (!isSong && companionTab == SharedPlayerCompanionTab.Lyrics) {
-            companionTab = SharedPlayerCompanionTab.Queue
+            companionTab = SharedPlayerCompanionTab.Transcript
         }
     }
 
