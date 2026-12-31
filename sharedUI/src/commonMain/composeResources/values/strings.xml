@@ -1734,4 +1734,15 @@
     <string name="desktop_empty_books_hint">No books yet. Drop .txt or .epub files, or a .json book source onto this window.</string>
     <string name="desktop_empty_history_hint">Recent listens will appear here once playback starts.</string>
     <string name="desktop_account_managed_in_listen">Manage Ximalaya accounts inside Listen settings</string>
+    <string name="book_reader_two_page_label">Page layout</string>
+    <string name="book_reader_two_page_auto">Auto</string>
+    <string name="book_reader_two_page_single">Single</string>
+    <string name="book_reader_two_page_spread">Two-page</string>
+    <string name="book_reader_purify_toggle">Clean chapter text</string>
+    <string name="book_reader_purify_summary">Remove duplicate titles and apply replacement rules</string>
+    <string name="book_reader_prev_page">Previous page</string>
+    <string name="book_reader_next_page">Next page</string>
+    <string name="book_reader_shortcut_hint">Left/Right or Space to turn page · Esc to exit</string>
+    <string name="book_local_pick_title">Choose TXT or EPUB book</string>
+    <string name="book_source_pick_title">Choose JSON book source file</string>
 </resources>

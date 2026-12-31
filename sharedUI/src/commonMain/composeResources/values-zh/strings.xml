@@ -1694,4 +1694,15 @@
     <string name="desktop_empty_books_hint">书架为空，可将 .txt / .epub 书籍或 .json 书源直接拖入窗口。</string>
     <string name="desktop_empty_history_hint">开始播放后，收听记录会显示在这里。</string>
     <string name="desktop_account_managed_in_listen">喜马拉雅账号请在「听书设置」中管理</string>
+    <string name="book_reader_two_page_label">页面版式</string>
+    <string name="book_reader_two_page_auto">自动</string>
+    <string name="book_reader_two_page_single">单页</string>
+    <string name="book_reader_two_page_spread">双页</string>
+    <string name="book_reader_purify_toggle">正文净化</string>
+    <string name="book_reader_purify_summary">移除重复章名并应用替换净化规则</string>
+    <string name="book_reader_prev_page">上一页</string>
+    <string name="book_reader_next_page">下一页</string>
+    <string name="book_reader_shortcut_hint">左右方向键或空格翻页 · Esc 退出阅读</string>
+    <string name="book_local_pick_title">选择 TXT 或 EPUB 书籍</string>
+    <string name="book_source_pick_title">选择 JSON 书源文件</string>
 </resources>

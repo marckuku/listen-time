@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowScope
 import io.github.marckuku.listentime.core.account.AccountsState
+import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmTheme
@@ -67,18 +68,25 @@ import io.github.marckuku.listentime.shared.SharedNavItem
 import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
 import io.github.marckuku.listentime.shared.SharedWorkspaceScaffold
 import io.github.marckuku.listentime.shared.formatDockTime
+import io.github.marckuku.listentime.shared.book.SharedBookDetailScreen
+import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
+import io.github.marckuku.listentime.shared.book.SharedBookReaderScreen
+import io.github.marckuku.listentime.shared.book.SharedBookSearchScreen
+import io.github.marckuku.listentime.shared.book.SharedBookSettingsPanel
+import io.github.marckuku.listentime.shared.book.SharedBookShelfScreen
+import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.app_name
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_dark
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_light
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_system
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_sources_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_sources_hint
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_behavior
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_minimize_tray
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_quit
-import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_books_hint
 import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_history_hint
-import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_plugins_hint
 import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_libmpv
 import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_mac_avplayer
 import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_status
@@ -153,11 +161,23 @@ sealed interface DesktopMusicRoute {
     data object Plugins : DesktopMusicRoute
 }
 
+sealed interface DesktopBookRoute {
+    data object Sources : DesktopBookRoute
+    data object Search : DesktopBookRoute
+    data class Detail(val book: Book) : DesktopBookRoute
+}
+
+data class DesktopReaderSession(
+    val book: Book,
+    val chapterIndex: Int? = null,
+)
+
 @Composable
 fun WindowScope.DesktopAppRoot(
     graph: AppGraph,
     audioEngine: DesktopAudioEngine,
     playback: SharedPlaybackCoordinator,
+    bookNarration: SharedBookNarrationCoordinator,
     windowStore: DesktopWindowStore,
     snackbarHostState: SnackbarHostState,
     selectedTab: DesktopTab,
@@ -170,6 +190,15 @@ fun WindowScope.DesktopAppRoot(
     musicDetailStack: List<DesktopMusicRoute>,
     onPushMusicRoute: (DesktopMusicRoute) -> Unit,
     onPopMusicRoute: () -> Unit,
+    bookDetailStack: List<DesktopBookRoute>,
+    onPushBookRoute: (DesktopBookRoute) -> Unit,
+    onPopBookRoute: () -> Unit,
+    activeReaderSession: DesktopReaderSession?,
+    onOpenReader: (Book, Int?) -> Unit,
+    onCloseReader: () -> Unit,
+    readerPageTurnEvent: Pair<Int, Int>?,
+    onRequestImportLocalBook: () -> Unit,
+    onRequestImportBookSourceFile: () -> Unit,
     searchTriggerNonce: Int,
     musicSearchTriggerNonce: Int,
     showPlayerOverlay: Boolean,
@@ -187,11 +216,14 @@ fun WindowScope.DesktopAppRoot(
     val nowPlaying by playback.state.collectAsState()
     val accountsState by graph.accounts.state.collectAsState()
     val installedPlugins by graph.plugins.plugins.collectAsState()
+    val bookSources by graph.books.sources.collectAsState()
     val likedSongs by graph.musicLibrary.liked.collectAsState()
     val recentHistory by graph.listens.records().collectAsState(initial = emptyList())
     val readyAccounts = (accountsState as? AccountsState.Ready)?.accounts.orEmpty()
     val primaryAccountId = readyAccounts.firstOrNull { it.primary }?.uid
     val pluginList = installedPlugins.orEmpty()
+    val enabledBookSourceCount = bookSources.count { it.enabled }
+    val totalBookSourceCount = bookSources.size
     val currentEpisodeId = (nowPlaying.content as? SharedPlaybackContent.Episode)?.track?.id
     val currentSong = (nowPlaying.content as? SharedPlaybackContent.Song)?.item
     val currentSongKey = currentSong?.key
@@ -267,41 +299,56 @@ fun WindowScope.DesktopAppRoot(
                                 onSelect = { id ->
                                     DesktopTab.entries.firstOrNull { it.name == id }?.let(onSelectTab)
                                 },
-                                immersiveContent = if (showPlayerOverlay && nowPlaying.isActive) {
-                                    {
-                                        SharedListenPlayerOverlay(
-                                            state = nowPlaying,
-                                            initialTab = playerInitialTab,
-                                            onDismiss = { onShowPlayerOverlay(false) },
-                                            onTogglePlay = playback::togglePlayPause,
-                                            onRetry = playback::retryCurrent,
-                                            onPrevious = playback::previous,
-                                            onNext = playback::next,
-                                            onSeekBack15s = playback::skipBackward15s,
-                                            onSeekForward15s = playback::skipForward15s,
-                                            onSeekTo = playback::seekTo,
-                                            onSetSpeed = playback::setSpeed,
-                                            onStartSleepMinutes = playback.sleepTimer::start,
-                                            onExtendSleepFiveMin = { playback.sleepTimer.extend(5) },
-                                            onSleepEpisodeEnd = playback.sleepTimer::stopAtEpisodeEnd,
-                                            onCancelSleep = playback.sleepTimer::cancel,
-                                            onSelectQueueIndex = playback::playQueuedIndex,
-                                            onOpenAlbum = { albumId ->
-                                                onSelectTab(DesktopTab.Discover)
-                                                onPushListenRoute(DesktopListenRoute.AlbumDetail(albumId))
-                                            },
-                                            onOpenAccounts = {
-                                                onSelectTab(DesktopTab.Me)
-                                                onSelectMeSection(DesktopMeSection.Listen)
-                                            },
-                                            isCurrentSongLiked = isCurrentSongLiked,
-                                            onToggleSongLike = {
-                                                currentSong?.let { graph.musicLibrary.toggleLike(it) }
-                                            },
-                                            onCyclePlayMode = playback::cyclePlayMode,
-                                        )
+                                immersiveContent = when {
+                                    activeReaderSession != null -> {
+                                        {
+                                            SharedBookReaderScreen(
+                                                initialBook = activeReaderSession.book,
+                                                initialChapterIndex = activeReaderSession.chapterIndex,
+                                                graph = graph,
+                                                narration = bookNarration,
+                                                pageTurnEvent = readerPageTurnEvent,
+                                                onExit = onCloseReader,
+                                            )
+                                        }
                                     }
-                                } else null,
+                                    showPlayerOverlay && nowPlaying.isActive -> {
+                                        {
+                                            SharedListenPlayerOverlay(
+                                                state = nowPlaying,
+                                                initialTab = playerInitialTab,
+                                                onDismiss = { onShowPlayerOverlay(false) },
+                                                onTogglePlay = playback::togglePlayPause,
+                                                onRetry = playback::retryCurrent,
+                                                onPrevious = playback::previous,
+                                                onNext = playback::next,
+                                                onSeekBack15s = playback::skipBackward15s,
+                                                onSeekForward15s = playback::skipForward15s,
+                                                onSeekTo = playback::seekTo,
+                                                onSetSpeed = playback::setSpeed,
+                                                onStartSleepMinutes = playback.sleepTimer::start,
+                                                onExtendSleepFiveMin = { playback.sleepTimer.extend(5) },
+                                                onSleepEpisodeEnd = playback.sleepTimer::stopAtEpisodeEnd,
+                                                onCancelSleep = playback.sleepTimer::cancel,
+                                                onSelectQueueIndex = playback::playQueuedIndex,
+                                                onOpenAlbum = { albumId ->
+                                                    onSelectTab(DesktopTab.Discover)
+                                                    onPushListenRoute(DesktopListenRoute.AlbumDetail(albumId))
+                                                },
+                                                onOpenAccounts = {
+                                                    onSelectTab(DesktopTab.Me)
+                                                    onSelectMeSection(DesktopMeSection.Listen)
+                                                },
+                                                isCurrentSongLiked = isCurrentSongLiked,
+                                                onToggleSongLike = {
+                                                    currentSong?.let { graph.musicLibrary.toggleLike(it) }
+                                                },
+                                                onCyclePlayMode = playback::cyclePlayMode,
+                                            )
+                                        }
+                                    }
+                                    else -> null
+                                },
                                 wideDock = dockState?.let { activeDock ->
                                     {
                                         SharedWidePlaybackDock(
@@ -422,7 +469,35 @@ fun WindowScope.DesktopAppRoot(
                                         }
                                     }
 
-                                    DesktopTab.Book -> DesktopBookPane()
+                                    DesktopTab.Book -> {
+                                        when (val topBook = bookDetailStack.lastOrNull()) {
+                                            null -> SharedBookShelfScreen(
+                                                graph = graph,
+                                                onOpenReader = { book -> onOpenReader(book, null) },
+                                                onOpenDetail = { book -> onPushBookRoute(DesktopBookRoute.Detail(book)) },
+                                                onOpenSearch = { onPushBookRoute(DesktopBookRoute.Search) },
+                                                onOpenSources = { onPushBookRoute(DesktopBookRoute.Sources) },
+                                                onRequestImportLocal = onRequestImportLocalBook,
+                                            )
+                                            DesktopBookRoute.Sources -> SharedBookSourcesScreen(
+                                                graph = graph,
+                                                onBack = onPopBookRoute,
+                                                onRequestImportFile = onRequestImportBookSourceFile,
+                                                modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
+                                            )
+                                            DesktopBookRoute.Search -> SharedBookSearchScreen(
+                                                graph = graph,
+                                                onBack = onPopBookRoute,
+                                                onOpenBook = { book -> onPushBookRoute(DesktopBookRoute.Detail(book)) },
+                                            )
+                                            is DesktopBookRoute.Detail -> SharedBookDetailScreen(
+                                                initialBook = topBook.book,
+                                                graph = graph,
+                                                onBack = onPopBookRoute,
+                                                onStartReading = { book, chapterIndex -> onOpenReader(book, chapterIndex) },
+                                            )
+                                        }
+                                    }
 
                                     DesktopTab.Library -> DesktopLibraryPane(
                                         records = recentHistory.take(50),
@@ -462,6 +537,9 @@ fun WindowScope.DesktopAppRoot(
                                         onSelectSection = onSelectMeSection,
                                         primaryAccountId = primaryAccountId,
                                         pluginCount = pluginList.count { it.enabled },
+                                        enabledBookSourceCount = enabledBookSourceCount,
+                                        totalBookSourceCount = totalBookSourceCount,
+                                        onRequestImportBookSourceFile = onRequestImportBookSourceFile,
                                         audioBackendKind = audioEngine.backendKind,
                                         audioBackendReady = audioEngine.isBackendReady,
                                         closeBehavior = closeBehavior,
@@ -577,76 +655,6 @@ private fun WindowCaptionButton(
 }
 
 @Composable
-private fun DesktopMusicPane(pluginNames: List<String>) {
-    val spec = LocalWindowSpec.current
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(
-            text = stringResource(Res.string.tab_music),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (pluginNames.isEmpty()) {
-            DesktopSplicedCard {
-                Text(
-                    text = stringResource(Res.string.desktop_empty_plugins_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(pluginNames) { pluginName ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            SharedIcons.Outlined.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = pluginName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesktopBookPane() {
-    val spec = LocalWindowSpec.current
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(
-            text = stringResource(Res.string.tab_book),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        DesktopSplicedCard {
-            Text(
-                text = stringResource(Res.string.desktop_empty_books_hint),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun DesktopLibraryPane(
     records: List<ListenRecord>,
     onResumeRecord: (ListenRecord) -> Unit,
@@ -730,6 +738,9 @@ private fun DesktopMePane(
     onSelectSection: (DesktopMeSection) -> Unit,
     primaryAccountId: String?,
     pluginCount: Int,
+    enabledBookSourceCount: Int,
+    totalBookSourceCount: Int,
+    onRequestImportBookSourceFile: () -> Unit,
     audioBackendKind: DesktopAudioBackendKind,
     audioBackendReady: Boolean,
     closeBehavior: CloseBehavior,
@@ -781,7 +792,11 @@ private fun DesktopMePane(
             item {
                 MeIndexRow(
                     title = stringResource(Res.string.settings_book_settings),
-                    subtitle = "",
+                    subtitle = if (totalBookSourceCount > 0) {
+                        stringResource(Res.string.book_settings_sources_hint, enabledBookSourceCount, totalBookSourceCount)
+                    } else {
+                        stringResource(Res.string.book_settings_sources_empty)
+                    },
                     selected = selectedSection == DesktopMeSection.Book,
                     onClick = { onSelectSection(DesktopMeSection.Book) },
                 )
@@ -841,18 +856,10 @@ private fun DesktopMePane(
                     SharedPluginsScreen(graph = graph)
                 }
                 DesktopMeSection.Book -> {
-                    Text(
-                        text = stringResource(Res.string.settings_book_settings),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                    SharedBookSettingsPanel(
+                        graph = graph,
+                        onRequestImportSourceFile = onRequestImportBookSourceFile,
                     )
-                    DesktopSplicedCard {
-                        Text(
-                            text = stringResource(Res.string.desktop_empty_books_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
                 DesktopMeSection.Desktop -> {
                     Text(

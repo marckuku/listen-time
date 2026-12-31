@@ -60,3 +60,15 @@ fun resolveDesktopShortcut(
     val primaryMod = event.isMetaPressed || event.isCtrlPressed
     return resolveDesktopShortcut(event.key, primaryMod, isTextInputFocused)
 }
+
+/** Reader-specific keyboard page turning (`-1` previous page, `+1` next page, `0` exit). */
+fun resolveReaderShortcutDelta(event: KeyEvent): Int? {
+    if (event.type != KeyEventType.KeyDown) return null
+    if (event.isMetaPressed || event.isCtrlPressed) return null
+    return when (event.key) {
+        Key.Escape -> 0
+        Key.DirectionLeft, Key.PageUp -> -1
+        Key.DirectionRight, Key.Spacebar, Key.PageDown -> +1
+        else -> null
+    }
+}

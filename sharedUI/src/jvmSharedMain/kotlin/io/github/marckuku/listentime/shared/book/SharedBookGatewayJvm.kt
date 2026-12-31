@@ -1,0 +1,179 @@
+package io.github.marckuku.listentime.shared.book
+
+import io.github.marckuku.listentime.core.ai.AiSettingsStore
+import io.github.marckuku.listentime.core.ai.LlmClient
+import io.github.marckuku.listentime.core.book.BookManager
+import io.github.marckuku.listentime.core.book.engine.HttpTtsSynthesizer
+import io.github.marckuku.listentime.core.book.model.Book
+import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.book.model.BookSource
+import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
+import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.data.AppDirectories
+import java.io.ByteArrayInputStream
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/** Full Legado v3 JVM/Android/Desktop gateway delegating directly to [BookManager]. */
+class JvmSharedBookGateway(
+    val manager: BookManager,
+) : SharedBookGateway {
+    private val stateScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override val sources: StateFlow<List<BookSource>> = manager.sources
+    override val httpTtsSources: StateFlow<List<HttpTtsSource>> = manager.httpTtsSources
+    override val shelf: StateFlow<List<Book>> = manager.shelf
+    override val readerSettings: StateFlow<ReaderSettings> = manager.readerSettings
+    override val searchHistory: StateFlow<List<String>> = manager.searchHistory
+    override val chapterCacheVersion: StateFlow<Int> = manager.chapterCacheVersion
+
+    override val purificationEnabled: StateFlow<Boolean> = manager.replaceRules.state
+        .map { it.enabled }
+        .stateIn(stateScope, SharingStarted.Eagerly, manager.replaceRules.state.value.enabled)
+
+    override val purificationRuleCount: StateFlow<Int> = manager.replaceRules.state
+        .map { it.rules.count { rule -> rule.isEnabled } }
+        .stateIn(
+            stateScope,
+            SharingStarted.Eagerly,
+            manager.replaceRules.state.value.rules.count { it.isEnabled },
+        )
+
+    override fun importSourcesFromText(rawJson: String): BookSourceImportResult =
+        manager.importSourcesFromText(rawJson)
+
+    override suspend fun importSourcesFromUrl(url: String): Result<BookSourceImportResult> =
+        manager.importSourcesFromUrl(url)
+
+    override fun setSourceEnabled(sourceUrl: String, enabled: Boolean) =
+        manager.setSourceEnabled(sourceUrl, enabled)
+
+    override fun removeSource(sourceUrl: String) = manager.removeSource(sourceUrl)
+
+    override suspend fun testSource(source: BookSource, keyword: String?): SharedBookSourceTestResult {
+        val result = manager.testSource(source, keyword)
+        return SharedBookSourceTestResult(
+            ok = result.ok,
+            hitCount = result.hitCount,
+            sampleTitle = result.sampleTitle,
+            error = result.error,
+        )
+    }
+
+    override suspend fun importLocalBook(
+        bytes: ByteArray,
+        displayName: String,
+        prefaceTitle: String,
+        partTitle: (Int) -> String,
+    ): Result<SharedLocalBookImportResult> = manager.importLocalBook(
+        input = ByteArrayInputStream(bytes),
+        displayName = displayName,
+        prefaceTitle = prefaceTitle,
+        partTitle = partTitle,
+    ).map {
+        SharedLocalBookImportResult(
+            book = it.book,
+            chapters = it.chapters,
+            alreadyOnShelf = it.alreadyOnShelf,
+        )
+    }
+
+    override fun searchBooks(keyword: String): Flow<SharedBookSearchProgress> =
+        manager.searchBooks(keyword).map { progress ->
+            SharedBookSearchProgress(
+                results = progress.results,
+                completedSources = progress.completedSources,
+                totalSources = progress.totalSources,
+                done = progress.done,
+            )
+        }
+
+    override fun clearSearchHistory() = manager.searchHistoryStore.clear()
+
+    override suspend fun loadBookInfo(book: Book): Result<Book> = manager.loadBookInfo(book)
+
+    override suspend fun loadChapters(book: Book, forceRefresh: Boolean): Result<List<BookChapter>> =
+        manager.loadChapters(book, forceRefresh)
+
+    override suspend fun loadChapterText(
+        book: Book,
+        chapter: BookChapter,
+        chapters: List<BookChapter>,
+        forceRefresh: Boolean,
+    ): Result<SharedChapterText> = manager.loadChapterContent(book, chapter, chapters, forceRefresh).map { raw ->
+        val processed = manager.contentProcessor.process(book, chapter, raw)
+        SharedChapterText(
+            title = processed.title.ifBlank { chapter.title },
+            body = processed.text.ifBlank { raw },
+            raw = raw,
+        )
+    }
+
+    override fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> =
+        manager.cachedChapterIndices(bookUrl, chapters)
+
+    override fun clearChapterCache() = manager.chapterCache.clearAll()
+
+    override fun getSavedSwitchSources(book: Book): List<SearchBook> = manager.getSavedSwitchSources(book)
+
+    override fun saveSwitchSources(book: Book, origins: List<SearchBook>) = manager.saveSwitchSources(book, origins)
+
+    override fun findSwitchSources(book: Book): Flow<List<SearchBook>> = manager.findSwitchSources(book)
+
+    override suspend fun switchSource(
+        currentBook: Book,
+        target: SearchBook,
+        currentChapterTitle: String?,
+    ): Result<Pair<Book, List<BookChapter>>> = manager.switchSource(currentBook, target, currentChapterTitle)
+
+    override fun addToShelf(book: Book) = manager.addToShelf(book)
+
+    override fun removeFromShelf(bookUrl: String) = manager.removeFromShelf(bookUrl)
+
+    override fun markBookOpened(bookUrl: String) = manager.markBookOpened(bookUrl)
+
+    override fun updateReadingProgress(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterPos: Int,
+        chapterTitle: String?,
+        totalChapters: Int,
+    ) = manager.updateReadingProgress(bookUrl, chapterIndex, chapterPos, chapterTitle, totalChapters)
+
+    override fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) =
+        manager.updateReaderSettings(transform)
+
+    override fun setPurificationEnabled(enabled: Boolean) {
+        manager.replaceRules.update { it.copy(enabled = enabled) }
+    }
+
+    override suspend fun synthesizeHttpTts(
+        source: HttpTtsSource,
+        text: String,
+        rateMultiplier: Float,
+    ): Result<SharedHttpTtsAudio> = runCatching {
+        val result = HttpTtsSynthesizer.synthesize(source = source, text = text, rateMultiplier = rateMultiplier)
+        SharedHttpTtsAudio(bytes = result.bytes, contentType = result.contentType)
+    }
+}
+
+actual fun createSharedBookGateway(
+    directories: AppDirectories,
+    aiSettings: AiSettingsStore,
+    aiClient: LlmClient,
+): SharedBookGateway = JvmSharedBookGateway(
+    BookManager(
+        rootDir = File(directories.dataDir),
+        aiSettings = aiSettings,
+        aiClient = aiClient,
+    ),
+)

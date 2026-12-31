@@ -8,6 +8,10 @@ plugins {
 }
 
 kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
+
     android {
         namespace = "io.github.marckuku.listentime.shared"
         compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -47,12 +51,14 @@ kotlin {
             api(libs.coil.compose)
             implementation(libs.kotlinx.coroutines.core)
         }
-        androidMain.dependencies {
-            implementation(libs.coil.network.okhttp)
+        val jvmSharedMain = create("jvmSharedMain") {
+            dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.coil.network.okhttp)
+            }
         }
-        getByName("desktopMain").dependencies {
-            implementation(libs.coil.network.okhttp)
-        }
+        androidMain.get().dependsOn(jvmSharedMain)
+        getByName("desktopMain").dependsOn(jvmSharedMain)
     }
 }
 

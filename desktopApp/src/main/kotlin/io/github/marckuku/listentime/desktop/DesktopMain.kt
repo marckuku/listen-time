@@ -23,14 +23,23 @@ import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
 import io.github.marckuku.listentime.shared.generated.resources.app_name
+import io.github.marckuku.listentime.shared.generated.resources.book_local_already_exists
+import io.github.marckuku.listentime.shared.generated.resources.book_local_import_failed
+import io.github.marckuku.listentime.shared.generated.resources.book_local_imported_single
+import io.github.marckuku.listentime.shared.generated.resources.book_local_part_title
+import io.github.marckuku.listentime.shared.generated.resources.book_local_pick_title
+import io.github.marckuku.listentime.shared.generated.resources.book_local_preface
+import io.github.marckuku.listentime.shared.generated.resources.book_source_pick_title
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_done
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_failed
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_none
 import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_backup_ready
-import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_book_ready
 import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_plugin_ready
-import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_source_ready
 import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_unsupported
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_idle
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_hide
@@ -44,11 +53,17 @@ import io.github.marckuku.listentime.shared.generated.resources.music_previous
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import java.awt.Desktop
 import java.awt.Dimension
+import java.awt.FileDialog
+import java.awt.Frame
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.io.File
+import java.io.FilenameFilter
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -64,10 +79,21 @@ fun main() {
     val audioEngine = createDesktopAudioEngine(streamCache = graph.episodeStreamCache)
     val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
     val systemTts = DesktopSystemTts()
+    val bookNarration = SharedBookNarrationCoordinator(
+        books = graph.books,
+        systemTts = systemTts,
+        scope = graph.processScope,
+        onPauseExternalAudio = {
+            if (playback.state.value.isPlaying) {
+                playback.togglePlayPause()
+            }
+        },
+    )
     val shuttingDown = AtomicBoolean(false)
 
     fun performGracefulShutdown() {
         if (!shuttingDown.compareAndSet(false, true)) return
+        runCatching { bookNarration.stop() }
         runCatching { runBlocking { playback.shutdown() } }
         runCatching { systemTts.release() }
         runCatching { runBlocking { graph.shutdown() } }
@@ -96,6 +122,10 @@ fun main() {
         var selectedMeSection by remember { mutableStateOf(DesktopMeSection.Desktop) }
         var listenDetailStack by remember { mutableStateOf<List<DesktopListenRoute>>(emptyList()) }
         var musicDetailStack by remember { mutableStateOf<List<DesktopMusicRoute>>(emptyList()) }
+        var bookDetailStack by remember { mutableStateOf<List<DesktopBookRoute>>(emptyList()) }
+        var activeReaderSession by remember { mutableStateOf<DesktopReaderSession?>(null) }
+        var readerPageTurnEvent by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var readerPageTurnNonce by remember { mutableIntStateOf(0) }
         var showPlayerOverlay by remember { mutableStateOf(false) }
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
         var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
@@ -105,7 +135,66 @@ fun main() {
         val closeBehavior by windowStore.closeBehavior.collectAsState()
         val lyricsState by windowStore.lyrics.collectAsState()
         val nowPlaying by playback.state.collectAsState()
+        val narrationState by bookNarration.state.collectAsState()
         val localeOption by graph.localeController.option.collectAsState()
+
+        suspend fun importLocalBookFile(file: File): String {
+            val preface = getString(Res.string.book_local_preface)
+            val partTemplate = getString(Res.string.book_local_part_title, 1)
+            val partPrefix = partTemplate.substringBefore("1").ifBlank { "Part " }
+            val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() }
+                ?: return getString(Res.string.book_local_import_failed)
+            val result = graph.books.importLocalBook(
+                bytes = bytes,
+                displayName = file.name,
+                prefaceTitle = preface,
+                partTitle = { idx -> "$partPrefix$idx" },
+            )
+            return result.fold(
+                onSuccess = { imported ->
+                    if (imported.alreadyOnShelf) {
+                        getString(Res.string.book_local_already_exists, imported.book.name)
+                    } else {
+                        getString(Res.string.book_local_imported_single, imported.book.name)
+                    }
+                },
+                onFailure = { getString(Res.string.book_local_import_failed) },
+            )
+        }
+
+        suspend fun importBookSourceFile(file: File): String {
+            val raw = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() }
+                ?: return getString(Res.string.book_sources_import_failed)
+            val outcome = runCatching { graph.books.importSourcesFromText(raw) }.getOrNull()
+                ?: return getString(Res.string.book_sources_import_failed)
+            return if (outcome.totalImported > 0) {
+                getString(Res.string.book_sources_import_done, outcome.totalImported, outcome.added, outcome.updated)
+            } else {
+                getString(Res.string.book_sources_import_none)
+            }
+        }
+
+        fun pickLocalBookFile(owner: Frame) {
+            uiScope.launch {
+                val dialogTitle = getString(Res.string.book_local_pick_title)
+                val chosen = withContext(Dispatchers.IO) {
+                    pickFileWithNativeDialog(owner, dialogTitle, setOf("txt", "epub"))
+                } ?: return@launch
+                val msg = importLocalBookFile(chosen)
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
+
+        fun pickBookSourceFile(owner: Frame) {
+            uiScope.launch {
+                val dialogTitle = getString(Res.string.book_source_pick_title)
+                val chosen = withContext(Dispatchers.IO) {
+                    pickFileWithNativeDialog(owner, dialogTitle, setOf("json"))
+                } ?: return@launch
+                val msg = importBookSourceFile(chosen)
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
 
         fun saveCurrentWindowBounds() {
             val pos = windowState.position
@@ -155,6 +244,7 @@ fun main() {
         }
 
         val trayNowPlaying = nowPlaying.content?.title?.takeIf { it.isNotBlank() }
+            ?: narrationState.bookName.takeIf { narrationState.active && it.isNotBlank() }
             ?: stringResource(Res.string.desktop_tray_idle)
         val trayLabels = DesktopTrayLabels(
             appTitle = stringResource(Res.string.app_name),
@@ -196,6 +286,18 @@ fun main() {
             title = stringResource(Res.string.app_name),
             undecorated = DesktopOs.current != DesktopOs.Mac,
             onPreviewKeyEvent = { event ->
+                if (activeReaderSession != null) {
+                    val readerDelta = resolveReaderShortcutDelta(event)
+                    if (readerDelta != null) {
+                        if (readerDelta == 0) {
+                            activeReaderSession = null
+                        } else {
+                            readerPageTurnNonce++
+                            readerPageTurnEvent = readerPageTurnNonce to readerDelta
+                        }
+                        return@Window true
+                    }
+                }
                 val action = resolveDesktopShortcut(event, isTextInputFocused = false)
                 if (action == null) {
                     false
@@ -212,22 +314,35 @@ fun main() {
                             playback.setVolume((nowPlaying.volume - 0.05f).coerceAtLeast(0f))
                         DesktopShortcutAction.FocusSearch -> {
                             showPlayerOverlay = false
-                            if (selectedTab == DesktopTab.Music) {
-                                musicDetailStack = emptyList()
-                                musicSearchTriggerNonce++
-                            } else {
-                                selectedTab = DesktopTab.Discover
-                                listenDetailStack = emptyList()
-                                searchTriggerNonce++
+                            activeReaderSession = null
+                            when (selectedTab) {
+                                DesktopTab.Music -> {
+                                    musicDetailStack = emptyList()
+                                    musicSearchTriggerNonce++
+                                }
+                                DesktopTab.Book -> {
+                                    if (graph.books.enabledTextSourcesCount() > 0) {
+                                        bookDetailStack = listOf(DesktopBookRoute.Search)
+                                    }
+                                }
+                                else -> {
+                                    selectedTab = DesktopTab.Discover
+                                    listenDetailStack = emptyList()
+                                    searchTriggerNonce++
+                                }
                             }
                         }
                         DesktopShortcutAction.OpenSettings -> {
                             showPlayerOverlay = false
+                            activeReaderSession = null
                             selectedTab = DesktopTab.Me
                         }
                         DesktopShortcutAction.DismissOrBack -> {
                             when {
+                                activeReaderSession != null -> activeReaderSession = null
                                 showPlayerOverlay -> showPlayerOverlay = false
+                                selectedTab == DesktopTab.Book && bookDetailStack.isNotEmpty() ->
+                                    bookDetailStack = bookDetailStack.dropLast(1)
                                 selectedTab == DesktopTab.Music && musicDetailStack.isNotEmpty() ->
                                     musicDetailStack = musicDetailStack.dropLast(1)
                                 listenDetailStack.isNotEmpty() -> listenDetailStack = listenDetailStack.dropLast(1)
@@ -265,10 +380,13 @@ fun main() {
                                 }
                                 getString(Res.string.desktop_drop_plugin_ready, first.file.name)
                             }
-                            is DroppedFileIntent.BookSource ->
-                                getString(Res.string.desktop_drop_source_ready, first.file.name)
-                            is DroppedFileIntent.LocalBook ->
-                                getString(Res.string.desktop_drop_book_ready, first.file.name)
+                            is DroppedFileIntent.BookSource -> importBookSourceFile(first.file)
+                            is DroppedFileIntent.LocalBook -> {
+                                val res = importLocalBookFile(first.file)
+                                selectedTab = DesktopTab.Book
+                                bookDetailStack = emptyList()
+                                res
+                            }
                             is DroppedFileIntent.BackupArchive ->
                                 getString(Res.string.desktop_drop_backup_ready, first.file.name)
                             is DroppedFileIntent.Unsupported ->
@@ -287,12 +405,14 @@ fun main() {
                 graph = graph,
                 audioEngine = audioEngine,
                 playback = playback,
+                bookNarration = bookNarration,
                 windowStore = windowStore,
                 snackbarHostState = snackbarHostState,
                 selectedTab = selectedTab,
                 onSelectTab = { nextTab ->
                     selectedTab = nextTab
                     showPlayerOverlay = false
+                    activeReaderSession = null
                 },
                 selectedMeSection = selectedMeSection,
                 onSelectMeSection = { selectedMeSection = it },
@@ -306,6 +426,20 @@ fun main() {
                 onPopMusicRoute = {
                     if (musicDetailStack.isNotEmpty()) musicDetailStack = musicDetailStack.dropLast(1)
                 },
+                bookDetailStack = bookDetailStack,
+                onPushBookRoute = { route -> bookDetailStack = bookDetailStack + route },
+                onPopBookRoute = {
+                    if (bookDetailStack.isNotEmpty()) bookDetailStack = bookDetailStack.dropLast(1)
+                },
+                activeReaderSession = activeReaderSession,
+                onOpenReader = { book, chapterIndex ->
+                    showPlayerOverlay = false
+                    activeReaderSession = DesktopReaderSession(book = book, chapterIndex = chapterIndex)
+                },
+                onCloseReader = { activeReaderSession = null },
+                readerPageTurnEvent = readerPageTurnEvent,
+                onRequestImportLocalBook = { pickLocalBookFile(window) },
+                onRequestImportBookSourceFile = { pickBookSourceFile(window) },
                 searchTriggerNonce = searchTriggerNonce,
                 musicSearchTriggerNonce = musicSearchTriggerNonce,
                 showPlayerOverlay = showPlayerOverlay,
@@ -331,21 +465,60 @@ fun main() {
             )
         }
 
+        val overlayPrimary = when {
+            nowPlaying.activeLyricLine.isNotBlank() -> nowPlaying.activeLyricLine
+            narrationState.active && narrationState.currentText.isNotBlank() -> narrationState.currentText
+            else -> nowPlaying.content?.title.orEmpty()
+        }
+        val overlaySecondary = when {
+            nowPlaying.activeTranslationLine.isNotBlank() -> nowPlaying.activeTranslationLine
+            nowPlaying.activeLyricLine.isNotBlank() -> nowPlaying.content?.title.orEmpty()
+            narrationState.active && narrationState.currentText.isNotBlank() -> narrationState.chapterTitle
+            else -> nowPlaying.content?.subtitle.orEmpty()
+        }
+
         DesktopLyricOverlayWindow(
             state = lyricsState,
-            primaryLine = nowPlaying.activeLyricLine.ifBlank { nowPlaying.content?.title.orEmpty() },
-            secondaryLine = nowPlaying.activeTranslationLine.ifBlank {
-                if (nowPlaying.activeLyricLine.isNotBlank()) nowPlaying.content?.title.orEmpty()
-                else nowPlaying.content?.subtitle.orEmpty()
+            primaryLine = overlayPrimary,
+            secondaryLine = overlaySecondary,
+            isPlaying = nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused),
+            onPlayPause = {
+                if (narrationState.active && !nowPlaying.isPlaying) {
+                    bookNarration.togglePlayPause()
+                } else {
+                    playback.togglePlayPause()
+                }
             },
-            isPlaying = nowPlaying.isPlaying,
-            onPlayPause = playback::togglePlayPause,
-            onPrevious = playback::previous,
-            onNext = playback::next,
+            onPrevious = {
+                if (narrationState.active && !nowPlaying.isPlaying) {
+                    bookNarration.previousParagraph()
+                } else {
+                    playback.previous()
+                }
+            },
+            onNext = {
+                if (narrationState.active && !nowPlaying.isPlaying) {
+                    bookNarration.nextParagraph()
+                } else {
+                    playback.next()
+                }
+            },
             onFontSizeChange = { nextSize -> windowStore.updateLyrics { it.copy(fontSizeSp = nextSize) } },
             onToggleLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
             onClose = { windowStore.updateLyrics { it.copy(visible = false) } },
             onPositionChanged = { x, y -> windowStore.updateLyrics { it.copy(x = x, y = y) } },
         )
     }
+}
+
+private fun pickFileWithNativeDialog(owner: Frame, title: String, extensions: Set<String>): File? {
+    val dialog = FileDialog(owner, title, FileDialog.LOAD)
+    dialog.filenameFilter = FilenameFilter { _, name ->
+        val ext = name.substringAfterLast('.', "").lowercase()
+        ext in extensions
+    }
+    dialog.isVisible = true
+    val dir = dialog.directory ?: return null
+    val file = dialog.file ?: return null
+    return File(dir, file).takeIf { it.isFile }
 }

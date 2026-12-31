@@ -10,6 +10,8 @@ import io.github.marckuku.listentime.core.ai.LlmClient
 import io.github.marckuku.listentime.core.ai.OpenAiCompatClient
 import io.github.marckuku.listentime.core.book.engine.BookRuleEngine
 import io.github.marckuku.listentime.core.book.engine.createBookRuleEngine
+import io.github.marckuku.listentime.shared.book.SharedBookGateway
+import io.github.marckuku.listentime.shared.book.createSharedBookGateway
 import io.github.marckuku.listentime.core.data.AppDirectories
 import io.github.marckuku.listentime.core.data.KeyValueStoreFactory
 import io.github.marckuku.listentime.core.data.createSecureAccountStore
@@ -191,6 +193,14 @@ class AppGraph(
     }
 
     val bookRuleEngine: BookRuleEngine by lazy { createBookRuleEngine() }
+
+    val books: SharedBookGateway by lazy {
+        createSharedBookGateway(
+            directories = directories,
+            aiSettings = aiSettings,
+            aiClient = aiClient,
+        )
+    }
 
     /** Recovers persisted accounts, interrupted usage debits, paused downloads, and installed music plugins. */
     suspend fun startup() {
