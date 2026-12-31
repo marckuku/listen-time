@@ -1745,4 +1745,18 @@
     <string name="book_reader_shortcut_hint">Left/Right or Space to turn page · Esc to exit</string>
     <string name="book_local_pick_title">Choose TXT or EPUB book</string>
     <string name="book_source_pick_title">Choose JSON book source file</string>
+    <string name="backup_save_dialog_title">Save Listen Time backup</string>
+    <string name="backup_open_dialog_title">Choose Listen Time backup file</string>
+    <string name="library_tab_recent">Recent</string>
+    <string name="library_tab_music">Music</string>
+    <string name="library_tab_bookmarks">Bookmarks</string>
+    <string name="library_liked_title">Liked songs</string>
+    <string name="library_liked_count">%1$d songs</string>
+    <string name="library_bookmarks_empty">No bookmarks saved yet</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_listen">Audiobooks</string>
+    <string name="library_filter_music">Music</string>
+    <string name="library_sheet_delete">Delete playlist</string>
+    <string name="about_summary">Audiobooks, music and reading in one native cross-platform app.</string>
+    <string name="about_notice_note">Open-source attributions and licenses are maintained in NOTICE.</string>
 </resources>

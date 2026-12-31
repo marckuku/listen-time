@@ -125,6 +125,14 @@ class DesktopWindowStore(private val store: KeyValueStore) {
     private val mutableThemeMode = MutableStateFlow(DesktopThemeMode.fromId(store.getString(KeyThemeMode, null)))
     val themeMode: StateFlow<DesktopThemeMode> = mutableThemeMode.asStateFlow()
 
+    private val mutableSeedColor = MutableStateFlow(
+        if (store.contains(KeySeedColor)) store.getLong(KeySeedColor, -1L).takeIf { it >= 0L } else null,
+    )
+    val seedColor: StateFlow<Long?> = mutableSeedColor.asStateFlow()
+
+    private val mutableOledBlack = MutableStateFlow(store.getBoolean(KeyOledBlack, false))
+    val oledBlack: StateFlow<Boolean> = mutableOledBlack.asStateFlow()
+
     private val mutableLyrics = MutableStateFlow(loadLyricsState())
     val lyrics: StateFlow<DesktopLyricsState> = mutableLyrics.asStateFlow()
 
@@ -159,6 +167,18 @@ class DesktopWindowStore(private val store: KeyValueStore) {
         store.edit { putString(KeyThemeMode, mode.id) }
     }
 
+    fun setSeedColor(argb: Long?) {
+        mutableSeedColor.value = argb
+        store.edit {
+            if (argb == null) remove(KeySeedColor) else putLong(KeySeedColor, argb)
+        }
+    }
+
+    fun setOledBlack(enabled: Boolean) {
+        mutableOledBlack.value = enabled
+        store.edit { putBoolean(KeyOledBlack, enabled) }
+    }
+
     fun updateLyrics(transform: (DesktopLyricsState) -> DesktopLyricsState) {
         val next = transform(mutableLyrics.value).let {
             it.copy(fontSizeSp = it.fontSizeSp.coerceIn(14, 34))
@@ -189,6 +209,8 @@ class DesktopWindowStore(private val store: KeyValueStore) {
         const val KeyWinMax = "win_max"
         const val KeyCloseBehavior = "close_behavior"
         const val KeyThemeMode = "theme_mode"
+        const val KeySeedColor = "seed_color"
+        const val KeyOledBlack = "oled_black"
         const val KeyLyricsVisible = "lyrics_visible"
         const val KeyLyricsLocked = "lyrics_locked"
         const val KeyLyricsFontSize = "lyrics_font_sp"

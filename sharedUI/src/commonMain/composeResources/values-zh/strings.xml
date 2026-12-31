@@ -1705,4 +1705,18 @@
     <string name="book_reader_shortcut_hint">左右方向键或空格翻页 · Esc 退出阅读</string>
     <string name="book_local_pick_title">选择 TXT 或 EPUB 书籍</string>
     <string name="book_source_pick_title">选择 JSON 书源文件</string>
+    <string name="backup_save_dialog_title">保存 Listen Time 备份文件</string>
+    <string name="backup_open_dialog_title">选择 Listen Time 备份文件</string>
+    <string name="library_tab_recent">最近</string>
+    <string name="library_tab_music">音乐</string>
+    <string name="library_tab_bookmarks">书签</string>
+    <string name="library_liked_title">我喜欢</string>
+    <string name="library_liked_count">%1$d 首</string>
+    <string name="library_bookmarks_empty">暂无本设备书签</string>
+    <string name="library_filter_all">全部</string>
+    <string name="library_filter_listen">听书</string>
+    <string name="library_filter_music">音乐</string>
+    <string name="library_sheet_delete">删除歌单</string>
+    <string name="about_summary">听书、听歌与读书一体化的原生跨端应用。</string>
+    <string name="about_notice_note">开源项目署名与授权协议详见仓库根目录 NOTICE。</string>
 </resources>

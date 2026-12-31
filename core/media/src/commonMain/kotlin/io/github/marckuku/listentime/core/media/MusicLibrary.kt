@@ -110,6 +110,7 @@ class MusicLibrary internal constructor(private val directoryPath: String, priva
         writes.launch {
             val saved = read()
             withPlatformLock(lock) {
+                if (ready) return@withPlatformLock
                 val restored = early.fold(saved) { library, change -> change(library) }
                 val changed = early.isNotEmpty() || migrated
                 early.clear()

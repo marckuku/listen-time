@@ -23,11 +23,17 @@ import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
+import io.github.marckuku.listentime.shared.backup.SharedBackupRestorePreviewDialog
+import io.github.marckuku.listentime.shared.backup.resolveBackupErrorMessage
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
 import io.github.marckuku.listentime.shared.generated.resources.app_name
+import io.github.marckuku.listentime.shared.generated.resources.backup_open_dialog_title
+import io.github.marckuku.listentime.shared.generated.resources.backup_restore_done
+import io.github.marckuku.listentime.shared.generated.resources.backup_save_dialog_title
 import io.github.marckuku.listentime.shared.generated.resources.book_local_already_exists
 import io.github.marckuku.listentime.shared.generated.resources.book_local_import_failed
 import io.github.marckuku.listentime.shared.generated.resources.book_local_imported_single
@@ -38,7 +44,6 @@ import io.github.marckuku.listentime.shared.generated.resources.book_source_pick
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_done
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_failed
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_none
-import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_backup_ready
 import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_plugin_ready
 import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_unsupported
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_idle
@@ -127,6 +132,8 @@ fun main() {
         var readerPageTurnEvent by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var readerPageTurnNonce by remember { mutableIntStateOf(0) }
         var showPlayerOverlay by remember { mutableStateOf(false) }
+        var droppedBackupDraft by remember { mutableStateOf<SharedBackupDraft?>(null) }
+        var restoringDroppedBackup by remember { mutableStateOf(false) }
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
         var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
@@ -387,12 +394,23 @@ fun main() {
                                 bookDetailStack = emptyList()
                                 res
                             }
-                            is DroppedFileIntent.BackupArchive ->
-                                getString(Res.string.desktop_drop_backup_ready, first.file.name)
+                            is DroppedFileIntent.BackupArchive -> {
+                                val inspected = runCatching { graph.backup.inspectFile(first.file.absolutePath) }
+                                inspected.fold(
+                                    onSuccess = { draft ->
+                                        droppedBackupDraft?.cleanup()
+                                        droppedBackupDraft = draft
+                                        null
+                                    },
+                                    onFailure = { err -> resolveBackupErrorMessage(err) },
+                                )
+                            }
                             is DroppedFileIntent.Unsupported ->
                                 getString(Res.string.desktop_drop_unsupported, first.file.name)
                         }
-                        snackbarHostState.showSnackbar(message)
+                        if (message != null) {
+                            snackbarHostState.showSnackbar(message)
+                        }
                     }
                 }
                 onDispose {
@@ -440,6 +458,25 @@ fun main() {
                 readerPageTurnEvent = readerPageTurnEvent,
                 onRequestImportLocalBook = { pickLocalBookFile(window) },
                 onRequestImportBookSourceFile = { pickBookSourceFile(window) },
+                onPickBackupExportPath = {
+                    val title = getString(Res.string.backup_save_dialog_title)
+                    withContext(Dispatchers.IO) {
+                        saveFileWithNativeDialog(window, title, "listen-time-backup.zip")
+                    }?.absolutePath
+                },
+                onPickBackupImportPath = {
+                    val title = getString(Res.string.backup_open_dialog_title)
+                    withContext(Dispatchers.IO) {
+                        pickFileWithNativeDialog(window, title, setOf("zip"))
+                    }?.absolutePath
+                },
+                onBeforeBackupRestore = {
+                    if (playback.state.value.isPlaying) playback.togglePlayPause()
+                    bookNarration.stop()
+                },
+                onShowSnackbar = { msg ->
+                    uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                },
                 searchTriggerNonce = searchTriggerNonce,
                 musicSearchTriggerNonce = musicSearchTriggerNonce,
                 showPlayerOverlay = showPlayerOverlay,
@@ -463,6 +500,36 @@ fun main() {
                     }
                 },
             )
+
+            droppedBackupDraft?.let { draft ->
+                SharedBackupRestorePreviewDialog(
+                    draft = draft,
+                    busy = restoringDroppedBackup,
+                    onDismiss = {
+                        draft.cleanup()
+                        droppedBackupDraft = null
+                    },
+                    onConfirmRestore = {
+                        if (restoringDroppedBackup) return@SharedBackupRestorePreviewDialog
+                        restoringDroppedBackup = true
+                        uiScope.launch {
+                            val result = runCatching {
+                                graph.backup.restore(draft) {
+                                    if (playback.state.value.isPlaying) playback.togglePlayPause()
+                                    bookNarration.stop()
+                                }
+                            }
+                            restoringDroppedBackup = false
+                            droppedBackupDraft = null
+                            val msg = result.fold(
+                                onSuccess = { getString(Res.string.backup_restore_done) },
+                                onFailure = { err -> resolveBackupErrorMessage(err) },
+                            )
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    },
+                )
+            }
         }
 
         val overlayPrimary = when {
@@ -521,4 +588,14 @@ private fun pickFileWithNativeDialog(owner: Frame, title: String, extensions: Se
     val dir = dialog.directory ?: return null
     val file = dialog.file ?: return null
     return File(dir, file).takeIf { it.isFile }
+}
+
+private fun saveFileWithNativeDialog(owner: Frame, title: String, defaultFileName: String): File? {
+    val dialog = FileDialog(owner, title, FileDialog.SAVE)
+    dialog.file = defaultFileName
+    dialog.isVisible = true
+    val dir = dialog.directory ?: return null
+    val rawName = dialog.file ?: return null
+    val finalName = if (rawName.endsWith(".zip", ignoreCase = true)) rawName else "$rawName.zip"
+    return File(dir, finalName)
 }

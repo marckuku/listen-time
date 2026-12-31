@@ -1,0 +1,96 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ['v*']
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Verify sharedUI and desktopApp compile
+        run: ./gradlew checkUiText :sharedUI:compileKotlinDesktop :desktopApp:compileKotlin
+
+  package-desktop:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            artifact_ext: dmg
+            gradle_task: :desktopApp:packageReleaseDmg
+            asset_suffix: macos-arm64.dmg
+          - os: windows-latest
+            artifact_ext: msi
+            gradle_task: :desktopApp:packageReleaseMsi
+            asset_suffix: windows-x64.msi
+          - os: ubuntu-24.04
+            artifact_ext: deb
+            gradle_task: :desktopApp:packageReleaseDeb
+            asset_suffix: linux-x64.deb
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build native desktop installer
+        run: ./gradlew ${{ matrix.gradle_task }}
+      - name: Stage release asset
+        shell: bash
+        run: |
+          out_file=$(find desktopApp/build/compose/binaries/main-release -type f -name "*.${{ matrix.artifact_ext }}" | head -n 1)
+          test -n "$out_file" || { echo "No .${{ matrix.artifact_ext }} installer produced"; exit 1; }
+          tag_label="${GITHUB_REF_NAME:-dev}"
+          cp "$out_file" "listen-time-${tag_label}-${{ matrix.asset_suffix }}"
+          echo "ASSET_NAME=listen-time-${tag_label}-${{ matrix.asset_suffix }}" >> "$GITHUB_ENV"
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.asset_suffix }}
+          path: ${{ env.ASSET_NAME }}
+      - name: Attach desktop installer to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Wait briefly for Android Release job to create the tag release, or create it if Desktop finishes first.
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+            if [[ -z "${notes//[[:space:]]/}" ]]; then
+              notes=$(git log -1 --format=%s "$GITHUB_REF_NAME")
+            fi
+            gh release create "$GITHUB_REF_NAME" "$ASSET_NAME" \
+              --repo "$GITHUB_REPOSITORY" --title "Listen Time ${GITHUB_REF_NAME#v}" --notes "$notes" || \
+            gh release upload "$GITHUB_REF_NAME" "$ASSET_NAME" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release upload "$GITHUB_REF_NAME" "$ASSET_NAME" --repo "$GITHUB_REPOSITORY" --clobber
+          fi
