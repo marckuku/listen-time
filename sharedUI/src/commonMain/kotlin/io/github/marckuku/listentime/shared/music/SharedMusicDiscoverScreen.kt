@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,18 +19,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
 import io.github.marckuku.listentime.core.model.MusicItem
@@ -56,8 +64,10 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_plugins_hint
 import io.github.marckuku.listentime.shared.generated.resources.error_plugin_source
+import io.github.marckuku.listentime.shared.generated.resources.music_add_to_sheet
 import io.github.marckuku.listentime.shared.generated.resources.music_empty
 import io.github.marckuku.listentime.shared.generated.resources.music_empty_resolvers_only
 import io.github.marckuku.listentime.shared.generated.resources.music_import_plugin
@@ -65,18 +75,25 @@ import io.github.marckuku.listentime.shared.generated.resources.music_like
 import io.github.marckuku.listentime.shared.generated.resources.music_mode_ranking
 import io.github.marckuku.listentime.shared.generated.resources.music_mode_recommend
 import io.github.marckuku.listentime.shared.generated.resources.music_nothing
+import io.github.marckuku.listentime.shared.generated.resources.music_search_all_capsule
+import io.github.marckuku.listentime.shared.generated.resources.music_search_all_title
 import io.github.marckuku.listentime.shared.generated.resources.music_search_hint
 import io.github.marckuku.listentime.shared.generated.resources.music_tab_albums
 import io.github.marckuku.listentime.shared.generated.resources.music_tab_songs
+import io.github.marckuku.listentime.shared.generated.resources.music_tag_all
 import io.github.marckuku.listentime.shared.generated.resources.music_tag_default
 import io.github.marckuku.listentime.shared.generated.resources.music_type_artist
 import io.github.marckuku.listentime.shared.generated.resources.music_type_lyric
 import io.github.marckuku.listentime.shared.generated.resources.music_type_sheet
 import io.github.marckuku.listentime.shared.generated.resources.music_unsupported
+import io.github.marckuku.listentime.shared.generated.resources.player_download
 import io.github.marckuku.listentime.shared.generated.resources.plugins_title
-import io.github.marckuku.listentime.shared.generated.resources.search_clear
 import io.github.marckuku.listentime.shared.generated.resources.search_empty
+import io.github.marckuku.listentime.shared.generated.resources.search_history
+import io.github.marckuku.listentime.shared.generated.resources.search_history_clear
+import io.github.marckuku.listentime.shared.generated.resources.search_more
 import io.github.marckuku.listentime.shared.generated.resources.search_submit
+import io.github.marckuku.listentime.shared.listen.SharedAddToSheetDialog
 import io.github.marckuku.listentime.shared.listen.SharedRetryCard
 import io.github.marckuku.listentime.shared.listen.formatTrackDuration
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
@@ -95,7 +112,14 @@ import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.stringResource
 
 enum class SharedMusicMode {
@@ -110,9 +134,23 @@ sealed interface SharedMusicDetailTarget {
     data class Artist(val artist: MusicArtist) : SharedMusicDetailTarget
 }
 
+private const val MusicHistoryKvName = "music-search-history"
+private const val MusicHistoryKey = "items"
+private const val MaxMusicHistory = 15
+private const val AggregateSearchSentinel = "__aggregate__"
+
+private fun InstalledPlugin.declaredSearchTypes(): List<SearchType> {
+    val declared = (info.declared["supportedSearchType"] as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.let(SearchType::fromKey) }
+    return if (declared.isNullOrEmpty()) SearchType.entries else declared
+}
+
 /**
- * Shared cross-platform Music hub (`推荐 / 榜单 / 搜索`) compatible with MusicFree, LX, and Ceru plugins.
- * Follows `harness/rules/ui.md` §4.2: mode switcher, source capsule, search, and plugins share a single compact top bar.
+ * 1:1 Shared cross-platform Music hub (`推荐 / 榜单 / 搜索`) compatible with MusicFree, LX, and Ceru plugins:
+ * - Recommend: full tag group picker dialog + paged sheet square (`isEnd` pagination)
+ * - Charts: grouped plugin top lists
+ * - Search: multi-source aggregate search + dynamic plugin `supportedSearchType`, persistent search history,
+ *   pagination, and per-song Add-to-Sheet / Download actions.
  */
 @Composable
 fun SharedMusicDiscoverScreen(
@@ -128,8 +166,13 @@ fun SharedMusicDiscoverScreen(
     val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
+    val historyStore = remember(graph) { graph.kvFactory.open(MusicHistoryKvName) }
     val pluginsState by graph.plugins.plugins.collectAsState()
     val likedSongs by graph.musicLibrary.liked.collectAsState()
+    val downloadTasks by graph.downloads.list.collectAsState()
+    val downloadStateByKey = remember(downloadTasks) {
+        downloadTasks.associate { it.trackId to it.state }
+    }
 
     val allPlugins = pluginsState.orEmpty()
     val enabledPlugins = allPlugins.filter { it.enabled }
@@ -137,7 +180,11 @@ fun SharedMusicDiscoverScreen(
 
     var mode by rememberSaveable { mutableStateOf(SharedMusicMode.Recommend) }
     var selectedPlatform by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchSourcePlatform by rememberSaveable { mutableStateOf<String?>(AggregateSearchSentinel) }
     var sourceMenuExpanded by remember { mutableStateOf(false) }
+    var searchSourceMenuExpanded by remember { mutableStateOf(false) }
+    var showAllTagsDialog by remember { mutableStateOf(false) }
+    var addToSheetSong by remember { mutableStateOf<MusicItem?>(null) }
 
     LaunchedEffect(searchTriggerNonce) {
         if (searchTriggerNonce > 0) {
@@ -151,20 +198,45 @@ fun SharedMusicDiscoverScreen(
         }
     }
 
+    val searchCapablePlugins = remember(catalogPlugins) {
+        catalogPlugins.filter { "search" in it.info.methods }
+    }
     val eligiblePlugins = when (mode) {
         SharedMusicMode.Recommend -> catalogPlugins.filter { "getRecommendSheetsByTag" in it.info.methods }
         SharedMusicMode.Charts -> catalogPlugins.filter { "getTopLists" in it.info.methods }
-        SharedMusicMode.Search -> catalogPlugins.filter { "search" in it.info.methods }
+        SharedMusicMode.Search -> searchCapablePlugins
     }
     val activePlugin: InstalledPlugin? = eligiblePlugins.firstOrNull { it.platform == selectedPlatform }
         ?: eligiblePlugins.firstOrNull()
         ?: catalogPlugins.firstOrNull()
 
-    // Recommend state
+    val isAggregateSearch = mode == SharedMusicMode.Search &&
+        searchCapablePlugins.size > 1 &&
+        (searchSourcePlatform == null || searchSourcePlatform == AggregateSearchSentinel)
+    val activeSearchPlugin: InstalledPlugin? = if (isAggregateSearch) {
+        null
+    } else {
+        searchCapablePlugins.firstOrNull { it.platform == searchSourcePlatform }
+            ?: searchCapablePlugins.firstOrNull()
+    }
+
+    val availableSearchTypes = remember(isAggregateSearch, activeSearchPlugin, searchCapablePlugins) {
+        if (isAggregateSearch) {
+            val union = searchCapablePlugins.flatMap { it.declaredSearchTypes() }.toSet()
+            SearchType.entries.filter { it in union }.ifEmpty { SearchType.entries }
+        } else {
+            activeSearchPlugin?.declaredSearchTypes().orEmpty().ifEmpty { SearchType.entries }
+        }
+    }
+
+    // Recommend state (with pagination)
     var sheetTags by remember { mutableStateOf<SheetTags?>(null) }
     var selectedTag by remember { mutableStateOf<SheetTag?>(null) }
     var recommendSheets by remember { mutableStateOf<List<MusicSheet>>(emptyList()) }
+    var recommendPage by remember { mutableIntStateOf(1) }
+    var recommendIsEnd by remember { mutableStateOf(true) }
     var recommendLoading by remember { mutableStateOf(false) }
+    var recommendLoadingMore by remember { mutableStateOf(false) }
     var recommendError by remember { mutableStateOf(false) }
 
     // Charts state
@@ -172,27 +244,64 @@ fun SharedMusicDiscoverScreen(
     var chartsLoading by remember { mutableStateOf(false) }
     var chartsError by remember { mutableStateOf(false) }
 
-    // Search state
+    // Search state + persistent history + pagination
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchType by rememberSaveable { mutableStateOf(SearchType.Music) }
+    var searchHistory by remember {
+        mutableStateOf(
+            historyStore.getString(MusicHistoryKey, null)
+                ?.split('\u001F')
+                ?.filter { it.isNotBlank() }
+                .orEmpty(),
+        )
+    }
     var searchResults by remember { mutableStateOf<List<PluginMedia>>(emptyList()) }
+    var searchPageNum by remember { mutableIntStateOf(1) }
+    var searchIsEnd by remember { mutableStateOf(true) }
     var searchLoading by remember { mutableStateOf(false) }
+    var searchLoadingMore by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf(false) }
     var searchPerformed by remember { mutableStateOf(false) }
 
-    fun loadRecommend(platform: String, tag: SheetTag?) {
+    LaunchedEffect(availableSearchTypes) {
+        if (searchType !in availableSearchTypes) {
+            searchType = availableSearchTypes.first()
+        }
+    }
+
+    fun saveHistory(next: List<String>) {
+        searchHistory = next
+        historyStore.edit {
+            if (next.isEmpty()) remove(MusicHistoryKey)
+            else putString(MusicHistoryKey, next.joinToString("\u001F"))
+        }
+    }
+
+    fun recordHistory(term: String) {
+        val cleaned = term.trim()
+        if (cleaned.isEmpty()) return
+        saveHistory((listOf(cleaned) + searchHistory.filterNot { it == cleaned }).take(MaxMusicHistory))
+    }
+
+    fun loadRecommend(platform: String, tag: SheetTag?, page: Int = 1, append: Boolean = false) {
         scope.launch {
-            recommendLoading = true
-            recommendError = false
+            if (append) recommendLoadingMore = true else {
+                recommendLoading = true
+                recommendError = false
+            }
             try {
                 if (sheetTags == null) {
                     sheetTags = runCatching { graph.musicCatalog.sheetTags(platform) }.getOrNull()
                 }
-                recommendSheets = graph.musicCatalog.sheets(platform, tag, page = 1).items
+                val res = graph.musicCatalog.sheets(platform, tag, page = page)
+                recommendSheets = if (append) (recommendSheets + res.items).distinctBy { "${it.platform}:${it.id}" } else res.items
+                recommendPage = page
+                recommendIsEnd = res.isEnd
             } catch (_: Throwable) {
-                recommendError = true
+                if (!append) recommendError = true
             } finally {
                 recommendLoading = false
+                recommendLoadingMore = false
             }
         }
     }
@@ -211,21 +320,60 @@ fun SharedMusicDiscoverScreen(
         }
     }
 
-    fun runSearch(platform: String, query: String, type: SearchType) {
+    fun runSearch(query: String, type: SearchType, page: Int = 1, append: Boolean = false) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         searchQuery = trimmed
         searchType = type
         searchPerformed = true
+        if (!append) recordHistory(trimmed)
         scope.launch {
-            searchLoading = true
-            searchError = false
+            if (append) searchLoadingMore = true else {
+                searchLoading = true
+                searchError = false
+            }
             try {
-                searchResults = graph.musicCatalog.search(platform, trimmed, page = 1, type = type).items
+                if (isAggregateSearch) {
+                    val targets = searchCapablePlugins.filter { type in it.declaredSearchTypes() }
+                    val batches = coroutineScope {
+                        targets.map { plugin ->
+                            async {
+                                try {
+                                    graph.musicCatalog.search(plugin.platform, trimmed, page = page, type = type)
+                                } catch (c: CancellationException) {
+                                    throw c
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+                    // Round-robin interleave across sources for balanced multi-source ranking
+                    val interleaved = buildList<PluginMedia> {
+                        val maxLen = batches.maxOfOrNull { it.items.size } ?: 0
+                        for (i in 0 until maxLen) {
+                            for (b in batches) {
+                                b.items.getOrNull(i)?.let(::add)
+                            }
+                        }
+                    }
+                    searchResults = if (append) searchResults + interleaved else interleaved
+                    searchPageNum = page
+                    searchIsEnd = batches.isEmpty() || batches.all { it.isEnd }
+                } else {
+                    val platform = activeSearchPlugin?.platform ?: return@launch
+                    val res = graph.musicCatalog.search(platform, trimmed, page = page, type = type)
+                    searchResults = if (append) searchResults + res.items else res.items
+                    searchPageNum = page
+                    searchIsEnd = res.isEnd
+                }
+            } catch (c: CancellationException) {
+                throw c
             } catch (_: Throwable) {
-                searchError = true
+                if (!append) searchError = true
             } finally {
                 searchLoading = false
+                searchLoadingMore = false
             }
         }
     }
@@ -237,7 +385,7 @@ fun SharedMusicDiscoverScreen(
                 sheetTags = null
                 selectedTag = null
                 if ("getRecommendSheetsByTag" in activePlugin.info.methods) {
-                    loadRecommend(platform, null)
+                    loadRecommend(platform, null, page = 1, append = false)
                 } else {
                     recommendSheets = emptyList()
                 }
@@ -249,11 +397,13 @@ fun SharedMusicDiscoverScreen(
                     topLists = emptyList()
                 }
             }
-            SharedMusicMode.Search -> {
-                if (searchQuery.isNotBlank() && "search" in activePlugin.info.methods) {
-                    runSearch(platform, searchQuery, searchType)
-                }
-            }
+            SharedMusicMode.Search -> Unit
+        }
+    }
+
+    LaunchedEffect(searchSourcePlatform, mode) {
+        if (mode == SharedMusicMode.Search && searchQuery.isNotBlank() && searchPerformed) {
+            runSearch(searchQuery, searchType, page = 1, append = false)
         }
     }
 
@@ -280,7 +430,7 @@ fun SharedMusicDiscoverScreen(
             )
             Spacer(Modifier.weight(1f))
 
-            if (activePlugin != null) {
+            if (mode != SharedMusicMode.Search && activePlugin != null) {
                 Box {
                     SharedGlassPill(
                         label = activePlugin.displayName,
@@ -306,7 +456,7 @@ fun SharedMusicDiscoverScreen(
                 }
             }
 
-            if (catalogPlugins.any { "search" in it.info.methods }) {
+            if (searchCapablePlugins.isNotEmpty()) {
                 SharedTopGlassIconButton(
                     icon = SharedIcons.Outlined.Search,
                     contentDescription = stringResource(Res.string.search_submit),
@@ -324,7 +474,6 @@ fun SharedMusicDiscoverScreen(
             )
         }
 
-        // Empty states when no catalog plugins are installed
         if (pluginsState == null) {
             SharedListSkeleton(
                 modifier = Modifier.padding(horizontal = spec.pagePadding, vertical = 12.dp),
@@ -385,7 +534,8 @@ fun SharedMusicDiscoverScreen(
                     }
                 } else {
                     val tags = sheetTags?.pinned.orEmpty()
-                    if (tags.isNotEmpty()) {
+                    val hasTagGroups = sheetTags?.groups.orEmpty().isNotEmpty()
+                    if (tags.isNotEmpty() || hasTagGroups) {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = spec.pagePadding, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -396,7 +546,7 @@ fun SharedMusicDiscoverScreen(
                                     selected = selectedTag == null,
                                     onClick = {
                                         selectedTag = null
-                                        loadRecommend(currentPlugin.platform, null)
+                                        loadRecommend(currentPlugin.platform, null, page = 1, append = false)
                                     },
                                 )
                             }
@@ -406,9 +556,18 @@ fun SharedMusicDiscoverScreen(
                                     selected = selectedTag?.id == tag.id && selectedTag?.title == tag.title,
                                     onClick = {
                                         selectedTag = tag
-                                        loadRecommend(currentPlugin.platform, tag)
+                                        loadRecommend(currentPlugin.platform, tag, page = 1, append = false)
                                     },
                                 )
+                            }
+                            if (hasTagGroups) {
+                                item(key = "all-tags-btn") {
+                                    SharedBrowseChip(
+                                        label = stringResource(Res.string.music_tag_all),
+                                        selected = selectedTag != null && tags.none { it.id == selectedTag?.id && it.title == selectedTag?.title },
+                                        onClick = { showAllTagsDialog = true },
+                                    )
+                                }
                             }
                         }
                     }
@@ -421,7 +580,7 @@ fun SharedMusicDiscoverScreen(
                         recommendError && recommendSheets.isEmpty() -> Box(Modifier.padding(spec.pagePadding)) {
                             SharedRetryCard(
                                 message = stringResource(Res.string.error_plugin_source),
-                                onRetry = { loadRecommend(currentPlugin.platform, selectedTag) },
+                                onRetry = { loadRecommend(currentPlugin.platform, selectedTag, page = 1, append = false) },
                             )
                         }
                         recommendSheets.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -451,6 +610,28 @@ fun SharedMusicDiscoverScreen(
                                             )
                                         }
                                         repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                                if (!recommendIsEnd) {
+                                    item(key = "recommend-load-more") {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                            if (recommendLoadingMore) {
+                                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                TextButton(
+                                                    onClick = {
+                                                        loadRecommend(
+                                                            currentPlugin.platform,
+                                                            selectedTag,
+                                                            page = recommendPage + 1,
+                                                            append = true,
+                                                        )
+                                                    },
+                                                ) {
+                                                    Text(stringResource(Res.string.search_more))
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -526,7 +707,7 @@ fun SharedMusicDiscoverScreen(
             }
 
             SharedMusicMode.Search -> {
-                if ("search" !in currentPlugin.info.methods) {
+                if (searchCapablePlugins.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = stringResource(Res.string.music_unsupported),
@@ -542,7 +723,7 @@ fun SharedMusicDiscoverScreen(
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
                             placeholder = stringResource(Res.string.music_search_hint),
-                            onSubmit = { runSearch(currentPlugin.platform, searchQuery, searchType) },
+                            onSubmit = { runSearch(searchQuery, searchType, page = 1, append = false) },
                             onClear = {
                                 searchResults = emptyList()
                                 searchPerformed = false
@@ -550,30 +731,113 @@ fun SharedMusicDiscoverScreen(
                             focusRequester = searchFocusRequester,
                         )
 
-                        val types = listOf(
-                            SearchType.Music to stringResource(Res.string.music_tab_songs),
-                            SearchType.Album to stringResource(Res.string.music_tab_albums),
-                            SearchType.Artist to stringResource(Res.string.music_type_artist),
-                            SearchType.Sheet to stringResource(Res.string.music_type_sheet),
-                            SearchType.Lyric to stringResource(Res.string.music_type_lyric),
-                        )
+                        // Row 2: Dynamic supportedSearchType tabs (ui.md §4.2)
+                        val typeLabels = availableSearchTypes.map { t ->
+                            when (t) {
+                                SearchType.Music -> stringResource(Res.string.music_tab_songs)
+                                SearchType.Album -> stringResource(Res.string.music_tab_albums)
+                                SearchType.Artist -> stringResource(Res.string.music_type_artist)
+                                SearchType.Sheet -> stringResource(Res.string.music_type_sheet)
+                                SearchType.Lyric -> stringResource(Res.string.music_type_lyric)
+                            }
+                        }
                         SharedScrollingTabs(
-                            labels = types.map { it.second },
-                            selected = types.indexOfFirst { it.first == searchType }.coerceAtLeast(0),
+                            labels = typeLabels,
+                            selected = availableSearchTypes.indexOf(searchType).coerceAtLeast(0),
                             onSelect = { idx ->
-                                val type = types[idx].first
+                                val type = availableSearchTypes[idx]
                                 searchType = type
-                                if (searchQuery.isNotBlank()) runSearch(currentPlugin.platform, searchQuery, type)
+                                if (searchQuery.isNotBlank()) runSearch(searchQuery, type, page = 1, append = false)
                             },
                         )
 
-                        when {
+                        // Row 3: Lightweight source context row (Aggregate All or Single Plugin + result count)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box {
+                                val sourceLabel = if (isAggregateSearch) {
+                                    stringResource(Res.string.music_search_all_capsule, searchCapablePlugins.size)
+                                } else {
+                                    activeSearchPlugin?.displayName.orEmpty()
+                                }
+                                SharedGlassPill(
+                                    label = sourceLabel,
+                                    enabled = searchCapablePlugins.size > 1,
+                                    trailingIcon = if (searchCapablePlugins.size > 1) SharedIcons.Filled.ArrowDropDown else null,
+                                    onClick = { if (searchCapablePlugins.size > 1) searchSourceMenuExpanded = true },
+                                )
+                                SharedMenu(
+                                    expanded = searchSourceMenuExpanded,
+                                    onDismissRequest = { searchSourceMenuExpanded = false },
+                                ) {
+                                    if (searchCapablePlugins.size > 1) {
+                                        SharedMenuChoice(
+                                            text = stringResource(Res.string.music_search_all_title),
+                                            selected = isAggregateSearch,
+                                            onClick = {
+                                                searchSourceMenuExpanded = false
+                                                searchSourcePlatform = AggregateSearchSentinel
+                                            },
+                                        )
+                                    }
+                                    for (plugin in searchCapablePlugins) {
+                                        SharedMenuChoice(
+                                            text = plugin.displayName,
+                                            selected = !isAggregateSearch && plugin.platform == activeSearchPlugin?.platform,
+                                            onClick = {
+                                                searchSourceMenuExpanded = false
+                                                searchSourcePlatform = plugin.platform
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (searchPerformed && !searchLoading && searchResults.isNotEmpty()) {
+                                Text(
+                                    text = searchResults.size.toString(),
+                                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        if (!searchPerformed && !searchLoading && !searchError) {
+                            if (searchHistory.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.search_history),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { saveHistory(emptyList()) }) {
+                                        Text(stringResource(Res.string.search_history_clear))
+                                    }
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(searchHistory, key = { it }) { term ->
+                                        SharedBrowseChip(
+                                            label = term,
+                                            selected = false,
+                                            onClick = { runSearch(term, searchType, page = 1, append = false) },
+                                        )
+                                    }
+                                }
+                            }
+                        } else when {
                             searchLoading -> SharedListSkeleton(rows = 6)
                             searchError -> SharedRetryCard(
                                 message = stringResource(Res.string.error_plugin_source),
-                                onRetry = { runSearch(currentPlugin.platform, searchQuery, searchType) },
+                                onRetry = { runSearch(searchQuery, searchType, page = 1, append = false) },
                             )
-                            searchPerformed && searchResults.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            searchResults.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(stringResource(Res.string.search_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             else -> {
@@ -588,6 +852,10 @@ fun SharedMusicDiscoverScreen(
                                                 isLiked = likedSongs.any { it.isSame(item) },
                                                 onToggleLike = { graph.musicLibrary.toggleLike(item) },
                                                 onClick = { onPlaySong(item, songsInResults.ifEmpty { listOf(item) }) },
+                                                platformBadge = if (isAggregateSearch) item.platform else null,
+                                                downloadState = downloadStateByKey[item.key],
+                                                onAddToSheet = { addToSheetSong = item },
+                                                onDownload = { scope.launch { graph.downloads.enqueueSong(item) } },
                                             )
                                             is MusicAlbum -> MusicMediaRow(
                                                 artwork = item.artwork,
@@ -610,6 +878,19 @@ fun SharedMusicDiscoverScreen(
                                             )
                                         }
                                     }
+                                    if (!searchIsEnd) {
+                                        item(key = "music-search-more") {
+                                            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                                if (searchLoadingMore) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    TextButton(onClick = { runSearch(searchQuery, searchType, searchPageNum + 1, append = true) }) {
+                                                        Text(stringResource(Res.string.search_more))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -617,6 +898,66 @@ fun SharedMusicDiscoverScreen(
                 }
             }
         }
+    }
+
+    if (showAllTagsDialog) {
+        val groups = sheetTags?.groups.orEmpty()
+        XmAlertDialog(
+            onDismissRequest = { showAllTagsDialog = false },
+            title = { Text(stringResource(Res.string.music_tag_all)) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    groups.forEach { group ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (group.title.isNotBlank()) {
+                                Text(
+                                    text = group.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            group.tags.chunked(3).forEach { rowTags ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    rowTags.forEach { tag ->
+                                        SharedBrowseChip(
+                                            label = tag.title,
+                                            selected = selectedTag?.id == tag.id && selectedTag?.title == tag.title,
+                                            onClick = {
+                                                selectedTag = tag
+                                                showAllTagsDialog = false
+                                                activePlugin?.platform?.let { p ->
+                                                    loadRecommend(p, tag, page = 1, append = false)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAllTagsDialog = false }) {
+                    Text(stringResource(Res.string.action_close))
+                }
+            },
+        )
+    }
+
+    val targetSong = addToSheetSong
+    if (targetSong != null) {
+        SharedAddToSheetDialog(
+            songs = listOf(targetSong),
+            graph = graph,
+            onDismiss = { addToSheetSong = null },
+        )
     }
 }
 
@@ -667,6 +1008,10 @@ fun SharedSongRow(
     onToggleLike: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    platformBadge: String? = null,
+    downloadState: DownloadState? = null,
+    onAddToSheet: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth()) {
@@ -703,14 +1048,33 @@ fun SharedSongRow(
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isCurrent) colors.primary else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isCurrent) colors.primary else colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (!platformBadge.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = colors.surfaceContainerHighest,
+                        ) {
+                            Text(
+                                text = platformBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
                 val duration = formatTrackDuration(song.durationSeconds)
                 val meta = buildString {
                     if (song.artist.isNotBlank()) append(song.artist)
@@ -733,7 +1097,32 @@ fun SharedSongRow(
                     )
                 }
             }
-            IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
+            if (onAddToSheet != null) {
+                IconButton(onClick = onAddToSheet, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.PlaylistAdd,
+                        contentDescription = stringResource(Res.string.music_add_to_sheet),
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (onDownload != null) {
+                IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
+                    val dlIcon = when (downloadState) {
+                        DownloadState.Completed -> SharedIcons.Outlined.DownloadDone
+                        DownloadState.Running, DownloadState.Queued -> SharedIcons.Outlined.Downloading
+                        else -> SharedIcons.Outlined.Download
+                    }
+                    Icon(
+                        imageVector = dlIcon,
+                        contentDescription = stringResource(Res.string.player_download),
+                        tint = if (downloadState == DownloadState.Completed) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onToggleLike, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = if (isLiked) SharedIcons.Filled.Favorite else SharedIcons.Outlined.FavoriteBorder,
                     contentDescription = stringResource(Res.string.music_like),
