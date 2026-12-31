@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,7 +19,6 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.github.marckuku.listentime.core.data.desktopAppDirectories
 import io.github.marckuku.listentime.core.data.desktopKeyValueStoreFactory
-import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
@@ -41,6 +41,7 @@ import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_qui
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_show
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
+import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.event.WindowAdapter
@@ -61,12 +62,13 @@ fun main() {
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
     val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
     val audioEngine = createDesktopAudioEngine(streamCache = graph.episodeStreamCache)
+    val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
     val systemTts = DesktopSystemTts()
     val shuttingDown = AtomicBoolean(false)
 
     fun performGracefulShutdown() {
         if (!shuttingDown.compareAndSet(false, true)) return
-        runCatching { audioEngine.pause() }
+        runCatching { runBlocking { playback.shutdown() } }
         runCatching { systemTts.release() }
         runCatching { runBlocking { graph.shutdown() } }
         runCatching { audioEngine.release() }
@@ -91,12 +93,16 @@ fun main() {
         var mainWindowVisible by remember { mutableStateOf(true) }
         var mainWindowMinimized by remember { mutableStateOf(false) }
         var selectedTab by remember { mutableStateOf(DesktopTab.Discover) }
+        var selectedMeSection by remember { mutableStateOf(DesktopMeSection.Desktop) }
+        var listenDetailStack by remember { mutableStateOf<List<DesktopListenRoute>>(emptyList()) }
+        var showPlayerOverlay by remember { mutableStateOf(false) }
+        var searchTriggerNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
         val uiScope = rememberCoroutineScope()
 
         val closeBehavior by windowStore.closeBehavior.collectAsState()
         val lyricsState by windowStore.lyrics.collectAsState()
-        val audioSnapshot by audioEngine.snapshot.collectAsState()
+        val nowPlaying by playback.state.collectAsState()
         val localeOption by graph.localeController.option.collectAsState()
 
         fun saveCurrentWindowBounds() {
@@ -118,19 +124,15 @@ fun main() {
             exitApplication()
         }
 
-        fun togglePlayPause() {
-            if (audioSnapshot.phase == PlaybackPhase.Playing) audioEngine.pause() else audioEngine.play()
-        }
-
         val trayController = remember {
             DesktopTrayController(
                 onShowWindow = {
                     mainWindowVisible = true
                     mainWindowMinimized = false
                 },
-                onPlayPause = ::togglePlayPause,
-                onPrevious = { audioEngine.seekTo(0L) },
-                onNext = { audioEngine.stop() },
+                onPlayPause = playback::togglePlayPause,
+                onPrevious = playback::previous,
+                onNext = playback::next,
                 onToggleLyrics = { windowStore.updateLyrics { it.copy(visible = !it.visible) } },
                 onToggleLyricsLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
                 onQuit = ::quitApplication,
@@ -150,12 +152,12 @@ fun main() {
             }
         }
 
+        val trayNowPlaying = nowPlaying.content?.title?.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.desktop_tray_idle)
         val trayLabels = DesktopTrayLabels(
             appTitle = stringResource(Res.string.app_name),
-            nowPlaying = stringResource(Res.string.desktop_tray_idle),
-            playPause = stringResource(
-                if (audioSnapshot.phase == PlaybackPhase.Playing) Res.string.action_pause else Res.string.action_play,
-            ),
+            nowPlaying = trayNowPlaying,
+            playPause = stringResource(if (nowPlaying.isPlaying) Res.string.action_pause else Res.string.action_play),
             previous = stringResource(Res.string.music_previous),
             next = stringResource(Res.string.music_next),
             toggleLyrics = stringResource(
@@ -197,20 +199,31 @@ fun main() {
                     false
                 } else {
                     when (action) {
-                        DesktopShortcutAction.TogglePlayPause -> togglePlayPause()
-                        DesktopShortcutAction.PreviousItem -> audioEngine.seekTo(0L)
-                        DesktopShortcutAction.NextItem -> audioEngine.stop()
-                        DesktopShortcutAction.SeekBackward15s ->
-                            audioEngine.seekTo((audioSnapshot.positionMs - 15_000L).coerceAtLeast(0L))
-                        DesktopShortcutAction.SeekForward15s ->
-                            audioEngine.seekTo(audioSnapshot.positionMs + 15_000L)
+                        DesktopShortcutAction.TogglePlayPause -> playback.togglePlayPause()
+                        DesktopShortcutAction.PreviousItem -> playback.previous()
+                        DesktopShortcutAction.NextItem -> playback.next()
+                        DesktopShortcutAction.SeekBackward15s -> playback.skipBackward15s()
+                        DesktopShortcutAction.SeekForward15s -> playback.skipForward15s()
                         DesktopShortcutAction.VolumeUp ->
-                            audioEngine.setVolume((audioSnapshot.volume + 0.05f).coerceAtMost(1f))
+                            playback.setVolume((nowPlaying.volume + 0.05f).coerceAtMost(1f))
                         DesktopShortcutAction.VolumeDown ->
-                            audioEngine.setVolume((audioSnapshot.volume - 0.05f).coerceAtLeast(0f))
-                        DesktopShortcutAction.FocusSearch -> selectedTab = DesktopTab.Discover
-                        DesktopShortcutAction.OpenSettings -> selectedTab = DesktopTab.Me
-                        DesktopShortcutAction.DismissOrBack -> Unit
+                            playback.setVolume((nowPlaying.volume - 0.05f).coerceAtLeast(0f))
+                        DesktopShortcutAction.FocusSearch -> {
+                            showPlayerOverlay = false
+                            selectedTab = DesktopTab.Discover
+                            listenDetailStack = emptyList()
+                            searchTriggerNonce++
+                        }
+                        DesktopShortcutAction.OpenSettings -> {
+                            showPlayerOverlay = false
+                            selectedTab = DesktopTab.Me
+                        }
+                        DesktopShortcutAction.DismissOrBack -> {
+                            when {
+                                showPlayerOverlay -> showPlayerOverlay = false
+                                listenDetailStack.isNotEmpty() -> listenDetailStack = listenDetailStack.dropLast(1)
+                            }
+                        }
                     }
                     true
                 }
@@ -264,10 +277,24 @@ fun main() {
             DesktopAppRoot(
                 graph = graph,
                 audioEngine = audioEngine,
+                playback = playback,
                 windowStore = windowStore,
                 snackbarHostState = snackbarHostState,
                 selectedTab = selectedTab,
-                onSelectTab = { selectedTab = it },
+                onSelectTab = { nextTab ->
+                    selectedTab = nextTab
+                    showPlayerOverlay = false
+                },
+                selectedMeSection = selectedMeSection,
+                onSelectMeSection = { selectedMeSection = it },
+                listenDetailStack = listenDetailStack,
+                onPushListenRoute = { route -> listenDetailStack = listenDetailStack + route },
+                onPopListenRoute = {
+                    if (listenDetailStack.isNotEmpty()) listenDetailStack = listenDetailStack.dropLast(1)
+                },
+                searchTriggerNonce = searchTriggerNonce,
+                showPlayerOverlay = showPlayerOverlay,
+                onShowPlayerOverlay = { showPlayerOverlay = it },
                 renderingPaused = !mainWindowVisible || mainWindowMinimized,
                 isMaximized = windowState.placement == WindowPlacement.Maximized,
                 onMinimize = { windowState.isMinimized = true },
@@ -286,20 +313,17 @@ fun main() {
                         quitApplication()
                     }
                 },
-                onPlayPause = ::togglePlayPause,
-                onPrevious = { audioEngine.seekTo(0L) },
-                onNext = { audioEngine.stop() },
             )
         }
 
         DesktopLyricOverlayWindow(
             state = lyricsState,
-            primaryLine = "",
-            secondaryLine = "",
-            isPlaying = audioSnapshot.phase == PlaybackPhase.Playing,
-            onPlayPause = ::togglePlayPause,
-            onPrevious = { audioEngine.seekTo(0L) },
-            onNext = { audioEngine.stop() },
+            primaryLine = nowPlaying.content?.title.orEmpty(),
+            secondaryLine = nowPlaying.content?.subtitle.orEmpty(),
+            isPlaying = nowPlaying.isPlaying,
+            onPlayPause = playback::togglePlayPause,
+            onPrevious = playback::previous,
+            onNext = playback::next,
             onFontSizeChange = { nextSize -> windowStore.updateLyrics { it.copy(fontSizeSp = nextSize) } },
             onToggleLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
             onClose = { windowStore.updateLyrics { it.copy(visible = false) } },

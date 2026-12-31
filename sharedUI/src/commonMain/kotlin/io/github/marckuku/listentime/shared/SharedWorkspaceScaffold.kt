@@ -591,7 +591,7 @@ fun SharedWidePlaybackDock(
     }
 }
 
-internal fun formatDockTime(ms: Long): String {
+fun formatDockTime(ms: Long): String {
     val totalSeconds = (ms.coerceAtLeast(0L) / 1_000L)
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L

@@ -207,6 +207,8 @@ class AppGraph(
     suspend fun shutdown() {
         if (shutDown) return
         shutDown = true
+        runCatching { usage.stopWatch() }
+        runCatching { usage.settleForExit() }
         runCatching { listens.flush() }
         runCatching { downloads.pauseAll() }
         runCatching { plugins.closeAll() }

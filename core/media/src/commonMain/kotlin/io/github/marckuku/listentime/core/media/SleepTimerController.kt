@@ -40,9 +40,10 @@ class SleepTimerController(
     }
 
     private fun launchCountdown(durationMs: Long) {
-        cancel()
+        countdownJob?.cancel()
         val deadline = clockMs() + durationMs
         currentDeadlineMs = deadline
+        mutableState.value = SleepTimerState(remainingMs = (durationMs + 999) / 1000 * 1000)
         countdownJob = scope.launch {
             while (true) {
                 val remaining = deadline - clockMs()

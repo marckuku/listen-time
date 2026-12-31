@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -37,7 +35,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -52,7 +49,10 @@ import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmTheme
-import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.media.ListenRecord
+import io.github.marckuku.listentime.core.model.Album
+import io.github.marckuku.listentime.core.model.ContentKind
+import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.desktop.native.DesktopAudioBackendKind
 import io.github.marckuku.listentime.desktop.native.DesktopAudioEngine
 import io.github.marckuku.listentime.desktop.native.DesktopOs
@@ -60,26 +60,22 @@ import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.AppLocaleOption
 import io.github.marckuku.listentime.shared.ProvideSharedLocale
+import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.SharedNavItem
 import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
 import io.github.marckuku.listentime.shared.SharedWorkspaceScaffold
-import io.github.marckuku.listentime.shared.WideDockState
+import io.github.marckuku.listentime.shared.formatDockTime
 import io.github.marckuku.listentime.shared.generated.resources.Res
-import io.github.marckuku.listentime.shared.generated.resources.account_empty
-import io.github.marckuku.listentime.shared.generated.resources.account_manage
-import io.github.marckuku.listentime.shared.generated.resources.account_primary
 import io.github.marckuku.listentime.shared.generated.resources.app_name
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_dark
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_light
 import io.github.marckuku.listentime.shared.generated.resources.appearance_theme_system
-import io.github.marckuku.listentime.shared.generated.resources.desktop_account_managed_in_listen
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_behavior
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_minimize_tray
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_quit
-import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_hint
 import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_books_hint
 import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_history_hint
 import io.github.marckuku.listentime.shared.generated.resources.desktop_empty_plugins_hint
@@ -113,6 +109,14 @@ import io.github.marckuku.listentime.shared.generated.resources.tab_discover
 import io.github.marckuku.listentime.shared.generated.resources.tab_library
 import io.github.marckuku.listentime.shared.generated.resources.tab_me
 import io.github.marckuku.listentime.shared.generated.resources.tab_music
+import io.github.marckuku.listentime.shared.listen.SharedAlbumDetailScreen
+import io.github.marckuku.listentime.shared.listen.SharedAnchorDetailScreen
+import io.github.marckuku.listentime.shared.listen.SharedListenDiscoverScreen
+import io.github.marckuku.listentime.shared.listen.SharedListenPlayerOverlay
+import io.github.marckuku.listentime.shared.listen.SharedPlayerCompanionTab
+import io.github.marckuku.listentime.shared.listen.SharedXimalayaAccountPanel
+import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
+import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import org.jetbrains.compose.resources.stringResource
 
 /** Signals composables to suspend non-essential frame requests when the window is minimized or hidden to tray (§6.3). */
@@ -135,34 +139,47 @@ enum class DesktopMeSection {
     Language,
 }
 
+sealed interface DesktopListenRoute {
+    data class AlbumDetail(val albumId: String) : DesktopListenRoute
+    data class AnchorDetail(val uid: String) : DesktopListenRoute
+}
+
 @Composable
 fun WindowScope.DesktopAppRoot(
     graph: AppGraph,
     audioEngine: DesktopAudioEngine,
+    playback: SharedPlaybackCoordinator,
     windowStore: DesktopWindowStore,
     snackbarHostState: SnackbarHostState,
     selectedTab: DesktopTab,
     onSelectTab: (DesktopTab) -> Unit,
+    selectedMeSection: DesktopMeSection,
+    onSelectMeSection: (DesktopMeSection) -> Unit,
+    listenDetailStack: List<DesktopListenRoute>,
+    onPushListenRoute: (DesktopListenRoute) -> Unit,
+    onPopListenRoute: () -> Unit,
+    searchTriggerNonce: Int,
+    showPlayerOverlay: Boolean,
+    onShowPlayerOverlay: (Boolean) -> Unit,
     renderingPaused: Boolean,
     isMaximized: Boolean,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onRequestClose: () -> Unit,
-    onPlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
 ) {
     val localeOption by graph.localeController.option.collectAsState()
     val themeMode by windowStore.themeMode.collectAsState()
     val closeBehavior by windowStore.closeBehavior.collectAsState()
     val lyricsState by windowStore.lyrics.collectAsState()
-    val audioSnapshot by audioEngine.snapshot.collectAsState()
+    val nowPlaying by playback.state.collectAsState()
     val accountsState by graph.accounts.state.collectAsState()
     val installedPlugins by graph.plugins.plugins.collectAsState()
     val recentHistory by graph.listens.records().collectAsState(initial = emptyList())
     val readyAccounts = (accountsState as? AccountsState.Ready)?.accounts.orEmpty()
-    val primaryAccountId = readyAccounts.firstOrNull { it.primary }?.identity
+    val primaryAccountId = readyAccounts.firstOrNull { it.primary }?.uid
     val pluginList = installedPlugins.orEmpty()
+    val currentEpisodeId = (nowPlaying.content as? SharedPlaybackContent.Episode)?.track?.id
+    var playerInitialTab by remember { mutableStateOf(SharedPlayerCompanionTab.Queue) }
 
     val systemDark = remember { isDesktopSystemDark() }
     val darkTheme = when (themeMode) {
@@ -208,23 +225,7 @@ fun WindowScope.DesktopAppRoot(
                         ),
                     )
 
-                    val dockState = remember(audioSnapshot) {
-                        if (audioSnapshot.phase == PlaybackPhase.Idle && audioSnapshot.durationMs == 0L) {
-                            null
-                        } else {
-                            val progress = if (audioSnapshot.durationMs > 0L) {
-                                (audioSnapshot.positionMs.toFloat() / audioSnapshot.durationMs.toFloat()).coerceIn(0f, 1f)
-                            } else 0f
-                            WideDockState(
-                                title = "",
-                                subtitle = "",
-                                isPlaying = audioSnapshot.phase == PlaybackPhase.Playing,
-                                progress = progress,
-                                positionMs = audioSnapshot.positionMs,
-                                durationMs = audioSnapshot.durationMs,
-                            )
-                        }
-                    }
+                    val dockState = remember(nowPlaying) { nowPlaying.toWideDockState() }
 
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -249,50 +250,153 @@ fun WindowScope.DesktopAppRoot(
                                 onSelect = { id ->
                                     DesktopTab.entries.firstOrNull { it.name == id }?.let(onSelectTab)
                                 },
+                                immersiveContent = if (showPlayerOverlay && nowPlaying.isActive) {
+                                    {
+                                        SharedListenPlayerOverlay(
+                                            state = nowPlaying,
+                                            initialTab = playerInitialTab,
+                                            onDismiss = { onShowPlayerOverlay(false) },
+                                            onTogglePlay = playback::togglePlayPause,
+                                            onRetry = playback::retryCurrent,
+                                            onPrevious = playback::previous,
+                                            onNext = playback::next,
+                                            onSeekBack15s = playback::skipBackward15s,
+                                            onSeekForward15s = playback::skipForward15s,
+                                            onSeekTo = playback::seekTo,
+                                            onSetSpeed = playback::setSpeed,
+                                            onStartSleepMinutes = playback.sleepTimer::start,
+                                            onExtendSleepFiveMin = { playback.sleepTimer.extend(5) },
+                                            onSleepEpisodeEnd = playback.sleepTimer::stopAtEpisodeEnd,
+                                            onCancelSleep = playback.sleepTimer::cancel,
+                                            onSelectQueueIndex = playback::playQueuedIndex,
+                                            onOpenAlbum = { albumId ->
+                                                onSelectTab(DesktopTab.Discover)
+                                                onPushListenRoute(DesktopListenRoute.AlbumDetail(albumId))
+                                            },
+                                            onOpenAccounts = {
+                                                onSelectTab(DesktopTab.Me)
+                                                onSelectMeSection(DesktopMeSection.Listen)
+                                            },
+                                        )
+                                    }
+                                } else null,
                                 wideDock = dockState?.let { activeDock ->
                                     {
                                         SharedWidePlaybackDock(
                                             state = activeDock,
                                             artwork = {
-                                                Surface(
-                                                    modifier = Modifier.size(44.dp),
+                                                SharedArtworkImage(
+                                                    url = nowPlaying.content?.artworkUrl,
                                                     shape = RoundedCornerShape(12.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                ) {
-                                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            SharedIcons.Outlined.Headphones,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    }
-                                                }
+                                                    modifier = Modifier.size(44.dp),
+                                                )
                                             },
-                                            onOpenPlayer = {},
-                                            onPrevious = onPrevious,
-                                            onTogglePlay = onPlayPause,
-                                            onNext = onNext,
-                                            onOpenQueue = {},
+                                            onOpenPlayer = {
+                                                playerInitialTab = SharedPlayerCompanionTab.Queue
+                                                onShowPlayerOverlay(true)
+                                            },
+                                            onPrevious = playback::previous,
+                                            onTogglePlay = playback::togglePlayPause,
+                                            onNext = playback::next,
+                                            onOpenQueue = {
+                                                playerInitialTab = SharedPlayerCompanionTab.Queue
+                                                onShowPlayerOverlay(true)
+                                            },
                                         )
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
                                 when (selectedTab) {
-                                    DesktopTab.Discover -> DesktopDiscoverPane(
-                                        accountCount = readyAccounts.size,
-                                        recentCount = recentHistory.size,
-                                    )
+                                    DesktopTab.Discover -> {
+                                        when (val topRoute = listenDetailStack.lastOrNull()) {
+                                            null -> SharedListenDiscoverScreen(
+                                                graph = graph,
+                                                searchTriggerNonce = searchTriggerNonce,
+                                                currentTrackId = currentEpisodeId,
+                                                onOpenAlbum = { id ->
+                                                    onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
+                                                },
+                                                onOpenAnchor = { uid ->
+                                                    onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
+                                                },
+                                                onPlayTrack = { track ->
+                                                    val album = Album(
+                                                        id = track.albumId.ifBlank { track.id },
+                                                        title = track.albumTitle.ifBlank { track.title },
+                                                        artist = track.artist,
+                                                        coverUrl = track.coverUrl,
+                                                    )
+                                                    playback.playEpisode(album, track, listOf(track))
+                                                },
+                                            )
+                                            is DesktopListenRoute.AlbumDetail -> SharedAlbumDetailScreen(
+                                                albumId = topRoute.albumId,
+                                                graph = graph,
+                                                currentTrackId = currentEpisodeId,
+                                                onBack = onPopListenRoute,
+                                                onOpenAnchor = { uid ->
+                                                    onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
+                                                },
+                                                onPlayEpisode = { album, track, queue ->
+                                                    playback.playEpisode(album, track, queue)
+                                                },
+                                            )
+                                            is DesktopListenRoute.AnchorDetail -> SharedAnchorDetailScreen(
+                                                uid = topRoute.uid,
+                                                graph = graph,
+                                                currentTrackId = currentEpisodeId,
+                                                onBack = onPopListenRoute,
+                                                onOpenAlbum = { id ->
+                                                    onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
+                                                },
+                                                onPlayTrack = { track ->
+                                                    val album = Album(
+                                                        id = track.albumId.ifBlank { track.id },
+                                                        title = track.albumTitle.ifBlank { track.title },
+                                                        artist = track.artist,
+                                                        coverUrl = track.coverUrl,
+                                                    )
+                                                    playback.playEpisode(album, track, listOf(track))
+                                                },
+                                            )
+                                        }
+                                    }
+
                                     DesktopTab.Music -> DesktopMusicPane(
                                         pluginNames = pluginList.map { it.info.platform },
                                     )
+
                                     DesktopTab.Book -> DesktopBookPane()
+
                                     DesktopTab.Library -> DesktopLibraryPane(
-                                        recentTitles = recentHistory.take(40).map { it.trackTitle to it.albumTitle },
+                                        records = recentHistory.take(50),
+                                        onResumeRecord = { record ->
+                                            if (record.kind == ContentKind.Episode) {
+                                                val album = Album(
+                                                    id = record.albumId,
+                                                    title = record.albumTitle,
+                                                    artist = record.anchor,
+                                                    coverUrl = record.coverUrl,
+                                                )
+                                                val track = Track(
+                                                    id = record.trackId,
+                                                    title = record.trackTitle,
+                                                    artist = record.anchor,
+                                                    albumTitle = record.albumTitle,
+                                                    albumId = record.albumId,
+                                                    durationSeconds = record.durationMs / 1000.0,
+                                                    coverUrl = record.coverUrl,
+                                                )
+                                                playback.playEpisode(album, track, listOf(track), record.positionMs)
+                                            }
+                                        },
                                     )
+
                                     DesktopTab.Me -> DesktopMePane(
-                                        accountIds = readyAccounts.map { it.identity },
+                                        graph = graph,
+                                        selectedSection = selectedMeSection,
+                                        onSelectSection = onSelectMeSection,
                                         primaryAccountId = primaryAccountId,
                                         pluginCount = pluginList.count { it.enabled },
                                         audioBackendKind = audioEngine.backendKind,
@@ -307,6 +411,7 @@ fun WindowScope.DesktopAppRoot(
                                         onThemeMode = windowStore::setThemeMode,
                                         localeOption = localeOption,
                                         onLocaleOption = graph.localeController::select,
+                                        onBeforeAccountMutation = playback::settleBeforeAccountMutation,
                                     )
                                 }
                             }
@@ -337,7 +442,6 @@ private fun WindowScope.DesktopTitleBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isMac) {
-                // Reserve clean space for native macOS traffic lights inside the borderless title bar.
                 Spacer(Modifier.width(72.dp))
             }
             Text(
@@ -406,42 +510,6 @@ private fun WindowCaptionButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(text = label, color = fg, style = MaterialTheme.typography.titleSmall)
-    }
-}
-
-@Composable
-private fun DesktopDiscoverPane(accountCount: Int, recentCount: Int) {
-    val spec = LocalWindowSpec.current
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(
-            text = stringResource(Res.string.tab_discover),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        DesktopSplicedCard {
-            Text(
-                text = stringResource(Res.string.desktop_account_managed_in_listen),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(Res.string.desktop_drop_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (accountCount == 0 && recentCount == 0) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(Res.string.desktop_empty_history_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 
@@ -516,7 +584,10 @@ private fun DesktopBookPane() {
 }
 
 @Composable
-private fun DesktopLibraryPane(recentTitles: List<Pair<String, String>>) {
+private fun DesktopLibraryPane(
+    records: List<ListenRecord>,
+    onResumeRecord: (ListenRecord) -> Unit,
+) {
     val spec = LocalWindowSpec.current
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = spec.pagePadding, vertical = 16.dp),
@@ -527,7 +598,7 @@ private fun DesktopLibraryPane(recentTitles: List<Pair<String, String>>) {
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
         )
-        if (recentTitles.isEmpty()) {
+        if (records.isEmpty()) {
             DesktopSplicedCard {
                 Text(
                     text = stringResource(Res.string.desktop_empty_history_hint),
@@ -536,26 +607,53 @@ private fun DesktopLibraryPane(recentTitles: List<Pair<String, String>>) {
                 )
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(recentTitles) { (title, subtitle) ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+            LazyColumn {
+                items(records, key = { "${it.kind}:${it.albumId}:${it.trackId}" }) { record ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onResumeRecord(record) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SharedArtworkImage(
+                            url = record.coverUrl,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(48.dp),
                         )
-                        if (subtitle.isNotBlank()) {
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = record.trackTitle,
+                                style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val meta = buildString {
+                                if (record.albumTitle.isNotBlank()) append(record.albumTitle)
+                                if (record.positionMs > 0L) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(formatDockTime(record.positionMs))
+                                }
+                            }
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+                    )
                 }
             }
         }
@@ -564,7 +662,9 @@ private fun DesktopLibraryPane(recentTitles: List<Pair<String, String>>) {
 
 @Composable
 private fun DesktopMePane(
-    accountIds: List<String>,
+    graph: AppGraph,
+    selectedSection: DesktopMeSection,
+    onSelectSection: (DesktopMeSection) -> Unit,
     primaryAccountId: String?,
     pluginCount: Int,
     audioBackendKind: DesktopAudioBackendKind,
@@ -577,8 +677,8 @@ private fun DesktopMePane(
     onThemeMode: (DesktopThemeMode) -> Unit,
     localeOption: AppLocaleOption,
     onLocaleOption: (AppLocaleOption) -> Unit,
+    onBeforeAccountMutation: suspend (String?) -> Unit,
 ) {
-    var selectedSection by remember { mutableStateOf(DesktopMeSection.Desktop) }
     val spec = LocalWindowSpec.current
 
     val listPane: @Composable () -> Unit = {
@@ -600,7 +700,7 @@ private fun DesktopMePane(
                     title = stringResource(Res.string.settings_listen_settings),
                     subtitle = primaryAccountId ?: stringResource(Res.string.settings_me_listen_signed_out),
                     selected = selectedSection == DesktopMeSection.Listen,
-                    onClick = { selectedSection = DesktopMeSection.Listen },
+                    onClick = { onSelectSection(DesktopMeSection.Listen) },
                 )
             }
             item {
@@ -612,7 +712,7 @@ private fun DesktopMePane(
                         stringResource(Res.string.settings_me_plugins_empty)
                     },
                     selected = selectedSection == DesktopMeSection.Music,
-                    onClick = { selectedSection = DesktopMeSection.Music },
+                    onClick = { onSelectSection(DesktopMeSection.Music) },
                 )
             }
             item {
@@ -620,7 +720,7 @@ private fun DesktopMePane(
                     title = stringResource(Res.string.settings_book_settings),
                     subtitle = "",
                     selected = selectedSection == DesktopMeSection.Book,
-                    onClick = { selectedSection = DesktopMeSection.Book },
+                    onClick = { onSelectSection(DesktopMeSection.Book) },
                 )
             }
             item {
@@ -628,7 +728,7 @@ private fun DesktopMePane(
                     title = stringResource(Res.string.desktop_settings_title),
                     subtitle = stringResource(Res.string.desktop_settings_summary),
                     selected = selectedSection == DesktopMeSection.Desktop,
-                    onClick = { selectedSection = DesktopMeSection.Desktop },
+                    onClick = { onSelectSection(DesktopMeSection.Desktop) },
                 )
             }
             item {
@@ -642,7 +742,7 @@ private fun DesktopMePane(
                         },
                     ),
                     selected = selectedSection == DesktopMeSection.Appearance,
-                    onClick = { selectedSection = DesktopMeSection.Appearance },
+                    onClick = { onSelectSection(DesktopMeSection.Appearance) },
                 )
             }
             item {
@@ -656,7 +756,7 @@ private fun DesktopMePane(
                         },
                     ),
                     selected = selectedSection == DesktopMeSection.Language,
-                    onClick = { selectedSection = DesktopMeSection.Language },
+                    onClick = { onSelectSection(DesktopMeSection.Language) },
                 )
             }
         }
@@ -669,43 +769,10 @@ private fun DesktopMePane(
         ) {
             when (selectedSection) {
                 DesktopMeSection.Listen -> {
-                    Text(
-                        text = stringResource(Res.string.settings_listen_settings),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                    SharedXimalayaAccountPanel(
+                        graph = graph,
+                        onBeforeAccountMutation = onBeforeAccountMutation,
                     )
-                    DesktopSplicedCard {
-                        Text(
-                            text = stringResource(Res.string.account_manage),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        if (accountIds.isEmpty()) {
-                            Text(
-                                text = stringResource(Res.string.account_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            for (id in accountIds) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(text = id, style = MaterialTheme.typography.bodyMedium)
-                                    if (id == primaryAccountId) {
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = stringResource(Res.string.account_primary),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
                 DesktopMeSection.Music -> {
                     Text(

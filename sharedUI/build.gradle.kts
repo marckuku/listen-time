@@ -44,7 +44,14 @@ kotlin {
             implementation(libs.cmp.ui)
             implementation(libs.cmp.material3)
             api(libs.cmp.components.resources)
+            api(libs.coil.compose)
             implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.coil.network.okhttp)
+        }
+        getByName("desktopMain").dependencies {
+            implementation(libs.coil.network.okhttp)
         }
     }
 }
