@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.model.Album
@@ -84,6 +86,46 @@ fun formatSpeedTag(speed: Float): String {
 fun formatTrackDuration(durationSeconds: Double): String {
     val ms = (durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
     return if (ms > 0L) formatDockTime(ms) else ""
+}
+
+/**
+ * Pure Kotlin cross-platform date formatter (`YYYY-MM-DD`, UTC+8 / UTC civil conversion) for episode
+ * publish dates and review timestamps without JVM/Android-only `java.time` dependencies.
+ */
+fun formatSharedDate(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    // Convert epoch milliseconds to proleptic Gregorian date using Howard Hinnant's civil-from-days algorithm.
+    val days = (epochMillis / 86_400_000L) + 719_468L
+    val era = (if (days >= 0L) days else days - 146_096L) / 146_097L
+    val doe = days - era * 146_097L
+    val yoe = (doe - doe / 1460L + doe / 36_524L - doe / 146_096L) / 365L
+    val y = yoe + era * 400L
+    val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
+    val mp = (5L * doy + 2L) / 153L
+    val day = (doy - (153L * mp + 2L) / 5L + 1L).toInt()
+    val month = (mp + if (mp < 10L) 3L else -9L).toInt()
+    val year = (y + if (month <= 2) 1L else 0L).toInt()
+    if (year !in 1970..2100) return ""
+    val mm = month.toString().padStart(2, '0')
+    val dd = day.toString().padStart(2, '0')
+    return "$year-$mm-$dd"
+}
+
+/** Circular user/anchor avatar backed by Coil 3 with quiet Person fallback. */
+@Composable
+fun SharedAvatar(
+    url: String?,
+    modifier: Modifier = Modifier,
+    fallbackIconSize: Dp = 16.dp,
+) {
+    SharedArtworkImage(
+        url = url,
+        shape = CircleShape,
+        fallbackIcon = SharedIcons.Outlined.Person,
+        fallbackIconSize = fallbackIconSize,
+        decodeSizePx = 128,
+        modifier = modifier,
+    )
 }
 
 @Composable
