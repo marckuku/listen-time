@@ -136,6 +136,7 @@ internal fun SearchFieldRow(
     submit: (String) -> Unit,
 ) {
     val topOffset = xmTextFieldLabelTopOffset()
+    val controlHeight = xmTextFieldSingleLineContainerHeight()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -146,7 +147,7 @@ internal fun SearchFieldRow(
         Box(
             modifier = Modifier
                 .padding(top = topOffset)
-                .height(XmInlineControlHeight),
+                .height(controlHeight),
             contentAlignment = Alignment.Center,
         ) {
             IconButton(onClick = onBack) {
@@ -172,7 +173,7 @@ internal fun SearchFieldRow(
         Box(
             modifier = Modifier
                 .padding(top = topOffset)
-                .height(XmInlineControlHeight),
+                .height(controlHeight),
             contentAlignment = Alignment.Center,
         ) {
             TopGlassIconButton(

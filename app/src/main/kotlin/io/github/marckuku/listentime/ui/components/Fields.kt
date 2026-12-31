@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
@@ -116,35 +118,84 @@ fun XmTextField(
         else -> clearButton
     }
 
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = enabled,
-        label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
-        prefix = prefix,
-        suffix = suffix,
-        trailingIcon = resolvedTrailing,
-        supportingText = supportingText?.let { { Text(it) } },
-        isError = isError,
-        visualTransformation = visualTransformation,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        shape = MaterialTheme.shapes.large,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = autoCorrect, keyboardType = keyboardType, imeAction = imeAction),
-        keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = rest,
-            disabledContainerColor = rest,
-            errorContainerColor = Color.Transparent,
-            unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
-            disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
-        ),
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Color.Transparent,
+        unfocusedContainerColor = rest,
+        disabledContainerColor = rest,
+        errorContainerColor = Color.Transparent,
+        unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
+        disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
     )
+
+    if (singleLine) {
+        val labelTop = if (name != null) xmTextFieldLabelTopOffset() else 0.dp
+        val lockedHeight = labelTop + xmTextFieldSingleLineContainerHeight()
+        val supportingColor = when {
+            isError -> scheme.error
+            !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+            else -> scheme.onSurfaceVariant
+        }
+        XmSingleLineFieldLayout(
+            fieldHeight = lockedHeight,
+            modifier = modifier,
+            field = {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+                    prefix = prefix,
+                    suffix = suffix,
+                    trailingIcon = resolvedTrailing,
+                    supportingText = null,
+                    isError = isError,
+                    visualTransformation = visualTransformation,
+                    singleLine = true,
+                    minLines = 1,
+                    maxLines = 1,
+                    shape = MaterialTheme.shapes.large,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = autoCorrect, keyboardType = keyboardType, imeAction = imeAction),
+                    keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+                    colors = fieldColors,
+                )
+            },
+            supporting = supportingText?.let { text ->
+                {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = supportingColor,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp),
+                    )
+                }
+            },
+        )
+    } else {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+            prefix = prefix,
+            suffix = suffix,
+            trailingIcon = resolvedTrailing,
+            supportingText = supportingText?.let { { Text(it) } },
+            isError = isError,
+            visualTransformation = visualTransformation,
+            singleLine = false,
+            minLines = minLines,
+            maxLines = maxLines,
+            shape = MaterialTheme.shapes.large,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = autoCorrect, keyboardType = keyboardType, imeAction = imeAction),
+            keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+            colors = fieldColors,
+        )
+    }
 }
 
 /**
@@ -212,35 +263,133 @@ fun XmTextField(
         else -> clearButton
     }
 
-    OutlinedTextField(
-        state = state,
-        modifier = modifier,
-        enabled = enabled,
-        label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
-        prefix = prefix,
-        suffix = suffix,
-        trailingIcon = resolvedTrailing,
-        supportingText = supportingText?.let { { Text(it) } },
-        isError = isError,
-        lineLimits = lineLimits,
-        shape = MaterialTheme.shapes.large,
-        keyboardOptions = KeyboardOptions(
-            autoCorrectEnabled = autoCorrect,
-            keyboardType = keyboardType,
-            imeAction = imeAction,
-        ),
-        onKeyboardAction = onImeAction?.let { action -> KeyboardActionHandler { action() } },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = rest,
-            disabledContainerColor = rest,
-            errorContainerColor = Color.Transparent,
-            unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
-            disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
-        ),
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Color.Transparent,
+        unfocusedContainerColor = rest,
+        disabledContainerColor = rest,
+        errorContainerColor = Color.Transparent,
+        unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
+        disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
     )
+
+    if (singleLine) {
+        val labelTop = if (name != null) xmTextFieldLabelTopOffset() else 0.dp
+        val lockedHeight = labelTop + xmTextFieldSingleLineContainerHeight()
+        val supportingColor = when {
+            isError -> scheme.error
+            !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+            else -> scheme.onSurfaceVariant
+        }
+        XmSingleLineFieldLayout(
+            fieldHeight = lockedHeight,
+            modifier = modifier,
+            field = {
+                OutlinedTextField(
+                    state = state,
+                    enabled = enabled,
+                    label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+                    prefix = prefix,
+                    suffix = suffix,
+                    trailingIcon = resolvedTrailing,
+                    supportingText = null,
+                    isError = isError,
+                    lineLimits = lineLimits,
+                    shape = MaterialTheme.shapes.large,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = autoCorrect,
+                        keyboardType = keyboardType,
+                        imeAction = imeAction,
+                    ),
+                    onKeyboardAction = onImeAction?.let { action -> KeyboardActionHandler { action() } },
+                    colors = fieldColors,
+                )
+            },
+            supporting = supportingText?.let { text ->
+                {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = supportingColor,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp),
+                    )
+                }
+            },
+        )
+    } else {
+        OutlinedTextField(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+            prefix = prefix,
+            suffix = suffix,
+            trailingIcon = resolvedTrailing,
+            supportingText = supportingText?.let { { Text(it) } },
+            isError = isError,
+            lineLimits = lineLimits,
+            shape = MaterialTheme.shapes.large,
+            keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = autoCorrect,
+                keyboardType = keyboardType,
+                imeAction = imeAction,
+            ),
+            onKeyboardAction = onImeAction?.let { action -> KeyboardActionHandler { action() } },
+            colors = fieldColors,
+        )
+    }
+}
+
+@Composable
+private fun XmSingleLineFieldLayout(
+    fieldHeight: Dp,
+    modifier: Modifier = Modifier,
+    field: @Composable () -> Unit,
+    supporting: (@Composable () -> Unit)? = null,
+) {
+    Layout(
+        content = {
+            field()
+            supporting?.invoke()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val lockedPx = fieldHeight.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+        val fieldPlaceable = measurables[0].measure(
+            constraints.copy(minHeight = lockedPx, maxHeight = lockedPx),
+        )
+        val supportingPlaceable = measurables.getOrNull(1)?.measure(
+            Constraints(
+                minWidth = 0,
+                maxWidth = fieldPlaceable.width,
+                minHeight = 0,
+                maxHeight = if (constraints.hasBoundedHeight) {
+                    (constraints.maxHeight - fieldPlaceable.height).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                },
+            ),
+        )
+        val totalHeight = (fieldPlaceable.height + (supportingPlaceable?.height ?: 0))
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(fieldPlaceable.width, totalHeight) {
+            fieldPlaceable.placeRelative(0, 0)
+            supportingPlaceable?.placeRelative(0, fieldPlaceable.height)
+        }
+    }
+}
+
+/** Deterministic single-line container height for [XmTextField] (`56.dp` at 1.0x, scaling with font scale). */
+@Composable
+internal fun xmTextFieldSingleLineContainerHeight(): Dp {
+    val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+    val lineHeightDp = with(LocalDensity.current) {
+        if (lineHeight.isSp) lineHeight.toDp() else 24.dp
+    }
+    return maxOf(OutlinedTextFieldDefaults.MinHeight, lineHeightDp + 32.dp)
 }
 
 /**
@@ -274,6 +423,7 @@ fun XmInlineActionButton(
     val palette = rememberSettingsSplicedPalette()
     val shape = MaterialTheme.shapes.large
     val topOffset = if (alignWithLabelField) xmTextFieldLabelTopOffset() else 0.dp
+    val controlHeight = xmTextFieldSingleLineContainerHeight()
     val container = when {
         !enabled -> scheme.surfaceContainerHighest
         primary -> scheme.primary
@@ -287,7 +437,7 @@ fun XmInlineActionButton(
     Box(
         modifier = modifier
             .padding(top = topOffset)
-            .height(XmInlineControlHeight)
+            .height(controlHeight)
             .clip(shape)
             .background(container)
             .then(

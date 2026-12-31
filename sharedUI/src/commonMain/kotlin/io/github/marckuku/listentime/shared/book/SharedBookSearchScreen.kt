@@ -19,7 +19,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +40,7 @@ import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSearchSectionHeader
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
@@ -145,27 +145,23 @@ fun SharedBookSearchScreen(
             )
             if (history.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = stringResource(Res.string.book_search_history),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
+                    SharedSearchSectionHeader(
+                        title = stringResource(Res.string.book_search_history),
+                        actionLabel = stringResource(Res.string.book_search_clear_history),
+                        onAction = graph.books::clearSearchHistory,
                     )
-                    TextButton(onClick = graph.books::clearSearchHistory) {
-                        Text(stringResource(Res.string.book_search_clear_history))
-                    }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(history, key = { it }) { item ->
-                        BookFilterPill(
-                            label = item,
-                            selected = false,
-                            onClick = { submit(item) },
-                        )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(history, key = { it }) { item ->
+                            BookFilterPill(
+                                label = item,
+                                selected = false,
+                                onClick = { submit(item) },
+                            )
+                        }
                     }
                 }
             }

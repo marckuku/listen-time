@@ -112,6 +112,7 @@ import io.github.marckuku.listentime.shared.ui.SharedMenuChoice
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
 import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSearchSectionHeader
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSettingsToneBadge
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -1500,44 +1501,48 @@ fun SharedListenDiscoverScreen(
                     )
 
                     if (searchPage == null && !searchLoading && searchError == null) {
-                        if (searchHistory.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.search_history),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = { saveHistory(emptyList()) }) {
-                                    Text(stringResource(Res.string.search_history_clear))
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            if (searchHistory.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SharedSearchSectionHeader(
+                                        title = stringResource(Res.string.search_history),
+                                        actionLabel = stringResource(Res.string.search_history_clear),
+                                        onAction = { saveHistory(emptyList()) },
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(searchHistory, key = { it }) { term ->
+                                            SharedBrowseChip(
+                                                label = term,
+                                                selected = false,
+                                                onClick = { runSearch(term, searchKind) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(searchHistory, key = { it }) { term ->
-                                    SharedBrowseChip(
-                                        label = term,
-                                        selected = false,
-                                        onClick = { runSearch(term, searchKind) },
+                            if (hotWords.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SharedSearchSectionHeader(
+                                        title = stringResource(Res.string.search_hot),
                                     )
-                                }
-                            }
-                        }
-                        if (hotWords.isNotEmpty()) {
-                            Text(
-                                text = stringResource(Res.string.search_hot),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(hotWords) { word ->
-                                    SharedBrowseChip(
-                                        label = word.display.ifBlank { word.word },
-                                        selected = false,
-                                        onClick = { runSearch(word.word, searchKind) },
-                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(hotWords) { word ->
+                                            SharedBrowseChip(
+                                                label = word.display.ifBlank { word.word },
+                                                selected = false,
+                                                onClick = { runSearch(word.word, searchKind) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

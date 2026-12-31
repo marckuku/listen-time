@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -32,12 +34,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -92,7 +96,7 @@ fun SharedXmTextField(
     val empty = value.isEmpty()
     val rest = if (empty) scheme.surfaceContainerHighest else Color.Transparent
 
-    val fieldModifier = modifier
+    val fieldBehaviorModifier = Modifier
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .trackSharedTextInputFocus()
         .then(
@@ -146,39 +150,149 @@ fun SharedXmTextField(
         else -> clearButton
     }
 
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = fieldModifier,
-        enabled = enabled,
-        label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
-        prefix = prefix,
-        suffix = suffix,
-        trailingIcon = resolvedTrailing,
-        supportingText = supportingText?.let { { Text(it) } },
-        isError = isError,
-        visualTransformation = visualTransformation,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        shape = MaterialTheme.shapes.large,
-        keyboardOptions = KeyboardOptions(
-            autoCorrectEnabled = autoCorrect,
-            keyboardType = keyboardType,
-            imeAction = imeAction,
-        ),
-        keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = rest,
-            disabledContainerColor = rest,
-            errorContainerColor = Color.Transparent,
-            unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
-            disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
-        ),
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Color.Transparent,
+        unfocusedContainerColor = rest,
+        disabledContainerColor = rest,
+        errorContainerColor = Color.Transparent,
+        unfocusedBorderColor = if (empty) Color.Transparent else scheme.outline,
+        disabledBorderColor = if (empty) Color.Transparent else scheme.onSurface.copy(alpha = 0.12f),
     )
+
+    if (singleLine) {
+        // Compose Foundation 1.13's single-line height provider reads SkikoParagraph.getLineBottom(0), which
+        // reports +1..2dp taller metrics for an empty string than for non-empty text. Lock the single-line
+        // box to the deterministic Material 3 height while preserving incoming width constraints and
+        // supporting text layout underneath.
+        val labelTop = if (name != null) sharedXmTextFieldLabelTopOffset() else 0.dp
+        val lockedFieldHeight = labelTop + sharedXmTextFieldSingleLineContainerHeight()
+        val supportingColor = when {
+            isError -> scheme.error
+            !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+            else -> scheme.onSurfaceVariant
+        }
+        SharedSingleLineFieldLayout(
+            fieldHeight = lockedFieldHeight,
+            modifier = modifier,
+            field = {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = fieldBehaviorModifier,
+                    enabled = enabled,
+                    label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+                    prefix = prefix,
+                    suffix = suffix,
+                    trailingIcon = resolvedTrailing,
+                    supportingText = null,
+                    isError = isError,
+                    visualTransformation = visualTransformation,
+                    singleLine = true,
+                    minLines = 1,
+                    maxLines = 1,
+                    shape = MaterialTheme.shapes.large,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = autoCorrect,
+                        keyboardType = keyboardType,
+                        imeAction = imeAction,
+                    ),
+                    keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+                    colors = fieldColors,
+                )
+            },
+            supporting = supportingText?.let { text ->
+                {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = supportingColor,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp),
+                    )
+                }
+            },
+        )
+    } else {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.then(fieldBehaviorModifier),
+            enabled = enabled,
+            label = name?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            placeholder = example?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+            prefix = prefix,
+            suffix = suffix,
+            trailingIcon = resolvedTrailing,
+            supportingText = supportingText?.let { { Text(it) } },
+            isError = isError,
+            visualTransformation = visualTransformation,
+            singleLine = false,
+            minLines = minLines,
+            maxLines = maxLines,
+            shape = MaterialTheme.shapes.large,
+            keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = autoCorrect,
+                keyboardType = keyboardType,
+                imeAction = imeAction,
+            ),
+            keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() }),
+            colors = fieldColors,
+        )
+    }
+}
+
+@Composable
+private fun SharedSingleLineFieldLayout(
+    fieldHeight: Dp,
+    modifier: Modifier = Modifier,
+    field: @Composable () -> Unit,
+    supporting: (@Composable () -> Unit)? = null,
+) {
+    Layout(
+        content = {
+            field()
+            supporting?.invoke()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val lockedPx = fieldHeight.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+        val fieldPlaceable = measurables[0].measure(
+            constraints.copy(minHeight = lockedPx, maxHeight = lockedPx),
+        )
+        val supportingPlaceable = measurables.getOrNull(1)?.measure(
+            Constraints(
+                minWidth = 0,
+                maxWidth = fieldPlaceable.width,
+                minHeight = 0,
+                maxHeight = if (constraints.hasBoundedHeight) {
+                    (constraints.maxHeight - fieldPlaceable.height).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                },
+            ),
+        )
+        val totalHeight = (fieldPlaceable.height + (supportingPlaceable?.height ?: 0))
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(fieldPlaceable.width, totalHeight) {
+            fieldPlaceable.placeRelative(0, 0)
+            supportingPlaceable?.placeRelative(0, fieldPlaceable.height)
+        }
+    }
+}
+
+/**
+ * Deterministic single-line container height for [SharedXmTextField] (`56.dp` at 1.0x font scale, scaling
+ * smoothly with `bodyLarge.lineHeight + 32.dp` vertical padding at larger text scales).
+ */
+@Composable
+fun sharedXmTextFieldSingleLineContainerHeight(): Dp {
+    val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+    val lineHeightDp = with(LocalDensity.current) {
+        if (lineHeight.isSp) lineHeight.toDp() else 24.dp
+    }
+    return maxOf(OutlinedTextFieldDefaults.MinHeight, lineHeightDp + 32.dp)
 }
 
 /**
@@ -213,6 +327,7 @@ fun SharedSearchFieldRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val topOffset = sharedXmTextFieldLabelTopOffset()
+    val controlHeight = sharedXmTextFieldSingleLineContainerHeight()
 
     Row(
         modifier = modifier
@@ -225,7 +340,7 @@ fun SharedSearchFieldRow(
             Box(
                 modifier = Modifier
                     .padding(top = topOffset)
-                    .height(SharedInlineControlHeight),
+                    .height(controlHeight),
                 contentAlignment = Alignment.Center,
             ) {
                 IconButton(onClick = onBack) {
@@ -274,6 +389,7 @@ fun SharedInlineActionButton(
     val palette = rememberSharedSettingsPalette()
     val shape = MaterialTheme.shapes.large
     val topOffset = if (alignWithLabelField) sharedXmTextFieldLabelTopOffset() else 0.dp
+    val controlHeight = sharedXmTextFieldSingleLineContainerHeight()
     val container = when {
         !enabled -> scheme.surfaceContainerHighest
         primary -> scheme.primary
@@ -287,7 +403,7 @@ fun SharedInlineActionButton(
     Row(
         modifier = modifier
             .padding(top = topOffset)
-            .height(SharedInlineControlHeight)
+            .height(controlHeight)
             .clip(shape)
             .background(container)
             .then(
@@ -334,6 +450,7 @@ fun SharedInlineIconActionButton(
     val palette = rememberSharedSettingsPalette()
     val shape = MaterialTheme.shapes.large
     val topOffset = if (alignWithLabelField) sharedXmTextFieldLabelTopOffset() else 0.dp
+    val controlHeight = sharedXmTextFieldSingleLineContainerHeight()
     val container = when {
         !enabled -> scheme.surfaceContainerHighest
         primary -> scheme.primary
@@ -347,7 +464,7 @@ fun SharedInlineIconActionButton(
     Box(
         modifier = modifier
             .padding(top = topOffset)
-            .size(SharedInlineControlHeight)
+            .size(controlHeight)
             .clip(shape)
             .background(container)
             .then(
@@ -365,5 +482,49 @@ fun SharedInlineIconActionButton(
             tint = contentColor,
             modifier = Modifier.size(20.dp),
         )
+    }
+}
+
+/**
+ * Compact section heading used above search history / hot-word chips so headers with and without a
+ * trailing action keep identical vertical rhythm (`28.dp` min height instead of `48.dp` `TextButton` bloat).
+ */
+@Composable
+fun SharedSearchSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null && onAction != null) {
+            val actionShape = RoundedCornerShape(8.dp)
+            Box(
+                modifier = Modifier
+                    .clip(actionShape)
+                    .sharedPressable(hoverShape = actionShape, onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }

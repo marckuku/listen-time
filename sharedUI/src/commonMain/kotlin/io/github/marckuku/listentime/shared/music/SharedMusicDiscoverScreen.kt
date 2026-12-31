@@ -107,6 +107,7 @@ import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
 import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
 import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
+import io.github.marckuku.listentime.shared.ui.SharedSearchSectionHeader
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
@@ -807,27 +808,23 @@ fun SharedMusicDiscoverScreen(
 
                         if (!searchPerformed && !searchLoading && !searchError) {
                             if (searchHistory.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = stringResource(Res.string.search_history),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f),
+                                    SharedSearchSectionHeader(
+                                        title = stringResource(Res.string.search_history),
+                                        actionLabel = stringResource(Res.string.search_history_clear),
+                                        onAction = { saveHistory(emptyList()) },
                                     )
-                                    TextButton(onClick = { saveHistory(emptyList()) }) {
-                                        Text(stringResource(Res.string.search_history_clear))
-                                    }
-                                }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(searchHistory, key = { it }) { term ->
-                                        SharedBrowseChip(
-                                            label = term,
-                                            selected = false,
-                                            onClick = { runSearch(term, searchType, page = 1, append = false) },
-                                        )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(searchHistory, key = { it }) { term ->
+                                            SharedBrowseChip(
+                                                label = term,
+                                                selected = false,
+                                                onClick = { runSearch(term, searchType, page = 1, append = false) },
+                                            )
+                                        }
                                     }
                                 }
                             }
