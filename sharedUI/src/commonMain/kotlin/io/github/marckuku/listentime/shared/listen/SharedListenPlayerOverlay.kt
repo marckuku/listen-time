@@ -119,6 +119,7 @@ import io.github.marckuku.listentime.shared.generated.resources.player_volume
 import io.github.marckuku.listentime.shared.music.SharedSongRow
 import io.github.marckuku.listentime.shared.playback.SharedNowPlayingState
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
+import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
 import io.github.marckuku.listentime.shared.playback.findActiveLyricIndex
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
@@ -129,6 +130,7 @@ import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmSwap
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -153,6 +155,7 @@ enum class SharedPlayerCompanionTab {
 @Composable
 fun SharedListenPlayerOverlay(
     state: SharedNowPlayingState,
+    progressFlow: StateFlow<SharedPlaybackProgress>,
     graph: AppGraph,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -204,7 +207,6 @@ fun SharedListenPlayerOverlay(
     var companionTab by rememberSaveable(isSong) { mutableStateOf(defaultTab) }
     var compactShowCompanion by rememberSaveable(isSong) { mutableStateOf(false) }
     var showTranslations by rememberSaveable { mutableStateOf(true) }
-    var draggingRatio by remember { mutableStateOf<Float?>(null) }
 
     LaunchedEffect(initialTab, isSong) {
         companionTab = initialTab ?: if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
@@ -412,24 +414,14 @@ fun SharedListenPlayerOverlay(
                         }
 
                         // Single-line live lyric preview beneath title/artist on music playback (ui.md §5)
-                        if (isSong && state.activeLyricLine.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = state.activeLyricLine,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .widthIn(max = 420.dp)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) {
-                                        companionTab = SharedPlayerCompanionTab.Lyrics
-                                        compactShowCompanion = true
-                                    },
+                        if (isSong && state.lyrics.isNotEmpty()) {
+                            PlayerLiveLyricPreview(
+                                state = state,
+                                progressFlow = progressFlow,
+                                onOpenLyrics = {
+                                    companionTab = SharedPlayerCompanionTab.Lyrics
+                                    compactShowCompanion = true
+                                },
                             )
                         }
 
@@ -681,36 +673,11 @@ fun SharedListenPlayerOverlay(
                         }
 
                         Spacer(Modifier.height(12.dp))
-                        val ratio = draggingRatio ?: if (state.durationMs > 0L) {
-                            (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
-                        val previewMs = (ratio * state.durationMs).toLong()
-
-                        Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-                            Slider(
-                                value = ratio,
-                                enabled = state.durationMs > 0L,
-                                onValueChange = { draggingRatio = it },
-                                onValueChangeFinished = {
-                                    draggingRatio?.let { targetRatio ->
-                                        onSeekTo((targetRatio * state.durationMs).toLong())
-                                    }
-                                    draggingRatio = null
-                                },
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    text = formatDockTime(previewMs),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = formatDockTime(state.durationMs),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        PlayerProgressSection(
+                            fallbackDurationMs = state.durationMs,
+                            progressFlow = progressFlow,
+                            onSeekTo = onSeekTo,
+                        )
 
                         Spacer(Modifier.height(14.dp))
                         Row(
@@ -854,62 +821,13 @@ fun SharedListenPlayerOverlay(
                                             }
                                         }
                                     } else {
-                                        val listState = rememberLazyListState()
-                                        val activeIndex = state.activeLyricIndex
-                                        LaunchedEffect(activeIndex) {
-                                            if (activeIndex >= 0) {
-                                                val target = (activeIndex - 3).coerceAtLeast(0)
-                                                listState.animateScrollToItem(target)
-                                            }
-                                        }
-                                        LazyColumn(
-                                            state = listState,
-                                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                                        PlayerLyricsList(
+                                            state = state,
+                                            progressFlow = progressFlow,
+                                            showTranslations = showTranslations,
+                                            onSeekTo = onSeekTo,
                                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                                        ) {
-                                            itemsIndexed(state.lyrics) { idx, line ->
-                                                val isCurrentLine = idx == activeIndex
-                                                val transText = if (showTranslations && state.translations.isNotEmpty()) {
-                                                    val tIdx = findActiveLyricIndex(state.translations, line.timeMs)
-                                                    tIdx.takeIf {
-                                                        it in state.translations.indices &&
-                                                            kotlin.math.abs(state.translations[it].timeMs - line.timeMs) <= 800L
-                                                    }?.let { state.translations[it].text }
-                                                } else null
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable(
-                                                            interactionSource = remember { MutableInteractionSource() },
-                                                            indication = null,
-                                                        ) { onSeekTo(line.timeMs) }
-                                                        .padding(vertical = 2.dp),
-                                                ) {
-                                                    Text(
-                                                        text = line.text,
-                                                        style = if (isCurrentLine) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                                                        fontWeight = if (isCurrentLine) FontWeight.SemiBold else FontWeight.Normal,
-                                                        color = if (isCurrentLine) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-                                                        },
-                                                    )
-                                                    if (!transText.isNullOrBlank()) {
-                                                        Text(
-                                                            text = transText,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = if (isCurrentLine) {
-                                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
-                                                            },
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -936,9 +854,9 @@ fun SharedListenPlayerOverlay(
 
                             SharedPlayerCompanionTab.Bookmarks -> {
                                 if (episode != null) {
-                                    SharedBookmarksPanel(
+                                    PlayerBookmarksHost(
                                         episode = episode,
-                                        positionMs = state.positionMs,
+                                        progressFlow = progressFlow,
                                         graph = graph,
                                         onJumpToMs = onSeekTo,
                                     )
@@ -1345,4 +1263,156 @@ private fun QueueRowControls(
             )
         }
     }
+}
+
+@Composable
+private fun PlayerProgressSection(
+    fallbackDurationMs: Long,
+    progressFlow: StateFlow<SharedPlaybackProgress>,
+    onSeekTo: (Long) -> Unit,
+) {
+    val live by progressFlow.collectAsState()
+    var draggingRatio by remember { mutableStateOf<Float?>(null) }
+    val durationMs = live.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
+    val ratio = draggingRatio ?: if (durationMs > 0L) {
+        (live.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val previewMs = (ratio * durationMs).toLong()
+
+    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
+        Slider(
+            value = ratio,
+            enabled = durationMs > 0L,
+            onValueChange = { draggingRatio = it },
+            onValueChangeFinished = {
+                draggingRatio?.let { targetRatio ->
+                    onSeekTo((targetRatio * durationMs).toLong())
+                }
+                draggingRatio = null
+            },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = formatDockTime(previewMs),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = formatDockTime(durationMs),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerLiveLyricPreview(
+    state: SharedNowPlayingState,
+    progressFlow: StateFlow<SharedPlaybackProgress>,
+    onOpenLyrics: () -> Unit,
+) {
+    val live by progressFlow.collectAsState()
+    val line = state.activeLyricLine(live.positionMs)
+    if (line.isNotBlank()) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = line,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onOpenLyrics,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun PlayerLyricsList(
+    state: SharedNowPlayingState,
+    progressFlow: StateFlow<SharedPlaybackProgress>,
+    showTranslations: Boolean,
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val live by progressFlow.collectAsState()
+    val listState = rememberLazyListState()
+    val activeIndex = state.activeLyricIndex(live.positionMs)
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) {
+            val target = (activeIndex - 3).coerceAtLeast(0)
+            listState.animateScrollToItem(target)
+        }
+    }
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier,
+    ) {
+        itemsIndexed(state.lyrics) { idx, line ->
+            val isCurrentLine = idx == activeIndex
+            val transText = if (showTranslations && state.translations.isNotEmpty()) {
+                val tIdx = findActiveLyricIndex(state.translations, line.timeMs)
+                tIdx.takeIf {
+                    it in state.translations.indices &&
+                        kotlin.math.abs(state.translations[it].timeMs - line.timeMs) <= 800L
+                }?.let { state.translations[it].text }
+            } else null
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSeekTo(line.timeMs) }
+                    .padding(vertical = 2.dp),
+            ) {
+                Text(
+                    text = line.text,
+                    style = if (isCurrentLine) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isCurrentLine) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isCurrentLine) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    },
+                )
+                if (!transText.isNullOrBlank()) {
+                    Text(
+                        text = transText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isCurrentLine) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerBookmarksHost(
+    episode: SharedPlaybackContent.Episode,
+    progressFlow: StateFlow<SharedPlaybackProgress>,
+    graph: AppGraph,
+    onJumpToMs: (Long) -> Unit,
+) {
+    val live by progressFlow.collectAsState()
+    SharedBookmarksPanel(
+        episode = episode,
+        positionMs = live.positionMs,
+        graph = graph,
+        onJumpToMs = onJumpToMs,
+    )
 }

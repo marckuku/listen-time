@@ -340,6 +340,7 @@ class XmApplication : Application(), PlaybackOwner {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.marckuku.listentime.shared.installSharedImageLoader(cacheDir.absolutePath)
         RewardScheduler(accounts, processScope)
         usageReady.start()
         autoTranscript.start()

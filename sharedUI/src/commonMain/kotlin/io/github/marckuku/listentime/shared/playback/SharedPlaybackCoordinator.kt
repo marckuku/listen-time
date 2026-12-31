@@ -82,11 +82,22 @@ fun findActiveLyricIndex(lines: List<LyricLine>, positionMs: Long): Int {
     return best
 }
 
+/**
+ * High-frequency playback position/duration tick isolated from [SharedNowPlayingState] so root scaffolds,
+ * sidebars, artwork backdrops, and OS trays never recompose on 250ms playback ticks (`ui.md` §2.3).
+ */
+data class SharedPlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+) {
+    val ratio: Float
+        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
 /** Reactive cross-platform playback state rendered by [SharedWidePlaybackDock], player sheets, lyrics overlay, and OS trays. */
 data class SharedNowPlayingState(
     val content: SharedPlaybackContent? = null,
     val phase: PlaybackPhase = PlaybackPhase.Idle,
-    val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val speed: Float = 1f,
     val volume: Float = 1f,
@@ -102,15 +113,14 @@ data class SharedNowPlayingState(
     val isPlaying: Boolean get() = phase == PlaybackPhase.Playing
     val isBusy: Boolean get() = phase == PlaybackPhase.Preparing || phase == PlaybackPhase.Buffering
 
-    val activeLyricIndex: Int get() = findActiveLyricIndex(lyrics, positionMs)
-    val activeLyricLine: String
-        get() = activeLyricIndex.takeIf { it in lyrics.indices }?.let { lyrics[it].text }.orEmpty()
-    val activeTranslationLine: String
-        get() {
-            if (translations.isEmpty()) return ""
-            val idx = findActiveLyricIndex(translations, positionMs)
-            return idx.takeIf { it in translations.indices }?.let { translations[it].text }.orEmpty()
-        }
+    fun activeLyricIndex(positionMs: Long): Int = findActiveLyricIndex(lyrics, positionMs)
+    fun activeLyricLine(positionMs: Long): String =
+        activeLyricIndex(positionMs).takeIf { it in lyrics.indices }?.let { lyrics[it].text }.orEmpty()
+    fun activeTranslationLine(positionMs: Long): String {
+        if (translations.isEmpty()) return ""
+        val idx = findActiveLyricIndex(translations, positionMs)
+        return idx.takeIf { it in translations.indices }?.let { translations[it].text }.orEmpty()
+    }
 
     val canPrevious: Boolean
         get() = when (val current = content) {
@@ -128,14 +138,11 @@ data class SharedNowPlayingState(
 
     fun toWideDockState(): WideDockState? {
         val current = content ?: return null
-        val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
         return WideDockState(
             title = current.title,
             subtitle = current.subtitle,
             isPlaying = isPlaying,
             isBusy = isBusy,
-            progress = progress,
-            positionMs = positionMs,
             durationMs = durationMs,
             canPrevious = canPrevious,
             canNext = canNext,
@@ -161,6 +168,9 @@ class SharedPlaybackCoordinator(
 ) {
     private val mutableState = MutableStateFlow(SharedNowPlayingState())
     val state: StateFlow<SharedNowPlayingState> = mutableState.asStateFlow()
+
+    private val mutableProgress = MutableStateFlow(SharedPlaybackProgress())
+    val progress: StateFlow<SharedPlaybackProgress> = mutableProgress.asStateFlow()
 
     val sleepTimer = SleepTimerController(
         readMinutes = { graph.sleepTimerStore.minutes() },
@@ -193,6 +203,10 @@ class SharedPlaybackCoordinator(
                         null -> mutableState.value.durationMs
                     }
                 val engineError = snap.lastError
+                mutableProgress.value = SharedPlaybackProgress(
+                    positionMs = snap.positionMs.coerceAtLeast(0L),
+                    durationMs = effectiveDuration,
+                )
                 mutableState.update { cur ->
                     val nextPhase = if (cur.content == null && snap.phase == PlaybackPhase.Idle) PlaybackPhase.Idle else snap.phase
                     val nextError = when {
@@ -200,14 +214,24 @@ class SharedPlaybackCoordinator(
                         nextPhase == PlaybackPhase.Playing || nextPhase == PlaybackPhase.Preparing || nextPhase == PlaybackPhase.Buffering -> null
                         else -> cur.errorCode
                     }
-                    cur.copy(
-                        phase = nextPhase,
-                        positionMs = snap.positionMs,
-                        durationMs = effectiveDuration,
-                        speed = snap.speed,
-                        volume = if (cur.muted) cur.volume else snap.volume,
-                        errorCode = nextError,
-                    )
+                    val nextVolume = if (cur.muted) cur.volume else snap.volume
+                    if (
+                        cur.phase == nextPhase &&
+                        cur.durationMs == effectiveDuration &&
+                        cur.speed == snap.speed &&
+                        cur.volume == nextVolume &&
+                        cur.errorCode == nextError
+                    ) {
+                        cur
+                    } else {
+                        cur.copy(
+                            phase = nextPhase,
+                            durationMs = effectiveDuration,
+                            speed = snap.speed,
+                            volume = nextVolume,
+                            errorCode = nextError,
+                        )
+                    }
                 }
 
                 when (current) {
@@ -324,11 +348,14 @@ class SharedPlaybackCoordinator(
             index = idx,
             offline = offlinePath != null,
         )
+        mutableProgress.value = SharedPlaybackProgress(
+            positionMs = effectiveStartMs,
+            durationMs = expectedDurationMs,
+        )
         mutableState.update {
             it.copy(
                 content = content,
                 phase = PlaybackPhase.Preparing,
-                positionMs = effectiveStartMs,
                 durationMs = expectedDurationMs,
                 speed = albumAudio.speed,
                 volume = albumAudio.volume,
@@ -422,12 +449,16 @@ class SharedPlaybackCoordinator(
             queue = normalizedQueue,
             index = idx,
         )
+        val initialDurationMs = (song.durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
+        mutableProgress.value = SharedPlaybackProgress(
+            positionMs = startPositionMs.coerceAtLeast(0L),
+            durationMs = initialDurationMs,
+        )
         mutableState.update {
             it.copy(
                 content = content,
                 phase = PlaybackPhase.Preparing,
-                positionMs = startPositionMs.coerceAtLeast(0L),
-                durationMs = (song.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+                durationMs = initialDurationMs,
                 albumSkip = AlbumSkip(),
                 lyrics = emptyList(),
                 translations = emptyList(),
@@ -548,24 +579,26 @@ class SharedPlaybackCoordinator(
     }
 
     fun retryCurrent() {
+        val pos = mutableProgress.value.positionMs
         when (val current = mutableState.value.content) {
             is SharedPlaybackContent.Episode ->
-                playEpisode(current.album, current.track, current.queue, mutableState.value.positionMs)
+                playEpisode(current.album, current.track, current.queue, pos)
             is SharedPlaybackContent.Song ->
-                playSong(current.item, current.queue, startPositionMs = mutableState.value.positionMs)
+                playSong(current.item, current.queue, startPositionMs = pos)
             null -> Unit
         }
     }
 
     fun seekTo(positionMs: Long) {
-        val maxDuration = mutableState.value.durationMs
+        val maxDuration = mutableProgress.value.durationMs.takeIf { it > 0L } ?: mutableState.value.durationMs
         val clamped = if (maxDuration > 0L) positionMs.coerceIn(0L, maxDuration) else positionMs.coerceAtLeast(0L)
         graph.historyUploader.resetPositionAnchor()
+        mutableProgress.value = SharedPlaybackProgress(positionMs = clamped, durationMs = maxDuration)
         engine.seekTo(clamped)
     }
 
     fun seekBySeconds(deltaSeconds: Int) {
-        seekTo(mutableState.value.positionMs + deltaSeconds * 1_000L)
+        seekTo(mutableProgress.value.positionMs + deltaSeconds * 1_000L)
     }
 
     fun skipBackward15s() = seekBySeconds(-PlaybackSkipSeconds)
@@ -664,7 +697,7 @@ class SharedPlaybackCoordinator(
 
     fun switchSongQuality(quality: MusicQuality) {
         val current = mutableState.value.content as? SharedPlaybackContent.Song ?: return
-        val pos = mutableState.value.positionMs.coerceAtLeast(0L)
+        val pos = mutableProgress.value.positionMs.coerceAtLeast(0L)
         playSong(current.item, current.queue, preferredQuality = quality, startPositionMs = pos)
     }
 
@@ -754,11 +787,11 @@ class SharedPlaybackCoordinator(
         engine.stop()
         scope.launch { runCatching { graph.usage.stopWatch() } }
         engine.updateSessionMetadata(null)
+        mutableProgress.value = SharedPlaybackProgress()
         mutableState.update {
             it.copy(
                 content = null,
                 phase = PlaybackPhase.Idle,
-                positionMs = 0L,
                 durationMs = 0L,
                 lyrics = emptyList(),
                 translations = emptyList(),

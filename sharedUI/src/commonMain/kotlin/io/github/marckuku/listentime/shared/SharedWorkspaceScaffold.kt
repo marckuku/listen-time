@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -86,7 +87,9 @@ import io.github.marckuku.listentime.shared.generated.resources.nav_rail_collaps
 import io.github.marckuku.listentime.shared.generated.resources.nav_rail_expand
 import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
+import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
 import io.github.marckuku.listentime.shared.ui.SharedXmSwap
+import kotlinx.coroutines.flow.StateFlow
 import io.github.marckuku.listentime.shared.ui.animateSharedColor
 import io.github.marckuku.listentime.shared.ui.rememberSharedBookCloseExit
 import io.github.marckuku.listentime.shared.ui.rememberSharedBookOpenEnter
@@ -631,6 +634,7 @@ fun SharedCompactMiniPlayer(
     onTogglePlay: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    progressFlow: StateFlow<SharedPlaybackProgress>? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
@@ -723,15 +727,29 @@ fun SharedCompactMiniPlayer(
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { state.progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = colors.primary,
-                trackColor = colors.outlineVariant.copy(alpha = 0.25f),
-                drawStopIndicator = {},
+            CompactMiniProgressBar(
+                fallbackProgress = state.progress,
+                progressFlow = progressFlow,
             )
         }
     }
+}
+
+@Composable
+private fun CompactMiniProgressBar(
+    fallbackProgress: Float,
+    progressFlow: StateFlow<SharedPlaybackProgress>?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val liveProgress = progressFlow?.collectAsState()?.value
+    val ratio = (liveProgress?.ratio ?: fallbackProgress).coerceIn(0f, 1f)
+    LinearProgressIndicator(
+        progress = { ratio },
+        modifier = Modifier.fillMaxWidth().height(2.dp),
+        color = colors.primary,
+        trackColor = colors.outlineVariant.copy(alpha = 0.25f),
+        drawStopIndicator = {},
+    )
 }
 
 /**
@@ -749,6 +767,7 @@ fun SharedWidePlaybackDock(
     onNext: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    progressFlow: StateFlow<SharedPlaybackProgress>? = null,
     onSeekTo: ((Long) -> Unit)? = null,
     leadingExtra: (@Composable () -> Unit)? = null,
     centerLeftAction: (@Composable () -> Unit)? = null,
@@ -760,7 +779,6 @@ fun SharedWidePlaybackDock(
     val container = if (isDark) Color(0xEC1B1F25) else Color(0xF2FFFFFF)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.55f)
     val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
-    var draggingRatio by remember(state.title) { mutableStateOf<Float?>(null) }
 
     Surface(
         modifier = modifier
@@ -893,51 +911,14 @@ fun SharedWidePlaybackDock(
                         centerRightAction?.invoke()
                     }
 
-                    val shownRatio = draggingRatio ?: state.progress.coerceIn(0f, 1f)
-                    val shownPosMs = draggingRatio?.let { (it * state.durationMs).toLong() } ?: state.positionMs
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = formatDockTime(shownPosMs),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                        if (onSeekTo != null) {
-                            Slider(
-                                value = shownRatio,
-                                enabled = state.durationMs > 0L,
-                                onValueChange = { draggingRatio = it },
-                                onValueChangeFinished = {
-                                    draggingRatio?.let { target ->
-                                        onSeekTo((target * state.durationMs).toLong())
-                                    }
-                                    draggingRatio = null
-                                },
-                                modifier = Modifier.weight(1f).height(22.dp),
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                progress = { shownRatio },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(3.dp),
-                                color = colors.primary,
-                                trackColor = colors.outlineVariant.copy(alpha = 0.45f),
-                                strokeCap = StrokeCap.Round,
-                                drawStopIndicator = {},
-                            )
-                        }
-                        Text(
-                            text = formatDockTime(state.durationMs),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
+                    WideDockProgressRow(
+                        trackKey = state.title,
+                        fallbackPositionMs = state.positionMs,
+                        fallbackDurationMs = state.durationMs,
+                        fallbackProgress = state.progress,
+                        progressFlow = progressFlow,
+                        onSeekTo = onSeekTo,
+                    )
                 }
 
                 Row(
@@ -977,5 +958,68 @@ fun formatDockTime(ms: Long): String {
         "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
     } else {
         "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+    }
+}
+
+@Composable
+private fun WideDockProgressRow(
+    trackKey: String,
+    fallbackPositionMs: Long,
+    fallbackDurationMs: Long,
+    fallbackProgress: Float,
+    progressFlow: StateFlow<SharedPlaybackProgress>?,
+    onSeekTo: ((Long) -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    var draggingRatio by remember(trackKey) { mutableStateOf<Float?>(null) }
+    val live = progressFlow?.collectAsState()?.value
+    val durationMs = live?.durationMs?.takeIf { it > 0L } ?: fallbackDurationMs
+    val positionMs = live?.positionMs ?: fallbackPositionMs
+    val liveRatio = live?.ratio ?: fallbackProgress
+    val shownRatio = draggingRatio ?: liveRatio.coerceIn(0f, 1f)
+    val shownPosMs = draggingRatio?.let { (it * durationMs).toLong() } ?: positionMs
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = formatDockTime(shownPosMs),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+        if (onSeekTo != null) {
+            Slider(
+                value = shownRatio,
+                enabled = durationMs > 0L,
+                onValueChange = { draggingRatio = it },
+                onValueChangeFinished = {
+                    draggingRatio?.let { target ->
+                        onSeekTo((target * durationMs).toLong())
+                    }
+                    draggingRatio = null
+                },
+                modifier = Modifier.weight(1f).height(22.dp),
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { shownRatio },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(3.dp),
+                color = colors.primary,
+                trackColor = colors.outlineVariant.copy(alpha = 0.45f),
+                strokeCap = StrokeCap.Round,
+                drawStopIndicator = {},
+            )
+        }
+        Text(
+            text = formatDockTime(durationMs),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

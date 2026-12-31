@@ -207,7 +207,13 @@ internal fun DetailArtworkBackdrop(artwork: String?, modifier: Modifier = Modifi
     Box(modifier.clipToBounds()) {
         // Inset the blurred RenderEffect layer from the bottom clip edge and finish fading into solid surface above it
         // so fractional scaling during predictive back cannot expose a 1px sub-pixel seam.
-        Cover(artwork, Modifier.matchParentSize().padding(bottom = 4.dp).blur(BackdropBlur), RectangleShape)
+        Cover(
+            artwork,
+            Modifier.matchParentSize().padding(bottom = 4.dp).blur(BackdropBlur),
+            RectangleShape,
+            crossfade = false,
+            decodeSizePx = 128,
+        )
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(

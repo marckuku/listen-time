@@ -493,6 +493,7 @@ fun WindowScope.DesktopAppRoot(
                                         {
                                             SharedListenPlayerOverlay(
                                                 state = nowPlaying,
+                                                progressFlow = playback.progress,
                                                 graph = graph,
                                                 initialTab = playerInitialTab,
                                                 onDismiss = { onShowPlayerOverlay(false) },
@@ -550,6 +551,7 @@ fun WindowScope.DesktopAppRoot(
                                         val isPlayingSong = activeSongContent != null
                                         SharedWidePlaybackDock(
                                             state = activeDock,
+                                            progressFlow = playback.progress,
                                             artwork = {
                                                 SharedArtworkImage(
                                                     url = nowPlaying.content?.artworkUrl,
@@ -758,6 +760,7 @@ fun WindowScope.DesktopAppRoot(
                                     {
                                         SharedCompactMiniPlayer(
                                             state = activeDock,
+                                            progressFlow = playback.progress,
                                             artwork = {
                                                 SharedArtworkImage(
                                                     url = nowPlaying.content?.artworkUrl,

@@ -49,6 +49,7 @@ kotlin {
             implementation(libs.cmp.material3)
             api(libs.cmp.components.resources)
             api(libs.coil.compose)
+            implementation(libs.okio)
             implementation(libs.kotlinx.coroutines.core)
         }
         val jvmSharedMain = create("jvmSharedMain") {

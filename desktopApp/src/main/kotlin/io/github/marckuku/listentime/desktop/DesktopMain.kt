@@ -29,6 +29,7 @@ import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.installSharedImageLoader
 import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
 import io.github.marckuku.listentime.shared.backup.SharedBackupRestorePreviewDialog
 import io.github.marckuku.listentime.shared.backup.resolveBackupErrorMessage
@@ -98,6 +99,7 @@ fun main() {
     }
 
     val directories = desktopAppDirectories()
+    installSharedImageLoader(directories.cacheDir)
     val kvFactory = desktopKeyValueStoreFactory(directories)
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
     val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
@@ -654,22 +656,11 @@ fun main() {
             }
         }
 
-        val overlayPrimary = when {
-            nowPlaying.activeLyricLine.isNotBlank() -> nowPlaying.activeLyricLine
-            narrationState.active && narrationState.currentText.isNotBlank() -> narrationState.currentText
-            else -> nowPlaying.content?.title.orEmpty()
-        }
-        val overlaySecondary = when {
-            nowPlaying.activeTranslationLine.isNotBlank() -> nowPlaying.activeTranslationLine
-            nowPlaying.activeLyricLine.isNotBlank() -> nowPlaying.content?.title.orEmpty()
-            narrationState.active && narrationState.currentText.isNotBlank() -> narrationState.chapterTitle
-            else -> nowPlaying.content?.subtitle.orEmpty()
-        }
-
         DesktopLyricOverlayWindow(
             state = lyricsState,
-            primaryLine = overlayPrimary,
-            secondaryLine = overlaySecondary,
+            nowPlaying = nowPlaying,
+            progressFlow = playback.progress,
+            narrationState = narrationState,
             isPlaying = nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused),
             onPlayPause = {
                 if (narrationState.active && !nowPlaying.isPlaying) {

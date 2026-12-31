@@ -37,6 +37,13 @@ compose.desktop {
             "--enable-native-access=ALL-UNNAMED",
             "-Dapple.awt.application.appearance=system",
             "-Dapple.awt.application.name=Listen Time",
+            "-Xms64m",
+            "-Xmx384m",
+            "-XX:+UseG1GC",
+            "-XX:MinHeapFreeRatio=15",
+            "-XX:MaxHeapFreeRatio=30",
+            "-XX:G1PeriodicGCInterval=60000",
+            "-XX:SoftRefLRUPolicyMSPerMB=50",
         )
 
         // JEP 493 (JDK 24/25) omits `jmods/`, and Legado Rhino JS sources reflectively call Jsoup/Hutool/JDK APIs;

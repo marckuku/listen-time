@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,10 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.book.SharedBookNarrationState
+import io.github.marckuku.listentime.shared.playback.SharedNowPlayingState
+import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
+import kotlinx.coroutines.flow.StateFlow
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
@@ -63,8 +68,9 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun DesktopLyricOverlayWindow(
     state: DesktopLyricsState,
-    primaryLine: String,
-    secondaryLine: String,
+    nowPlaying: SharedNowPlayingState,
+    progressFlow: StateFlow<SharedPlaybackProgress>,
+    narrationState: SharedBookNarrationState,
     isPlaying: Boolean,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -75,6 +81,21 @@ fun DesktopLyricOverlayWindow(
     onPositionChanged: (Int, Int) -> Unit,
 ) {
     if (!state.visible) return
+
+    val progress by progressFlow.collectAsState()
+    val liveLyric = nowPlaying.activeLyricLine(progress.positionMs)
+    val liveTranslation = nowPlaying.activeTranslationLine(progress.positionMs)
+    val primaryLine = when {
+        liveLyric.isNotBlank() -> liveLyric
+        narrationState.active && narrationState.currentText.isNotBlank() -> narrationState.currentText
+        else -> nowPlaying.content?.title.orEmpty()
+    }
+    val secondaryLine = when {
+        liveTranslation.isNotBlank() -> liveTranslation
+        liveLyric.isNotBlank() -> nowPlaying.content?.title.orEmpty()
+        narrationState.active && narrationState.currentText.isNotBlank() -> narrationState.chapterTitle
+        else -> nowPlaying.content?.subtitle.orEmpty()
+    }
 
     val windowTitle = stringResource(Res.string.desktop_lyrics_title)
     val windowState = rememberWindowState(

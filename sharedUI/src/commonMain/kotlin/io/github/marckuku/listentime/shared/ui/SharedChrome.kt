@@ -514,7 +514,8 @@ fun SharedBrowseChip(
 
 /**
  * Blurred cover atmosphere backdrop matching Android `DetailArtworkBackdrop` (`ui.md` §2.2 & §2.3):
- * applies a static 40dp blur to the artwork itself and fades seamlessly into the page surface.
+ * decodes artwork at a lightweight 128px downsampled size before blurring and fading seamlessly into the
+ * page surface, drastically reducing GPU texture/shader cost across Desktop, Android, and iOS.
  * Restricted exclusively to detail headers and fullscreen players.
  */
 @Composable
@@ -528,10 +529,12 @@ fun SharedDetailArtworkBackdrop(
             SharedArtworkImage(
                 url = artworkUrl,
                 shape = RectangleShape,
+                decodeSizePx = 128,
+                crossfade = false,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = 4.dp)
-                    .blur(40.dp),
+                    .blur(24.dp),
             )
             Box(
                 Modifier
