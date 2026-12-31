@@ -93,6 +93,7 @@ import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.SharedImmersiveKind
 import io.github.marckuku.listentime.shared.SharedNavItem
+import io.github.marckuku.listentime.shared.SharedNavSection
 import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
 import io.github.marckuku.listentime.shared.SharedWorkspaceScaffold
 import io.github.marckuku.listentime.shared.backup.SharedBackupScreen
@@ -301,6 +302,7 @@ fun WindowScope.DesktopAppRoot(
     onShowSnackbar: (String) -> Unit,
     searchTriggerNonce: Int,
     musicSearchTriggerNonce: Int,
+    toggleRailNonce: Int,
     focusTracker: SharedTextInputFocusTracker,
     clearFocusNonce: Int,
     showPlayerOverlay: Boolean,
@@ -386,36 +388,43 @@ fun WindowScope.DesktopAppRoot(
                     val windowSpec = LocalWindowSpec.current
                     val isMac = DesktopOs.current == DesktopOs.Mac
                     val isImmersive = activeReaderSession != null || (showPlayerOverlay && nowPlaying.isActive)
+                    val orderedModules = buildList {
+                        if (contentModules.first in contentModules.enabled) add(contentModules.first)
+                        SharedContentModule.entries
+                            .filter { it in contentModules.enabled && it != contentModules.first }
+                            .forEach { add(it) }
+                    }
                     val navItems = buildList {
-                        if (SharedContentModule.Listen in contentModules.enabled) {
-                            add(
-                                SharedNavItem(
-                                    id = DesktopTab.Discover.name,
-                                    labelRes = Res.string.tab_discover,
-                                    icon = SharedIcons.Outlined.Headphones,
-                                    selectedIcon = SharedIcons.Filled.Headphones,
-                                ),
-                            )
-                        }
-                        if (SharedContentModule.Music in contentModules.enabled) {
-                            add(
-                                SharedNavItem(
-                                    id = DesktopTab.Music.name,
-                                    labelRes = Res.string.tab_music,
-                                    icon = SharedIcons.Outlined.MusicNote,
-                                    selectedIcon = SharedIcons.Filled.MusicNote,
-                                ),
-                            )
-                        }
-                        if (SharedContentModule.Book in contentModules.enabled) {
-                            add(
-                                SharedNavItem(
-                                    id = DesktopTab.Book.name,
-                                    labelRes = Res.string.tab_book,
-                                    icon = SharedIcons.Outlined.MenuBook,
-                                    selectedIcon = SharedIcons.Filled.MenuBook,
-                                ),
-                            )
+                        orderedModules.forEach { module ->
+                            when (module) {
+                                SharedContentModule.Listen -> add(
+                                    SharedNavItem(
+                                        id = DesktopTab.Discover.name,
+                                        labelRes = Res.string.tab_discover,
+                                        icon = SharedIcons.Outlined.Headphones,
+                                        selectedIcon = SharedIcons.Filled.Headphones,
+                                        section = SharedNavSection.Primary,
+                                    ),
+                                )
+                                SharedContentModule.Music -> add(
+                                    SharedNavItem(
+                                        id = DesktopTab.Music.name,
+                                        labelRes = Res.string.tab_music,
+                                        icon = SharedIcons.Outlined.MusicNote,
+                                        selectedIcon = SharedIcons.Filled.MusicNote,
+                                        section = SharedNavSection.Primary,
+                                    ),
+                                )
+                                SharedContentModule.Book -> add(
+                                    SharedNavItem(
+                                        id = DesktopTab.Book.name,
+                                        labelRes = Res.string.tab_book,
+                                        icon = SharedIcons.Outlined.MenuBook,
+                                        selectedIcon = SharedIcons.Filled.MenuBook,
+                                        section = SharedNavSection.Primary,
+                                    ),
+                                )
+                            }
                         }
                         add(
                             SharedNavItem(
@@ -423,6 +432,7 @@ fun WindowScope.DesktopAppRoot(
                                 labelRes = Res.string.tab_library,
                                 icon = SharedIcons.Outlined.History,
                                 selectedIcon = SharedIcons.Filled.History,
+                                section = SharedNavSection.Secondary,
                             ),
                         )
                         add(
@@ -431,6 +441,7 @@ fun WindowScope.DesktopAppRoot(
                                 labelRes = Res.string.tab_me,
                                 icon = SharedIcons.Outlined.Person,
                                 selectedIcon = SharedIcons.Filled.Person,
+                                section = SharedNavSection.Footer,
                             ),
                         )
                     }
@@ -481,12 +492,13 @@ fun WindowScope.DesktopAppRoot(
                                         WindowDraggableArea(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(30.dp),
+                                                .height(36.dp),
                                         )
                                     }
                                 } else {
                                     null
                                 },
+                                toggleRailNonce = toggleRailNonce,
                                 immersiveKind = if (activeReaderSession != null) {
                                     SharedImmersiveKind.Book
                                 } else {

@@ -172,6 +172,7 @@ fun main() {
         var restoringDroppedBackup by remember { mutableStateOf(false) }
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
         var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
+        var toggleRailNonce by remember { mutableIntStateOf(0) }
         val focusTracker = remember { SharedTextInputFocusTracker() }
         var clearFocusNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
@@ -464,6 +465,9 @@ fun main() {
                             activeReaderSession = null
                             selectedTab = DesktopTab.Me
                         }
+                        DesktopShortcutAction.ToggleSidebar -> {
+                            toggleRailNonce++
+                        }
                         DesktopShortcutAction.DismissOrBack -> {
                             when {
                                 activeReaderSession != null -> activeReaderSession = null
@@ -637,6 +641,7 @@ fun main() {
                 },
                 searchTriggerNonce = searchTriggerNonce,
                 musicSearchTriggerNonce = musicSearchTriggerNonce,
+                toggleRailNonce = toggleRailNonce,
                 focusTracker = focusTracker,
                 clearFocusNonce = clearFocusNonce,
                 showPlayerOverlay = showPlayerOverlay,
