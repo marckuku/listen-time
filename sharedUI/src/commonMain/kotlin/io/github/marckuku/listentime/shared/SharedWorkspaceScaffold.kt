@@ -926,7 +926,7 @@ private fun SharedRailToggleButton(
         label = "railToggleScale",
     )
     val bg = animateSharedColor(
-        if (hovered) colors.onSurface.copy(alpha = if (isDark) 0.09f else 0.06f) else Color.Transparent,
+        colors.onSurface.copy(alpha = if (hovered) (if (isDark) 0.09f else 0.06f) else 0f),
         label = "railToggleBg",
     )
     val tint = animateSharedColor(
@@ -995,7 +995,7 @@ private fun SharedRailDestinationItem(
         label = "sharedRailTint",
     )
     val hoverBg = animateSharedColor(
-        if (!active && hovered) colors.onSurface.copy(alpha = if (isDark) 0.07f else 0.045f) else Color.Transparent,
+        colors.onSurface.copy(alpha = if (!active && hovered) (if (isDark) 0.07f else 0.045f) else 0f),
         label = "sharedRailHoverBg",
     )
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -476,12 +477,11 @@ fun SharedBrowseChip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val selectedBg = scheme.primary
+        .copy(alpha = if (palette.isDark) 0.22f else 0.12f)
+        .compositeOver(scheme.background)
     val bg = animateSharedColor(
-        if (selected) {
-            scheme.primary.copy(alpha = if (palette.isDark) 0.22f else 0.12f)
-        } else {
-            palette.softSurface
-        },
+        if (selected) selectedBg else palette.softSurface,
         label = "sharedChipBg",
     )
     val fg = animateSharedColor(
@@ -489,7 +489,7 @@ fun SharedBrowseChip(
         label = "sharedChipFg",
     )
     val border = animateSharedColor(
-        if (selected) scheme.primary.copy(alpha = 0.35f) else Color.Transparent,
+        if (selected) scheme.primary.copy(alpha = 0.35f) else scheme.primary.copy(alpha = 0f),
         label = "sharedChipBorder",
     )
     Box(

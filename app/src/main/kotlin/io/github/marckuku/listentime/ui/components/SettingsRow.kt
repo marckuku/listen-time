@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -781,8 +782,11 @@ internal fun SettingsChoiceRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSettingsSplicedPalette()
+    val selectedRowBg = scheme.primaryContainer
+        .copy(alpha = 0.55f)
+        .compositeOver(palette.cardSurface)
     val rowBg = animateUiColor(
-        if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
+        if (selected) selectedRowBg else palette.cardSurface,
         "choiceRowBg",
     )
     val iconTint = animateUiColor(if (selected) scheme.primary else scheme.onSurfaceVariant, "choiceIcon")

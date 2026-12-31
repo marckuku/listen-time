@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -452,13 +453,20 @@ fun SharedSplicedSettingsRow(
         )
     }
 
+    val selectedContainerColor = scheme.primary
+        .copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+        .compositeOver(scheme.background)
     val containerColor = animateSharedColor(
         when {
-            selected -> scheme.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+            selected -> selectedContainerColor
             hovered && onClick != null && enabled -> palette.softSurface
             else -> palette.cardSurface
         },
         label = "sharedSplicedRowBg",
+    )
+    val titleColor = animateSharedColor(
+        if (selected) scheme.primary else scheme.onSurface,
+        label = "sharedSplicedRowTitle",
     )
 
     Surface(
@@ -503,7 +511,7 @@ fun SharedSplicedSettingsRow(
                         fontSize = 15.sp,
                         lineHeight = 20.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) scheme.primary else scheme.onSurface,
+                        color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -606,8 +614,11 @@ fun SharedSettingsChoiceRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val selectedRowBg = scheme.primaryContainer
+        .copy(alpha = 0.55f)
+        .compositeOver(palette.cardSurface)
     val rowBg = animateSharedColor(
-        if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
+        if (selected) selectedRowBg else palette.cardSurface,
         "sharedChoiceRowBg",
     )
     val iconTint = animateSharedColor(if (selected) scheme.primary else scheme.onSurfaceVariant, "sharedChoiceIcon")

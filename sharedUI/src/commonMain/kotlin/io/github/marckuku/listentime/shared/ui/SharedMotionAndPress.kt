@@ -146,11 +146,12 @@ fun Modifier.sharedPressable(
         animationSpec = if (animated) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
         label = "sharedPress",
     )
+    val hoverColor = MaterialTheme.colorScheme.onSurface
     val hoverTint = animateSharedColor(
         if (hovered && enabled && hoverShape != null) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+            hoverColor.copy(alpha = 0.045f)
         } else {
-            Color.Transparent
+            hoverColor.copy(alpha = 0f)
         },
         label = "sharedPressHover",
     )
@@ -187,11 +188,12 @@ fun Modifier.sharedQuietClickable(
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val hoverColor = MaterialTheme.colorScheme.onSurface
     val hoverBg = animateSharedColor(
         if (hovered && enabled && hoverShape != null) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+            hoverColor.copy(alpha = 0.045f)
         } else {
-            Color.Transparent
+            hoverColor.copy(alpha = 0f)
         },
         label = "sharedRowHover",
     )
