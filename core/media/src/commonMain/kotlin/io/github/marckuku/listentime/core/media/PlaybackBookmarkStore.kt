@@ -14,20 +14,20 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 
 /** The album and episode a bookmark belongs to. Bookmarks belong to the device, so no account is part of them. */
-data class BookmarkEpisode internal constructor(
-    internal val albumId: String,
-    internal val trackId: String,
+data class BookmarkEpisode(
+    val albumId: String,
+    val trackId: String,
 )
 
-data class BookmarkDraft internal constructor(
-    internal val episode: BookmarkEpisode,
+data class BookmarkDraft(
+    val episode: BookmarkEpisode,
     val positionMs: Long,
-    internal val createdAtMs: Long,
-    internal val source: BookmarkSource,
+    val createdAtMs: Long,
+    val source: BookmarkSource,
 )
 
-data class PlaybackBookmark internal constructor(
-    internal val episode: BookmarkEpisode,
+data class PlaybackBookmark(
+    val episode: BookmarkEpisode,
     val id: Long,
     val positionMs: Long,
     val createdAtMs: Long,
@@ -85,7 +85,7 @@ class PlaybackBookmarkStore(databasesDir: String) {
         )
     }
 
-    internal suspend fun list(episode: BookmarkEpisode): List<PlaybackBookmark> = withContext(Dispatchers.IO) {
+    suspend fun list(episode: BookmarkEpisode): List<PlaybackBookmark> = withContext(Dispatchers.IO) {
         database.read { db ->
             db.prepare(
                 "SELECT id, position_ms, created_ms, note FROM bookmarks WHERE $EpisodeFilter ORDER BY created_ms DESC, id DESC",
@@ -180,7 +180,7 @@ class PlaybackBookmarkStore(databasesDir: String) {
         }
     }
 
-    internal suspend fun add(draft: BookmarkDraft, note: String): PlaybackBookmark = withContext(Dispatchers.IO) {
+    suspend fun add(draft: BookmarkDraft, note: String): PlaybackBookmark = withContext(Dispatchers.IO) {
         val clean = checkedNote(note)
         val id = database.transaction { db ->
             db.prepare(
@@ -206,7 +206,7 @@ class PlaybackBookmarkStore(databasesDir: String) {
         PlaybackBookmark(draft.episode, id, draft.positionMs, draft.createdAtMs, clean)
     }
 
-    internal suspend fun edit(bookmark: PlaybackBookmark, note: String): PlaybackBookmark = withContext(Dispatchers.IO) {
+    suspend fun edit(bookmark: PlaybackBookmark, note: String): PlaybackBookmark = withContext(Dispatchers.IO) {
         val clean = checkedNote(note)
         val changed = database.transaction { db ->
             db.prepare("UPDATE bookmarks SET note = ? WHERE $RecordFilter").use { stmt ->
@@ -226,7 +226,7 @@ class PlaybackBookmarkStore(databasesDir: String) {
         bookmark.copy(note = clean)
     }
 
-    internal suspend fun delete(bookmark: PlaybackBookmark) = withContext(Dispatchers.IO) {
+    suspend fun delete(bookmark: PlaybackBookmark) = withContext(Dispatchers.IO) {
         val changed = database.transaction { db ->
             db.prepare("DELETE FROM bookmarks WHERE $RecordFilter").use { stmt ->
                 stmt.bindText(1, bookmark.episode.albumId)

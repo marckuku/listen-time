@@ -118,12 +118,12 @@ class HistoryUploader internal constructor(
 
     internal fun endAccountChange() { accountChanges-- }
 
-    internal fun resetPositionAnchor() {
+    fun resetPositionAnchor() {
         session?.lastPosition = null
     }
 
     /** Called only for ready audible playback. Seek notifications and paused ticks never call this. */
-    internal fun observe(source: PlaybackAuthorization, album: String, direction: Int?, positionMs: Long) {
+    fun observe(source: PlaybackAuthorization, album: String, direction: Int?, positionMs: Long) {
         if (!canSend() || source.credentialsVersion == null || direction == null) return
         val now = clock()
         val current = session?.takeIf { it.source === source } ?: Session(source, album, direction, now).also { session = it }
@@ -135,7 +135,7 @@ class HistoryUploader internal constructor(
         if (current.queuedAt?.let { elapsed() - it < SaveIntervalMs } != true) persist(current, immediate = false)
     }
 
-    internal fun finishPlayback() {
+    fun finishPlayback() {
         val current = session ?: return
         session = null
         persist(current, immediate = true)

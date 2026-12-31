@@ -13,11 +13,13 @@ import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
 import io.github.marckuku.listentime.core.media.SleepTimerController
 import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.core.model.Album
+import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.plugin.LyricLine
 import io.github.marckuku.listentime.core.plugin.parseLrc
+import io.github.marckuku.listentime.core.protocol.PlaybackAuthorization
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.WideDockState
 import kotlin.random.Random
@@ -88,6 +90,8 @@ data class SharedNowPlayingState(
     val durationMs: Long = 0L,
     val speed: Float = 1f,
     val volume: Float = 1f,
+    val muted: Boolean = false,
+    val albumSkip: AlbumSkip = AlbumSkip(),
     val playMode: MusicPlayMode = MusicPlayMode.Queue,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val lyrics: List<LyricLine> = emptyList(),
@@ -167,9 +171,11 @@ class SharedPlaybackCoordinator(
 
     private var playJob: Job? = null
     private var lyricJob: Job? = null
+    private var activeEpisodeAuth: PlaybackAuthorization? = null
     private var lastObservedPhase: PlaybackPhase = PlaybackPhase.Idle
     private var lastReportedHistorySecond: Long = -1L
     private var handledEndedForId: String? = null
+    private var desiredVolume: Float = 1f
 
     init {
         scope.launch {
@@ -199,7 +205,7 @@ class SharedPlaybackCoordinator(
                         positionMs = snap.positionMs,
                         durationMs = effectiveDuration,
                         speed = snap.speed,
-                        volume = snap.volume,
+                        volume = if (cur.muted) cur.volume else snap.volume,
                         errorCode = nextError,
                     )
                 }
@@ -227,6 +233,12 @@ class SharedPlaybackCoordinator(
                             }
                         }
 
+                        if (isPlaying) {
+                            activeEpisodeAuth?.let { auth ->
+                                graph.historyUploader.observe(auth, current.album.id, 1, snap.positionMs)
+                            }
+                        }
+
                         val sec = snap.positionMs / 1_000L
                         if (snap.positionMs > 0L && sec != lastReportedHistorySecond && (sec % 5L == 0L || !isPlaying)) {
                             lastReportedHistorySecond = sec
@@ -235,8 +247,19 @@ class SharedPlaybackCoordinator(
 
                         pushMediaMetadata(current, isPlaying, snap.positionMs, effectiveDuration, snap.speed)
 
-                        if (snap.phase == PlaybackPhase.Ended && handledEndedForId != current.track.id) {
+                        val skip = mutableState.value.albumSkip
+                        val outroMs = skip.outroSeconds * 1_000L
+                        val introMs = skip.introSeconds * 1_000L
+                        val hitOutroSkip = isPlaying &&
+                            outroMs > 0L &&
+                            effectiveDuration > 0L &&
+                            (introMs + outroMs) < effectiveDuration &&
+                            snap.positionMs >= (effectiveDuration - outroMs) &&
+                            handledEndedForId != current.track.id
+
+                        if ((snap.phase == PlaybackPhase.Ended || hitOutroSkip) && handledEndedForId != current.track.id) {
                             handledEndedForId = current.track.id
+                            graph.historyUploader.finishPlayback()
                             onEpisodeNaturalEnd(current)
                         }
                     }
@@ -279,6 +302,20 @@ class SharedPlaybackCoordinator(
         lastObservedPhase = PlaybackPhase.Preparing
 
         val albumAudio = graph.albumAudio.get(album.id)
+        val albumSkip = graph.albumSkips.get(album.id)
+        val expectedDurationMs = (track.durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
+        val effectiveStartMs = if (
+            startPositionMs <= 0L &&
+            albumSkip.introSeconds > 0 &&
+            (expectedDurationMs == 0L || (albumSkip.introSeconds + albumSkip.outroSeconds) * 1_000L < expectedDurationMs)
+        ) {
+            albumSkip.introSeconds * 1_000L
+        } else {
+            startPositionMs.coerceAtLeast(0L)
+        }
+        desiredVolume = albumAudio.volume
+        activeEpisodeAuth = null
+        graph.historyUploader.finishPlayback()
         val offlinePath = graph.downloads.completedFilePath(track.id)
         val content = SharedPlaybackContent.Episode(
             album = album,
@@ -291,10 +328,11 @@ class SharedPlaybackCoordinator(
             it.copy(
                 content = content,
                 phase = PlaybackPhase.Preparing,
-                positionMs = startPositionMs.coerceAtLeast(0L),
-                durationMs = (track.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+                positionMs = effectiveStartMs,
+                durationMs = expectedDurationMs,
                 speed = albumAudio.speed,
                 volume = albumAudio.volume,
+                albumSkip = albumSkip,
                 lyrics = emptyList(),
                 translations = emptyList(),
                 errorCode = null,
@@ -309,7 +347,7 @@ class SharedPlaybackCoordinator(
                     AudioSourceSpec(
                         uri = offlinePath,
                         isLocalFile = true,
-                        startPositionMs = startPositionMs.coerceAtLeast(0L),
+                        startPositionMs = effectiveStartMs,
                     )
                 } else {
                     val credentials = graph.accounts.primaryCredentials()
@@ -319,6 +357,7 @@ class SharedPlaybackCoordinator(
                         quota = graph.usage::queryQuota,
                     )
                     val streamUrl = auth.url ?: throw XmlyException("unavailable")
+                    activeEpisodeAuth = auth
                     if (auth.requiresListeningTime && credentials != null) {
                         graph.usage.startWatch(
                             identity = credentials.identity,
@@ -333,18 +372,18 @@ class SharedPlaybackCoordinator(
                         isLocalFile = false,
                         cacheKey = track.key,
                         cacheBucket = AudioCacheBucket.Episode,
-                        startPositionMs = startPositionMs.coerceAtLeast(0L),
+                        startPositionMs = effectiveStartMs,
                     )
                 }
 
                 engine.setSpeed(albumAudio.speed)
-                engine.setVolume(albumAudio.volume)
+                engine.setVolume(if (mutableState.value.muted) 0f else albumAudio.volume)
                 engine.prepare(sourceSpec, autoPlay = true)
                 graph.listens.observe(
                     album,
                     track,
-                    startPositionMs.coerceAtLeast(0L),
-                    (track.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+                    effectiveStartMs,
+                    expectedDurationMs,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -376,6 +415,8 @@ class SharedPlaybackCoordinator(
         lastReportedHistorySecond = -1L
         lastObservedPhase = PlaybackPhase.Preparing
 
+        activeEpisodeAuth = null
+        graph.historyUploader.finishPlayback()
         val content = SharedPlaybackContent.Song(
             item = song,
             queue = normalizedQueue,
@@ -387,6 +428,7 @@ class SharedPlaybackCoordinator(
                 phase = PlaybackPhase.Preparing,
                 positionMs = startPositionMs.coerceAtLeast(0L),
                 durationMs = (song.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+                albumSkip = AlbumSkip(),
                 lyrics = emptyList(),
                 translations = emptyList(),
                 errorCode = null,
@@ -437,7 +479,8 @@ class SharedPlaybackCoordinator(
                     } else cur
                 }
 
-                engine.setSpeed(1f)
+                engine.setSpeed(mutableState.value.speed.coerceIn(PlaybackMinSpeed, PlaybackMaxSpeed))
+                engine.setVolume(if (mutableState.value.muted) 0f else desiredVolume)
                 engine.prepare(sourceSpec, autoPlay = true)
                 runCatching { graph.musicSources.confirmPlayback(song, matchedQuality, mediaSource) }
                 graph.listens.observeSong(
@@ -517,6 +560,7 @@ class SharedPlaybackCoordinator(
     fun seekTo(positionMs: Long) {
         val maxDuration = mutableState.value.durationMs
         val clamped = if (maxDuration > 0L) positionMs.coerceIn(0L, maxDuration) else positionMs.coerceAtLeast(0L)
+        graph.historyUploader.resetPositionAnchor()
         engine.seekTo(clamped)
     }
 
@@ -593,12 +637,134 @@ class SharedPlaybackCoordinator(
 
     fun setVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
-        engine.setVolume(clamped)
+        desiredVolume = clamped
+        if (!mutableState.value.muted) {
+            engine.setVolume(clamped)
+        }
         val current = mutableState.value.content
         if (current is SharedPlaybackContent.Episode) {
             graph.albumAudio.setVolume(current.album.id, clamped)
         }
         mutableState.update { it.copy(volume = clamped) }
+    }
+
+    fun setMuted(muted: Boolean) {
+        engine.setVolume(if (muted) 0f else desiredVolume)
+        mutableState.update { it.copy(muted = muted) }
+    }
+
+    fun toggleMute() = setMuted(!mutableState.value.muted)
+
+    fun setAlbumSkip(skip: AlbumSkip) {
+        val current = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        val coerced = skip.coerced()
+        graph.albumSkips.set(current.album.id, coerced)
+        mutableState.update { it.copy(albumSkip = coerced) }
+    }
+
+    fun switchSongQuality(quality: MusicQuality) {
+        val current = mutableState.value.content as? SharedPlaybackContent.Song ?: return
+        val pos = mutableState.value.positionMs.coerceAtLeast(0L)
+        playSong(current.item, current.queue, preferredQuality = quality, startPositionMs = pos)
+    }
+
+    fun reloadLyrics() {
+        val current = mutableState.value.content as? SharedPlaybackContent.Song ?: return
+        loadLyricsForSong(current.item, current.resolverPlatform)
+    }
+
+    fun removeFromQueue(index: Int) {
+        when (val current = mutableState.value.content) {
+            is SharedPlaybackContent.Episode -> {
+                if (index !in current.queue.indices) return
+                val nextQueue = current.queue.toMutableList().apply { removeAt(index) }
+                if (nextQueue.isEmpty()) {
+                    clearQueue()
+                    return
+                }
+                if (index == current.index) {
+                    val nextIdx = index.coerceAtMost(nextQueue.lastIndex)
+                    playEpisode(current.album, nextQueue[nextIdx], nextQueue, 0L)
+                } else {
+                    val nextIdx = if (index < current.index) current.index - 1 else current.index
+                    mutableState.update {
+                        it.copy(content = current.copy(queue = nextQueue, index = nextIdx))
+                    }
+                }
+            }
+            is SharedPlaybackContent.Song -> {
+                if (index !in current.queue.indices) return
+                val nextQueue = current.queue.toMutableList().apply { removeAt(index) }
+                if (nextQueue.isEmpty()) {
+                    clearQueue()
+                    return
+                }
+                if (index == current.index) {
+                    val nextIdx = index.coerceAtMost(nextQueue.lastIndex)
+                    playSong(nextQueue[nextIdx], nextQueue, startPositionMs = 0L)
+                } else {
+                    val nextIdx = if (index < current.index) current.index - 1 else current.index
+                    mutableState.update {
+                        it.copy(content = current.copy(queue = nextQueue, index = nextIdx))
+                    }
+                }
+            }
+            null -> Unit
+        }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        if (from == to) return
+        when (val current = mutableState.value.content) {
+            is SharedPlaybackContent.Episode -> {
+                if (from !in current.queue.indices || to !in current.queue.indices) return
+                val nextQueue = current.queue.toMutableList()
+                val moved = nextQueue.removeAt(from)
+                nextQueue.add(to, moved)
+                val newIdx = when {
+                    current.index == from -> to
+                    from < current.index && to >= current.index -> current.index - 1
+                    from > current.index && to <= current.index -> current.index + 1
+                    else -> current.index
+                }
+                mutableState.update { it.copy(content = current.copy(queue = nextQueue, index = newIdx)) }
+            }
+            is SharedPlaybackContent.Song -> {
+                if (from !in current.queue.indices || to !in current.queue.indices) return
+                val nextQueue = current.queue.toMutableList()
+                val moved = nextQueue.removeAt(from)
+                nextQueue.add(to, moved)
+                val newIdx = when {
+                    current.index == from -> to
+                    from < current.index && to >= current.index -> current.index - 1
+                    from > current.index && to <= current.index -> current.index + 1
+                    else -> current.index
+                }
+                mutableState.update { it.copy(content = current.copy(queue = nextQueue, index = newIdx)) }
+            }
+            null -> Unit
+        }
+    }
+
+    fun clearQueue() {
+        playJob?.cancel()
+        lyricJob?.cancel()
+        activeEpisodeAuth = null
+        graph.historyUploader.finishPlayback()
+        engine.stop()
+        scope.launch { runCatching { graph.usage.stopWatch() } }
+        engine.updateSessionMetadata(null)
+        mutableState.update {
+            it.copy(
+                content = null,
+                phase = PlaybackPhase.Idle,
+                positionMs = 0L,
+                durationMs = 0L,
+                lyrics = emptyList(),
+                translations = emptyList(),
+                errorCode = null,
+            )
+        }
     }
 
     /** Pauses playback and settles listening time before switching or removing a Ximalaya account. */

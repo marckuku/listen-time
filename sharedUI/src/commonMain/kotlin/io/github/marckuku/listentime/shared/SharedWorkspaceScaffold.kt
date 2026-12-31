@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -731,18 +732,24 @@ fun SharedWidePlaybackDock(
     onNext: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    onSeekTo: ((Long) -> Unit)? = null,
+    leadingExtra: (@Composable () -> Unit)? = null,
+    centerLeftAction: (@Composable () -> Unit)? = null,
+    centerRightAction: (@Composable () -> Unit)? = null,
+    trailingExtra: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
     val container = if (isDark) Color(0xEC1B1F25) else Color(0xF2FFFFFF)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.55f)
     val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+    var draggingRatio by remember(state.title) { mutableStateOf<Float?>(null) }
 
     Surface(
         modifier = modifier
-            .widthIn(max = 920.dp)
+            .widthIn(max = 980.dp)
             .fillMaxWidth()
-            .heightIn(min = 66.dp)
+            .heightIn(min = 70.dp)
             .xmShadow(XmShadowLevel.Floating, WideDockShape, darkOverride = isDark),
         shape = WideDockShape,
         color = container,
@@ -768,53 +775,61 @@ fun SharedWidePlaybackDock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1.1f)
-                        .sharedPressable(
-                            onClick = onOpenPlayer,
-                            hoverShape = RoundedCornerShape(14.dp),
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.weight(1.05f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    artwork()
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = state.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (state.subtitle.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .sharedPressable(
+                                onClick = onOpenPlayer,
+                                hoverShape = RoundedCornerShape(14.dp),
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        artwork()
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = state.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                                text = state.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (state.subtitle.isNotBlank()) {
+                                Text(
+                                    text = state.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
+                    leadingExtra?.invoke()
                 }
 
                 Column(
-                    modifier = Modifier.weight(1.2f),
+                    modifier = Modifier.weight(1.3f),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        IconButton(onClick = onPrevious, enabled = state.canPrevious, modifier = Modifier.size(36.dp)) {
+                        centerLeftAction?.invoke()
+                        IconButton(onClick = onPrevious, enabled = state.canPrevious, modifier = Modifier.size(34.dp)) {
                             Icon(
                                 imageVector = SharedIcons.Filled.SkipPrevious,
                                 contentDescription = stringResource(Res.string.music_previous),
@@ -850,7 +865,7 @@ fun SharedWidePlaybackDock(
                                 }
                             }
                         }
-                        IconButton(onClick = onNext, enabled = state.canNext, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onNext, enabled = state.canNext, modifier = Modifier.size(34.dp)) {
                             Icon(
                                 imageVector = SharedIcons.Filled.SkipNext,
                                 contentDescription = stringResource(Res.string.music_next),
@@ -858,29 +873,47 @@ fun SharedWidePlaybackDock(
                                 tint = if (state.canNext) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
                             )
                         }
+                        centerRightAction?.invoke()
                     }
 
+                    val shownRatio = draggingRatio ?: state.progress.coerceIn(0f, 1f)
+                    val shownPosMs = draggingRatio?.let { (it * state.durationMs).toLong() } ?: state.positionMs
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = formatDockTime(state.positionMs),
+                            text = formatDockTime(shownPosMs),
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                         )
-                        LinearProgressIndicator(
-                            progress = { state.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(3.dp),
-                            color = colors.primary,
-                            trackColor = colors.outlineVariant.copy(alpha = 0.45f),
-                            strokeCap = StrokeCap.Round,
-                            drawStopIndicator = {},
-                        )
+                        if (onSeekTo != null) {
+                            Slider(
+                                value = shownRatio,
+                                enabled = state.durationMs > 0L,
+                                onValueChange = { draggingRatio = it },
+                                onValueChangeFinished = {
+                                    draggingRatio?.let { target ->
+                                        onSeekTo((target * state.durationMs).toLong())
+                                    }
+                                    draggingRatio = null
+                                },
+                                modifier = Modifier.weight(1f).height(22.dp),
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { shownRatio },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(3.dp),
+                                color = colors.primary,
+                                trackColor = colors.outlineVariant.copy(alpha = 0.45f),
+                                strokeCap = StrokeCap.Round,
+                                drawStopIndicator = {},
+                            )
+                        }
                         Text(
                             text = formatDockTime(state.durationMs),
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -891,19 +924,20 @@ fun SharedWidePlaybackDock(
                 }
 
                 Row(
-                    modifier = Modifier.weight(0.55f),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    modifier = Modifier.weight(0.95f),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onOpenQueue, modifier = Modifier.size(38.dp)) {
+                    trailingExtra?.invoke()
+                    IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = SharedIcons.Outlined.QueueMusic,
                             contentDescription = stringResource(Res.string.player_queue),
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = onOpenPlayer, modifier = Modifier.size(38.dp)) {
+                    IconButton(onClick = onOpenPlayer, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = SharedIcons.Filled.KeyboardArrowUp,
                             contentDescription = stringResource(Res.string.player_open),

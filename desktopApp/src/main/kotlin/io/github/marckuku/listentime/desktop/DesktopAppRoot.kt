@@ -34,11 +34,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +71,9 @@ import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmTheme
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.media.MusicPlayMode
+import io.github.marckuku.listentime.core.media.MusicQuality
+import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.Track
@@ -124,6 +130,13 @@ import io.github.marckuku.listentime.shared.generated.resources.downloads_title
 import io.github.marckuku.listentime.shared.generated.resources.language_en
 import io.github.marckuku.listentime.shared.generated.resources.language_system
 import io.github.marckuku.listentime.shared.generated.resources.language_zh
+import io.github.marckuku.listentime.shared.generated.resources.music_like
+import io.github.marckuku.listentime.shared.generated.resources.player_bookmarks
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep
+import io.github.marckuku.listentime.shared.generated.resources.player_speed_value
+import io.github.marckuku.listentime.shared.generated.resources.player_volume
+import io.github.marckuku.listentime.shared.generated.resources.player_volume_mute
+import io.github.marckuku.listentime.shared.generated.resources.player_volume_value
 import io.github.marckuku.listentime.shared.generated.resources.setting_language
 import io.github.marckuku.listentime.shared.generated.resources.settings_about
 import io.github.marckuku.listentime.shared.generated.resources.settings_ai_service
@@ -152,6 +165,8 @@ import io.github.marckuku.listentime.shared.listen.SharedAnchorDetailScreen
 import io.github.marckuku.listentime.shared.listen.SharedListenDiscoverScreen
 import io.github.marckuku.listentime.shared.listen.SharedListenPlayerOverlay
 import io.github.marckuku.listentime.shared.listen.SharedPlayerCompanionTab
+import io.github.marckuku.listentime.shared.listen.formatSpeedTag
+import io.github.marckuku.listentime.shared.listen.sharedMusicQualityLabel
 import io.github.marckuku.listentime.shared.music.SharedMusicDetailScreen
 import io.github.marckuku.listentime.shared.music.SharedMusicDetailTarget
 import io.github.marckuku.listentime.shared.music.SharedMusicDiscoverScreen
@@ -171,6 +186,7 @@ import io.github.marckuku.listentime.shared.settings.sharedAiSummaryText
 import io.github.marckuku.listentime.shared.ui.LocalSharedPlaybackRunning
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.LocalSharedTextInputFocusTracker
+import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -474,6 +490,7 @@ fun WindowScope.DesktopAppRoot(
                                         {
                                             SharedListenPlayerOverlay(
                                                 state = nowPlaying,
+                                                graph = graph,
                                                 initialTab = playerInitialTab,
                                                 onDismiss = { onShowPlayerOverlay(false) },
                                                 onTogglePlay = playback::togglePlayPause,
@@ -484,11 +501,19 @@ fun WindowScope.DesktopAppRoot(
                                                 onSeekForward15s = playback::skipForward15s,
                                                 onSeekTo = playback::seekTo,
                                                 onSetSpeed = playback::setSpeed,
+                                                onSetVolume = playback::setVolume,
+                                                onSetMuted = playback::setMuted,
+                                                onSetAlbumSkip = playback::setAlbumSkip,
                                                 onStartSleepMinutes = playback.sleepTimer::start,
                                                 onExtendSleepFiveMin = { playback.sleepTimer.extend(5) },
                                                 onSleepEpisodeEnd = playback.sleepTimer::stopAtEpisodeEnd,
                                                 onCancelSleep = playback.sleepTimer::cancel,
                                                 onSelectQueueIndex = playback::playQueuedIndex,
+                                                onRemoveQueueIndex = playback::removeFromQueue,
+                                                onMoveQueueItem = playback::moveQueueItem,
+                                                onClearQueue = playback::clearQueue,
+                                                onSwitchSongQuality = playback::switchSongQuality,
+                                                onReloadLyrics = playback::reloadLyrics,
                                                 onOpenAlbum = { albumId ->
                                                     onSelectTab(DesktopTab.Discover)
                                                     onPushListenRoute(DesktopListenRoute.AlbumDetail(albumId))
@@ -496,6 +521,14 @@ fun WindowScope.DesktopAppRoot(
                                                 onOpenAccounts = {
                                                     onSelectTab(DesktopTab.Me)
                                                     onSelectMeSection(DesktopMeSection.Listen)
+                                                },
+                                                onOpenMusicArtist = { artist ->
+                                                    onSelectTab(DesktopTab.Music)
+                                                    onPushMusicRoute(DesktopMusicRoute.Detail(SharedMusicDetailTarget.Artist(artist)))
+                                                },
+                                                onOpenMusicAlbum = { album ->
+                                                    onSelectTab(DesktopTab.Music)
+                                                    onPushMusicRoute(DesktopMusicRoute.Detail(SharedMusicDetailTarget.Album(album)))
                                                 },
                                                 isCurrentSongLiked = isCurrentSongLiked,
                                                 onToggleSongLike = {
@@ -509,13 +542,16 @@ fun WindowScope.DesktopAppRoot(
                                 },
                                 wideDock = dockState?.let { activeDock ->
                                     {
+                                        var showDockVolumeMenu by remember { mutableStateOf(false) }
+                                        val activeSongContent = nowPlaying.content as? SharedPlaybackContent.Song
+                                        val isPlayingSong = activeSongContent != null
                                         SharedWidePlaybackDock(
                                             state = activeDock,
                                             artwork = {
                                                 SharedArtworkImage(
                                                     url = nowPlaying.content?.artworkUrl,
                                                     shape = RoundedCornerShape(12.dp),
-                                                    fallbackIcon = if (currentSong != null) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
+                                                    fallbackIcon = if (isPlayingSong) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
                                                     modifier = Modifier.size(44.dp),
                                                 )
                                             },
@@ -526,9 +562,191 @@ fun WindowScope.DesktopAppRoot(
                                             onPrevious = playback::previous,
                                             onTogglePlay = playback::togglePlayPause,
                                             onNext = playback::next,
+                                            onSeekTo = playback::seekTo,
                                             onOpenQueue = {
                                                 playerInitialTab = SharedPlayerCompanionTab.Queue
                                                 onShowPlayerOverlay(true)
+                                            },
+                                            leadingExtra = {
+                                                if (isPlayingSong) {
+                                                    IconButton(
+                                                        onClick = { currentSong?.let { graph.musicLibrary.toggleLike(it) } },
+                                                        modifier = Modifier.size(34.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isCurrentSongLiked) SharedIcons.Filled.Favorite else SharedIcons.Outlined.FavoriteBorder,
+                                                            contentDescription = stringResource(Res.string.music_like),
+                                                            tint = if (isCurrentSongLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                } else {
+                                                    IconButton(
+                                                        onClick = {
+                                                            playerInitialTab = SharedPlayerCompanionTab.Bookmarks
+                                                            onShowPlayerOverlay(true)
+                                                        },
+                                                        modifier = Modifier.size(34.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SharedIcons.Outlined.BookmarkAdd,
+                                                            contentDescription = stringResource(Res.string.player_bookmarks),
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            centerLeftAction = {
+                                                if (isPlayingSong) {
+                                                    IconButton(
+                                                        onClick = playback::cyclePlayMode,
+                                                        modifier = Modifier.size(32.dp),
+                                                    ) {
+                                                        val modeIcon = when (nowPlaying.playMode) {
+                                                            MusicPlayMode.Queue -> SharedIcons.Outlined.Repeat
+                                                            MusicPlayMode.Shuffle -> SharedIcons.Outlined.Shuffle
+                                                            MusicPlayMode.Single -> SharedIcons.Outlined.RepeatOne
+                                                        }
+                                                        Icon(
+                                                            imageVector = modeIcon,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                } else {
+                                                    TextButton(
+                                                        onClick = playback::skipBackward15s,
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "-${PlaybackSkipSeconds}s", // ui-text: data
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            centerRightAction = if (!isPlayingSong) {
+                                                {
+                                                    TextButton(
+                                                        onClick = playback::skipForward15s,
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "+${PlaybackSkipSeconds}s", // ui-text: data
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
+                                            trailingExtra = {
+                                                if (isPlayingSong) {
+                                                    val q = MusicQuality.fromKey(activeSongContent?.qualityKey) ?: graph.musicQuality.play.value
+                                                    SharedSettingsPillButton(
+                                                        label = sharedMusicQualityLabel(q),
+                                                        onClick = {
+                                                            playerInitialTab = SharedPlayerCompanionTab.Lyrics
+                                                            onShowPlayerOverlay(true)
+                                                        },
+                                                    )
+                                                    IconButton(
+                                                        onClick = { windowStore.updateLyrics { it.copy(visible = !it.visible) } },
+                                                        modifier = Modifier.size(34.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SharedIcons.Outlined.Lyrics,
+                                                            contentDescription = stringResource(Res.string.desktop_lyrics_title),
+                                                            tint = if (lyricsState.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                } else {
+                                                    SharedSettingsPillButton(
+                                                        label = stringResource(Res.string.player_speed_value, formatSpeedTag(nowPlaying.speed)),
+                                                        onClick = {
+                                                            playerInitialTab = SharedPlayerCompanionTab.Speed
+                                                            onShowPlayerOverlay(true)
+                                                        },
+                                                    )
+                                                }
+
+                                                IconButton(
+                                                    onClick = {
+                                                        playerInitialTab = SharedPlayerCompanionTab.Sleep
+                                                        onShowPlayerOverlay(true)
+                                                    },
+                                                    modifier = Modifier.size(34.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (nowPlaying.sleepTimer.active) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
+                                                        contentDescription = stringResource(Res.string.player_sleep),
+                                                        tint = if (nowPlaying.sleepTimer.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(19.dp),
+                                                    )
+                                                }
+
+                                                Box {
+                                                    IconButton(
+                                                        onClick = { showDockVolumeMenu = true },
+                                                        modifier = Modifier.size(34.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (nowPlaying.muted) SharedIcons.Outlined.VolumeOff else SharedIcons.Outlined.VolumeUp,
+                                                            contentDescription = stringResource(Res.string.player_volume),
+                                                            tint = if (nowPlaying.muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                    SharedMenu(
+                                                        expanded = showDockVolumeMenu,
+                                                        onDismissRequest = { showDockVolumeMenu = false },
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.width(220.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                            ) {
+                                                                Text(
+                                                                    text = stringResource(Res.string.player_volume),
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    fontWeight = FontWeight.Medium,
+                                                                )
+                                                                Text(
+                                                                    text = stringResource(
+                                                                        Res.string.player_volume_value,
+                                                                        (nowPlaying.volume * 100f).roundToInt().coerceIn(0, 100),
+                                                                    ),
+                                                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                                                    color = MaterialTheme.colorScheme.primary,
+                                                                )
+                                                            }
+                                                            Slider(
+                                                                value = nowPlaying.volume,
+                                                                valueRange = 0f..1f,
+                                                                onValueChange = { playback.setVolume(it) },
+                                                            )
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                            ) {
+                                                                Text(
+                                                                    text = stringResource(Res.string.player_volume_mute),
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                )
+                                                                SharedXmSwitch(
+                                                                    checked = nowPlaying.muted,
+                                                                    onCheckedChange = { playback.setMuted(it) },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             },
                                         )
                                     }
