@@ -50,6 +50,17 @@ data class SharedHttpTtsAudio(
     val contentType: String?,
 )
 
+/** Cross-platform text cleanup rule mirrored from Legado `ReplaceRule`. */
+data class SharedPurifyRule(
+    val id: Long = 0L,
+    val name: String = "",
+    val pattern: String = "",
+    val replacement: String = "",
+    val scope: String? = null,
+    val isEnabled: Boolean = true,
+    val isRegex: Boolean = true,
+)
+
 /**
  * Cross-platform reading & Legado v3 book-source facade consumed by `:sharedUI`.
  * Backed by full `BookManager` on JVM/Android/Desktop and a compile-safe lightweight adapter on iOS.
@@ -63,6 +74,8 @@ interface SharedBookGateway {
     val chapterCacheVersion: StateFlow<Int>
     val purificationEnabled: StateFlow<Boolean>
     val purificationRuleCount: StateFlow<Int>
+    val removeDuplicateTitle: StateFlow<Boolean>
+    val purificationRules: StateFlow<List<SharedPurifyRule>>
 
     fun enabledTextSourcesCount(): Int = sources.value.count { it.enabled && it.isTextSource() }
 
@@ -92,6 +105,7 @@ interface SharedBookGateway {
     ): Result<SharedChapterText>
 
     fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int>
+    suspend fun chapterCacheTotalBytes(): Long
     fun clearChapterCache()
 
     fun getSavedSwitchSources(book: Book): List<SearchBook>
@@ -117,6 +131,10 @@ interface SharedBookGateway {
 
     fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings)
     fun setPurificationEnabled(enabled: Boolean)
+    fun setRemoveDuplicateTitle(enabled: Boolean)
+    fun savePurifyRule(rule: SharedPurifyRule)
+    fun togglePurifyRule(id: Long, enabled: Boolean)
+    fun deletePurifyRule(id: Long)
 
     suspend fun synthesizeHttpTts(
         source: HttpTtsSource,

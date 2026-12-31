@@ -14,6 +14,8 @@ import io.github.marckuku.listentime.shared.backup.SharedBackupGateway
 import io.github.marckuku.listentime.shared.backup.createSharedBackupGateway
 import io.github.marckuku.listentime.shared.book.SharedBookGateway
 import io.github.marckuku.listentime.shared.book.createSharedBookGateway
+import io.github.marckuku.listentime.shared.settings.SharedCacheLimitsStore
+import io.github.marckuku.listentime.shared.settings.SharedContentModulesStore
 import io.github.marckuku.listentime.core.data.AppDirectories
 import io.github.marckuku.listentime.core.data.KeyValueStoreFactory
 import io.github.marckuku.listentime.core.data.createSecureAccountStore
@@ -22,6 +24,7 @@ import io.github.marckuku.listentime.core.download.DownloadStore
 import io.github.marckuku.listentime.core.download.SongSource
 import io.github.marckuku.listentime.core.media.AlbumAudioStore
 import io.github.marckuku.listentime.core.media.AlbumSkipStore
+import io.github.marckuku.listentime.core.media.HistoryUploader
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.MediaStreamCache
 import io.github.marckuku.listentime.core.media.MusicLibrary
@@ -81,6 +84,8 @@ class AppGraph(
     private var shutDown = false
 
     val localeController by lazy { LocaleController(kvFactory.open("app-locale")) }
+    val contentModules by lazy { SharedContentModulesStore(kvFactory.open("content-modules")) }
+    val cacheLimits by lazy { SharedCacheLimitsStore(kvFactory.open("cache-limits")) }
 
     val http by lazy { XmlyHttp() }
     private val quotaClient by lazy { XmlyQuotaClient(http) }
@@ -180,6 +185,7 @@ class AppGraph(
     }
 
     val listens: ListenHistoryStore by lazy { ListenHistoryStore(directories.databasesDir) }
+    val historyUploader: HistoryUploader by lazy { HistoryUploader(directories.databasesDir, accounts, history) }
     val bookmarks: PlaybackBookmarkStore by lazy { PlaybackBookmarkStore(directories.databasesDir) }
     val playbackProgress: PlaybackProgressStore by lazy { PlaybackProgressStore(directories.databasesDir) }
     val albumSkips: AlbumSkipStore by lazy { AlbumSkipStore(kvFactory.open("album-skip")) }
@@ -188,10 +194,16 @@ class AppGraph(
     val playbackSession: PlaybackSessionStore by lazy { PlaybackSessionStore(directories.noBackupDir) }
 
     val episodeStreamCache: MediaStreamCache by lazy {
-        MediaStreamCache(PlatformFiles.join(directories.cacheDir, "episode-stream-cache"))
+        MediaStreamCache(
+            cacheDir = PlatformFiles.join(directories.cacheDir, "episode-stream-cache"),
+            initialMaxBytes = cacheLimits.episodeLimitBytes.value,
+        )
     }
     val musicStreamCache: MediaStreamCache by lazy {
-        MediaStreamCache(PlatformFiles.join(directories.cacheDir, "music-stream-cache"))
+        MediaStreamCache(
+            cacheDir = PlatformFiles.join(directories.cacheDir, "music-stream-cache"),
+            initialMaxBytes = cacheLimits.musicLimitBytes.value,
+        )
     }
 
     val bookRuleEngine: BookRuleEngine by lazy { createBookRuleEngine() }

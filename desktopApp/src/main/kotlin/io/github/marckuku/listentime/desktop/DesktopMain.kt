@@ -57,9 +57,11 @@ import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyr
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_unlock
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_quit
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_show
+import io.github.marckuku.listentime.shared.generated.resources.plugin_from_file
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
+import io.github.marckuku.listentime.shared.settings.SharedContentModule
 import io.github.marckuku.listentime.shared.ui.SharedTextInputFocusTracker
 import java.awt.Desktop
 import java.awt.Dimension
@@ -69,6 +71,7 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.io.FilenameFilter
+import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -131,8 +134,18 @@ fun main() {
 
         var mainWindowVisible by remember { mutableStateOf(true) }
         var mainWindowMinimized by remember { mutableStateOf(false) }
-        var selectedTab by remember { mutableStateOf(DesktopTab.Discover) }
-        var selectedMeSection by remember { mutableStateOf(DesktopMeSection.Desktop) }
+        var selectedTab by remember {
+            val saved = graph.contentModules.lastTab()?.let { name ->
+                DesktopTab.entries.firstOrNull { it.name == name }
+            }
+            val fallback = when (graph.contentModules.state.value.first) {
+                SharedContentModule.Listen -> DesktopTab.Discover
+                SharedContentModule.Music -> DesktopTab.Music
+                SharedContentModule.Book -> DesktopTab.Book
+            }
+            mutableStateOf(saved ?: fallback)
+        }
+        var selectedMeSection by remember { mutableStateOf(DesktopMeSection.Listen) }
         var listenDetailStack by remember { mutableStateOf<List<DesktopListenRoute>>(emptyList()) }
         var musicDetailStack by remember { mutableStateOf<List<DesktopMusicRoute>>(emptyList()) }
         var bookDetailStack by remember { mutableStateOf<List<DesktopBookRoute>>(emptyList()) }
@@ -210,6 +223,28 @@ fun main() {
                 } ?: return@launch
                 val msg = importBookSourceFile(chosen)
                 snackbarHostState.showSnackbar(msg)
+            }
+        }
+
+        fun pickPluginFile(owner: Frame) {
+            uiScope.launch {
+                val dialogTitle = getString(Res.string.plugin_from_file)
+                val chosen = withContext(Dispatchers.IO) {
+                    pickFileWithNativeDialog(owner, dialogTitle, setOf("js"))
+                } ?: return@launch
+                val raw = withContext(Dispatchers.IO) { runCatching { chosen.readText() }.getOrNull() }
+                if (raw != null) {
+                    runCatching { graph.plugins.installFiles(listOf(chosen.name to raw)) }
+                    snackbarHostState.showSnackbar(getString(Res.string.desktop_drop_plugin_ready, chosen.name))
+                }
+            }
+        }
+
+        fun openExternalUrl(url: String) {
+            runCatching {
+                if (Desktop.isDesktopSupported()) {
+                    Desktop.getDesktop().browse(URI(url))
+                }
             }
         }
 
@@ -444,6 +479,7 @@ fun main() {
                 selectedTab = selectedTab,
                 onSelectTab = { nextTab ->
                     selectedTab = nextTab
+                    graph.contentModules.setLastTab(nextTab.name)
                     showPlayerOverlay = false
                     activeReaderSession = null
                 },
@@ -473,6 +509,8 @@ fun main() {
                 readerPageTurnEvent = readerPageTurnEvent,
                 onRequestImportLocalBook = { pickLocalBookFile(window) },
                 onRequestImportBookSourceFile = { pickBookSourceFile(window) },
+                onRequestImportPluginFile = { pickPluginFile(window) },
+                onOpenExternalUrl = ::openExternalUrl,
                 onPickBackupExportPath = {
                     val title = getString(Res.string.backup_save_dialog_title)
                     withContext(Dispatchers.IO) {

@@ -1,0 +1,1082 @@
+package io.github.marckuku.listentime.shared.settings
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.core.book.model.PageAnimMode
+import io.github.marckuku.listentime.core.book.model.ReadMode
+import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
+import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
+import io.github.marckuku.listentime.shared.book.SharedPurifyRule
+import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.action_back
+import io.github.marckuku.listentime.shared.generated.resources.action_cancel
+import io.github.marckuku.listentime.shared.generated.resources.action_clear
+import io.github.marckuku.listentime.shared.generated.resources.action_confirm
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_cover
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_fade
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_none
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_scroll
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_slide
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_font_size
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_keep_screen_on
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_line_spacing
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_auto
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_label
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_single
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_two_page_spread
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_clear_body
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_clear_title
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_concurrency
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_concurrency_value
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_cache_count_zero
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_concurrency_hint
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_immersive
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_offline_cache
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_page_anim
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch_count
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch_hint
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch_off
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_preview_adjust
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_preview_label
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_preview_sample
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_reset_reader
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_section_cache
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_section_layout
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_section_sources
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_show_footer
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_sources_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_sources_hint
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_title
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_auto_next_chapter
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_engine_http
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_engine_system
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_follow_page
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_section
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_pitch
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_settings_title
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_speed
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_http
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_system
+import io.github.marckuku.listentime.shared.generated.resources.purify_default
+import io.github.marckuku.listentime.shared.generated.resources.purify_delete
+import io.github.marckuku.listentime.shared.generated.resources.purify_duplicate
+import io.github.marckuku.listentime.shared.generated.resources.purify_edit
+import io.github.marckuku.listentime.shared.generated.resources.purify_empty
+import io.github.marckuku.listentime.shared.generated.resources.purify_name
+import io.github.marckuku.listentime.shared.generated.resources.purify_new
+import io.github.marckuku.listentime.shared.generated.resources.purify_pattern
+import io.github.marckuku.listentime.shared.generated.resources.purify_regex
+import io.github.marckuku.listentime.shared.generated.resources.purify_replacement
+import io.github.marckuku.listentime.shared.generated.resources.purify_scope
+import io.github.marckuku.listentime.shared.generated.resources.purify_scope_hint
+import io.github.marckuku.listentime.shared.generated.resources.purify_summary
+import io.github.marckuku.listentime.shared.generated.resources.purify_title
+import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear
+import io.github.marckuku.listentime.shared.generated.resources.settings_book_settings
+import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
+import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
+import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceRow
+import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.rememberSharedPageSlideSpec
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedBackTransform
+import io.github.marckuku.listentime.shared.ui.sharedOpenTransform
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+private enum class BookSettingsSubPage {
+    Overview,
+    Sources,
+    Purify,
+    Tts,
+}
+
+private fun PageAnimMode.labelRes(): StringResource = when (this) {
+    PageAnimMode.Cover -> Res.string.book_reader_anim_cover
+    PageAnimMode.Slide -> Res.string.book_reader_anim_slide
+    PageAnimMode.Fade -> Res.string.book_reader_anim_fade
+    PageAnimMode.Scroll -> Res.string.book_reader_anim_scroll
+    PageAnimMode.None -> Res.string.book_reader_anim_none
+}
+
+private fun PageAnimMode.icon(): ImageVector = when (this) {
+    PageAnimMode.Cover -> SharedIcons.Outlined.FlipToFront
+    PageAnimMode.Slide -> SharedIcons.Outlined.ViewCarousel
+    PageAnimMode.Fade -> SharedIcons.Outlined.BlurOn
+    PageAnimMode.Scroll -> SharedIcons.Outlined.SwapVert
+    PageAnimMode.None -> SharedIcons.Outlined.Block
+}
+
+/**
+ * Full Reading settings panel matching Android `BookSettingsScreen`:
+ * Book sources, text cleanup rule manager & editor, Read-aloud/HTTP TTS settings, live typography preview,
+ * 5 page-turn animations, two-page layout, preload & cache concurrency, and chapter cache size/clear.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SharedBookSettingsPanel(
+    graph: AppGraph,
+    onRequestImportSourceFile: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val sources by graph.books.sources.collectAsState()
+    val httpTtsSources by graph.books.httpTtsSources.collectAsState()
+    val settings by graph.books.readerSettings.collectAsState()
+    val purifyEnabled by graph.books.purificationEnabled.collectAsState()
+    val removeDup by graph.books.removeDuplicateTitle.collectAsState()
+    val purifyRules by graph.books.purificationRules.collectAsState()
+    val cacheVersion by graph.books.chapterCacheVersion.collectAsState()
+
+    val scope = rememberCoroutineScope()
+    val animate = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val slideSpec = rememberSharedPageSlideSpec()
+
+    var subPage by rememberSaveable { mutableStateOf(BookSettingsSubPage.Overview) }
+    var cacheBytes by remember { mutableLongStateOf(0L) }
+    var showTypographyDialog by rememberSaveable { mutableStateOf(false) }
+    var showAnimDialog by rememberSaveable { mutableStateOf(false) }
+    var showPrefetchDialog by rememberSaveable { mutableStateOf(false) }
+    var showConcurrencyDialog by rememberSaveable { mutableStateOf(false) }
+    var showClearCacheDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(subPage, cacheVersion) {
+        if (subPage == BookSettingsSubPage.Overview) {
+            cacheBytes = runCatching { graph.books.chapterCacheTotalBytes() }.getOrDefault(0L)
+        }
+    }
+
+    AnimatedContent(
+        targetState = subPage,
+        transitionSpec = {
+            if (!animate) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else if (targetState != BookSettingsSubPage.Overview) {
+                sharedOpenTransform(1, slideSpec, motion.defaultEffectsSpec())
+            } else {
+                sharedBackTransform(1, slideSpec, motion.defaultEffectsSpec())
+            }
+        },
+        modifier = modifier.fillMaxSize(),
+        label = "bookSettingsDrillIn",
+    ) { page ->
+        when (page) {
+            BookSettingsSubPage.Sources -> {
+                SharedBookSourcesScreen(
+                    graph = graph,
+                    onBack = { subPage = BookSettingsSubPage.Overview },
+                    onRequestImportFile = onRequestImportSourceFile,
+                )
+            }
+            BookSettingsSubPage.Purify -> {
+                SharedBookPurifySubPage(
+                    enabled = purifyEnabled,
+                    removeDuplicateTitle = removeDup,
+                    rules = purifyRules,
+                    onBack = { subPage = BookSettingsSubPage.Overview },
+                    onToggleEnabled = graph.books::setPurificationEnabled,
+                    onToggleDuplicate = graph.books::setRemoveDuplicateTitle,
+                    onSaveRule = graph.books::savePurifyRule,
+                    onToggleRule = graph.books::togglePurifyRule,
+                    onDeleteRule = graph.books::deletePurifyRule,
+                )
+            }
+            BookSettingsSubPage.Tts -> {
+                SharedBookTtsSubPage(
+                    settings = settings,
+                    httpSources = httpTtsSources,
+                    onBack = { subPage = BookSettingsSubPage.Overview },
+                    onUpdateSettings = graph.books::updateReaderSettings,
+                )
+            }
+            BookSettingsSubPage.Overview -> {
+                val enabledTextSources = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
+                val activeHttpTts = settings.ttsHttpSourceId?.let { id -> httpTtsSources.firstOrNull { it.id == id } }
+                val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
+                    val spk = activeHttpTts.activeSpeaker()
+                    val name = if (spk != null) "${activeHttpTts.name} · ${spk.speakerName}" else activeHttpTts.name
+                    stringResource(Res.string.book_tts_summary_http, name, settings.ttsSpeechRate)
+                } else {
+                    stringResource(Res.string.book_tts_summary_system, settings.ttsSpeechRate)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.settings_book_settings),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+
+                    SharedSplicedSettingsGroup(label = stringResource(Res.string.book_settings_section_sources)) {
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.LibraryBooks,
+                                tone = SharedSettingsTone.Book,
+                                title = stringResource(Res.string.book_sources_title),
+                                supporting = if (sources.isEmpty()) {
+                                    stringResource(Res.string.book_settings_sources_empty)
+                                } else {
+                                    stringResource(Res.string.book_settings_sources_hint, enabledTextSources, sources.size)
+                                },
+                                showChevron = true,
+                                onClick = { subPage = BookSettingsSubPage.Sources },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.AutoAwesome,
+                                tone = SharedSettingsTone.Book,
+                                title = stringResource(Res.string.purify_title),
+                                supporting = stringResource(
+                                    Res.string.purify_summary,
+                                    purifyRules.count { it.isEnabled },
+                                    purifyRules.size,
+                                ),
+                                showChevron = true,
+                                onClick = { subPage = BookSettingsSubPage.Purify },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Headphones,
+                                tone = SharedSettingsTone.Listen,
+                                title = stringResource(Res.string.book_tts_settings_title),
+                                supporting = ttsSummary,
+                                showChevron = true,
+                                onClick = { subPage = BookSettingsSubPage.Tts },
+                            )
+                        }
+                    }
+
+                    SharedSplicedSettingsGroup(label = stringResource(Res.string.book_settings_section_layout)) {
+                        item { shape ->
+                            SharedReaderLayoutPreviewCard(
+                                shape = shape,
+                                settings = settings,
+                                onAdjust = { showTypographyDialog = true },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = settings.pageAnim.icon(),
+                                tone = SharedSettingsTone.Book,
+                                title = stringResource(Res.string.book_settings_page_anim),
+                                endValue = stringResource(settings.pageAnim.labelRes()),
+                                showDropdownCaret = true,
+                                onClick = { showAnimDialog = true },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.MenuBook,
+                                tone = SharedSettingsTone.Book,
+                                title = stringResource(Res.string.book_reader_two_page_label),
+                                trailing = {
+                                    Box(Modifier.width(236.dp)) {
+                                        SharedSlidingSegments(
+                                            labels = listOf(
+                                                stringResource(Res.string.book_reader_two_page_auto),
+                                                stringResource(Res.string.book_reader_two_page_single),
+                                                stringResource(Res.string.book_reader_two_page_spread),
+                                            ),
+                                            selected = when (settings.twoPageMode) {
+                                                ReaderTwoPageMode.Auto -> 0
+                                                ReaderTwoPageMode.Single -> 1
+                                                ReaderTwoPageMode.Always -> 2
+                                            },
+                                            onSelect = { idx ->
+                                                graph.books.updateReaderSettings {
+                                                    it.copy(
+                                                        twoPageMode = when (idx) {
+                                                            0 -> ReaderTwoPageMode.Auto
+                                                            1 -> ReaderTwoPageMode.Single
+                                                            else -> ReaderTwoPageMode.Always
+                                                        },
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Info,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.book_settings_show_footer),
+                                checked = settings.showFooterInfo,
+                                onClick = { graph.books.updateReaderSettings { it.copy(showFooterInfo = !it.showFooterInfo) } },
+                                trailing = {
+                                    SharedXmSwitch(
+                                        checked = settings.showFooterInfo,
+                                        onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(showFooterInfo = on) } },
+                                    )
+                                },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.LightMode,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.book_reader_keep_screen_on),
+                                checked = settings.keepScreenOn,
+                                onClick = { graph.books.updateReaderSettings { it.copy(keepScreenOn = !it.keepScreenOn) } },
+                                trailing = {
+                                    SharedXmSwitch(
+                                        checked = settings.keepScreenOn,
+                                        onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(keepScreenOn = on) } },
+                                    )
+                                },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Tune,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.book_settings_immersive),
+                                checked = settings.immersiveStatusBar,
+                                onClick = { graph.books.updateReaderSettings { it.copy(immersiveStatusBar = !it.immersiveStatusBar) } },
+                                trailing = {
+                                    SharedXmSwitch(
+                                        checked = settings.immersiveStatusBar,
+                                        onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(immersiveStatusBar = on) } },
+                                    )
+                                },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.RestartAlt,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.book_settings_reset_reader),
+                                onClick = {
+                                    graph.books.updateReaderSettings { cur ->
+                                        ReaderSettings(
+                                            theme = cur.theme,
+                                            activePresetId = cur.activePresetId,
+                                            themePresets = cur.themePresets,
+                                            pageAnim = cur.pageAnim,
+                                            readMode = cur.readMode,
+                                            twoPageMode = cur.twoPageMode,
+                                            keepScreenOn = cur.keepScreenOn,
+                                            immersiveStatusBar = cur.immersiveStatusBar,
+                                            prefetchChapterCount = cur.prefetchChapterCount,
+                                            cacheConcurrency = cur.cacheConcurrency,
+                                            ttsEngineType = cur.ttsEngineType,
+                                            ttsHttpSourceId = cur.ttsHttpSourceId,
+                                            ttsSpeechRate = cur.ttsSpeechRate,
+                                            ttsPitch = cur.ttsPitch,
+                                            ttsAutoNextChapter = cur.ttsAutoNextChapter,
+                                            ttsFollowPage = cur.ttsFollowPage,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    SharedSplicedSettingsGroup(label = stringResource(Res.string.book_settings_section_cache)) {
+                        item { shape ->
+                            val prefetchLabel = if (settings.prefetchChapterCount <= 0) {
+                                stringResource(Res.string.book_settings_prefetch_off)
+                            } else {
+                                stringResource(Res.string.book_settings_prefetch_count, settings.prefetchChapterCount)
+                            }
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Downloading,
+                                tone = SharedSettingsTone.Amber,
+                                title = stringResource(Res.string.book_settings_prefetch),
+                                supporting = stringResource(Res.string.book_settings_prefetch_hint),
+                                endValue = prefetchLabel,
+                                showDropdownCaret = true,
+                                onClick = { showPrefetchDialog = true },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Speed,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.book_settings_cache_concurrency),
+                                supporting = stringResource(Res.string.book_settings_concurrency_hint),
+                                endValue = stringResource(
+                                    Res.string.book_settings_cache_concurrency_value,
+                                    settings.cacheConcurrency.coerceIn(1, 8),
+                                ),
+                                showDropdownCaret = true,
+                                onClick = { showConcurrencyDialog = true },
+                            )
+                        }
+                        item { shape ->
+                            val hasCache = cacheBytes > 0L
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Storage,
+                                tone = SharedSettingsTone.Danger,
+                                title = stringResource(Res.string.book_settings_offline_cache),
+                                supporting = if (hasCache) {
+                                    formatStorageSize(cacheBytes)
+                                } else {
+                                    stringResource(Res.string.book_settings_cache_count_zero)
+                                },
+                                enabled = hasCache,
+                                onClick = if (hasCache) ({ showClearCacheDialog = true }) else null,
+                                trailing = {
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.settings_action_clear),
+                                        danger = true,
+                                        enabled = hasCache,
+                                        onClick = { showClearCacheDialog = true },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTypographyDialog) {
+        XmAlertDialog(
+            onDismissRequest = { showTypographyDialog = false },
+            title = { Text(stringResource(Res.string.book_settings_section_layout)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val fontSizeLabel = stringResource(Res.string.book_reader_font_size)
+                    val fontSizeValue = "${settings.fontSizeSp.toInt()} sp"
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = fontSizeLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(text = fontSizeValue, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(
+                        value = settings.fontSizeSp,
+                        onValueChange = { next ->
+                            graph.books.updateReaderSettings { it.copy(fontSizeSp = next.coerceIn(12f, 32f)) }
+                        },
+                        valueRange = 12f..32f,
+                    )
+                    val lineSpacingLabel = stringResource(Res.string.book_reader_line_spacing)
+                    val lineSpacingValue = "${formatOneDecimalLocal(settings.lineHeightMultiplier.toDouble())}×"
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = lineSpacingLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(text = lineSpacingValue, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(
+                        value = settings.lineHeightMultiplier,
+                        onValueChange = { next ->
+                            graph.books.updateReaderSettings { it.copy(lineHeightMultiplier = next.coerceIn(1.2f, 2.4f)) }
+                        },
+                        valueRange = 1.2f..2.4f,
+                    )
+                }
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_confirm),
+                    primary = true,
+                    onClick = { showTypographyDialog = false },
+                )
+            },
+        )
+    }
+
+    if (showAnimDialog) {
+        SharedSettingsChoiceDialog(
+            title = stringResource(Res.string.book_settings_page_anim),
+            options = PageAnimMode.entries.map { mode ->
+                SharedChoiceOption(
+                    value = mode,
+                    label = stringResource(mode.labelRes()),
+                    icon = mode.icon(),
+                )
+            },
+            selected = settings.pageAnim,
+            onSelect = { mode ->
+                graph.books.updateReaderSettings {
+                    it.copy(
+                        pageAnim = mode,
+                        readMode = if (mode == PageAnimMode.Scroll) ReadMode.Scroll else ReadMode.Paged,
+                    )
+                }
+            },
+            onDismiss = { showAnimDialog = false },
+        )
+    }
+
+    if (showPrefetchDialog) {
+        val options = listOf(0, 1, 3, 5, 10, 20)
+        SharedSettingsChoiceDialog(
+            title = stringResource(Res.string.book_settings_prefetch),
+            supporting = stringResource(Res.string.book_settings_prefetch_hint),
+            options = options.map { count ->
+                val label = if (count == 0) {
+                    stringResource(Res.string.book_settings_prefetch_off)
+                } else {
+                    stringResource(Res.string.book_settings_prefetch_count, count)
+                }
+                SharedChoiceOption(value = count, label = label)
+            },
+            selected = settings.prefetchChapterCount,
+            tabular = true,
+            onSelect = { count -> graph.books.updateReaderSettings { it.copy(prefetchChapterCount = count) } },
+            onDismiss = { showPrefetchDialog = false },
+        )
+    }
+
+    if (showConcurrencyDialog) {
+        val options = listOf(1, 2, 4, 6, 8)
+        SharedSettingsChoiceDialog(
+            title = stringResource(Res.string.book_settings_cache_concurrency),
+            supporting = stringResource(Res.string.book_settings_concurrency_hint),
+            options = options.map { count ->
+                SharedChoiceOption(
+                    value = count,
+                    label = stringResource(Res.string.book_settings_cache_concurrency_value, count),
+                )
+            },
+            selected = settings.cacheConcurrency.coerceIn(1, 8),
+            tabular = true,
+            onSelect = { count -> graph.books.updateReaderSettings { it.copy(cacheConcurrency = count) } },
+            onDismiss = { showConcurrencyDialog = false },
+        )
+    }
+
+    if (showClearCacheDialog) {
+        val sizeText = formatStorageSize(cacheBytes)
+        XmAlertDialog(
+            onDismissRequest = { showClearCacheDialog = false },
+            title = { Text(stringResource(Res.string.book_settings_cache_clear_title)) },
+            text = { Text(stringResource(Res.string.book_settings_cache_clear_body, sizeText)) },
+            dismissButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    onClick = { showClearCacheDialog = false },
+                )
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_clear),
+                    danger = true,
+                    onClick = {
+                        showClearCacheDialog = false
+                        scope.launch {
+                            graph.books.clearChapterCache()
+                            cacheBytes = 0L
+                        }
+                    },
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun SharedReaderLayoutPreviewCard(
+    shape: Shape,
+    settings: ReaderSettings,
+    onAdjust: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val preset = remember(settings.activePresetId, settings.themePresets) {
+        settings.activePreset()
+    }
+    val isDark = scheme.background.luminance() < 0.5f
+    val paperBg = if (preset == null) {
+        if (isDark) Color(0xFF16191D) else Color(0xFFF8F9FA)
+    } else {
+        Color(preset.bgColor.toInt())
+    }
+    val paperText = if (preset == null) {
+        if (isDark) Color(0xFFE6E9EE) else Color(0xFF1B1F23)
+    } else {
+        Color(preset.textColor.toInt())
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = palette.cardSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sharedQuietClickable(onClick = onAdjust)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.book_settings_preview_label),
+                    fontSize = 12.5.sp,
+                    color = scheme.onSurfaceVariant,
+                )
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.book_settings_preview_adjust),
+                    onClick = onAdjust,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(paperBg)
+                    .border(
+                        width = 1.dp,
+                        color = scheme.outlineVariant.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                val previewSize = settings.fontSizeSp.coerceIn(12f, 24f)
+                Text(
+                    text = stringResource(Res.string.book_settings_preview_sample),
+                    color = paperText,
+                    fontSize = previewSize.sp,
+                    lineHeight = (previewSize * settings.lineHeightMultiplier).sp,
+                    letterSpacing = settings.letterSpacingEm.em,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedBookPurifySubPage(
+    enabled: Boolean,
+    removeDuplicateTitle: Boolean,
+    rules: List<SharedPurifyRule>,
+    onBack: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onToggleDuplicate: (Boolean) -> Unit,
+    onSaveRule: (SharedPurifyRule) -> Unit,
+    onToggleRule: (Long, Boolean) -> Unit,
+    onDeleteRule: (Long) -> Unit,
+) {
+    var editingRule by remember { mutableStateOf<SharedPurifyRule?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SharedTopGlassIconButton(
+                icon = SharedIcons.Outlined.ArrowBack,
+                contentDescription = stringResource(Res.string.action_back),
+                onClick = onBack,
+            )
+            Text(
+                text = stringResource(Res.string.purify_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.purify_new),
+                primary = true,
+                onClick = { editingRule = SharedPurifyRule() },
+            )
+        }
+
+        SharedSplicedSettingsGroup {
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.AutoAwesome,
+                    tone = SharedSettingsTone.Book,
+                    title = stringResource(Res.string.purify_default),
+                    checked = enabled,
+                    onClick = { onToggleEnabled(!enabled) },
+                    trailing = { SharedXmSwitch(checked = enabled, onCheckedChange = onToggleEnabled) },
+                )
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.DoneAll,
+                    tone = SharedSettingsTone.Neutral,
+                    title = stringResource(Res.string.purify_duplicate),
+                    checked = removeDuplicateTitle,
+                    onClick = { onToggleDuplicate(!removeDuplicateTitle) },
+                    trailing = { SharedXmSwitch(checked = removeDuplicateTitle, onCheckedChange = onToggleDuplicate) },
+                )
+            }
+        }
+
+        if (rules.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.purify_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+            )
+        } else {
+            SharedSplicedSettingsGroup {
+                rules.forEach { rule ->
+                    item { shape ->
+                        SharedSplicedSettingsRow(
+                            shape = shape,
+                            title = rule.name.ifBlank { rule.pattern },
+                            supporting = rule.pattern,
+                            onClick = { editingRule = rule },
+                            trailing = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    IconButton(onClick = { onDeleteRule(rule.id) }) {
+                                        Icon(
+                                            imageVector = SharedIcons.Outlined.Delete,
+                                            contentDescription = stringResource(Res.string.purify_delete),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    SharedXmSwitch(
+                                        checked = rule.isEnabled,
+                                        onCheckedChange = { onToggleRule(rule.id, it) },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    editingRule?.let { initial ->
+        var name by remember(initial) { mutableStateOf(initial.name) }
+        var pattern by remember(initial) { mutableStateOf(initial.pattern) }
+        var replacement by remember(initial) { mutableStateOf(initial.replacement) }
+        var scopeText by remember(initial) { mutableStateOf(initial.scope.orEmpty()) }
+        var isRegex by remember(initial) { mutableStateOf(initial.isRegex) }
+        val patternValid = pattern.isNotEmpty() && (!isRegex || runCatching { Regex(pattern) }.isSuccess)
+
+        XmAlertDialog(
+            onDismissRequest = { editingRule = null },
+            title = {
+                Text(
+                    stringResource(if (initial.id == 0L) Res.string.purify_new else Res.string.purify_edit),
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SharedXmTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = stringResource(Res.string.purify_name),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SharedXmTextField(
+                        value = pattern,
+                        onValueChange = { pattern = it },
+                        label = stringResource(Res.string.purify_pattern),
+                        isError = pattern.isNotEmpty() && !patternValid,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SharedXmTextField(
+                        value = replacement,
+                        onValueChange = { replacement = it },
+                        label = stringResource(Res.string.purify_replacement),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SharedXmTextField(
+                        value = scopeText,
+                        onValueChange = { scopeText = it },
+                        label = stringResource(Res.string.purify_scope),
+                        placeholder = stringResource(Res.string.purify_scope_hint),
+                        imeAction = ImeAction.Done,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.purify_regex),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        SharedXmSwitch(checked = isRegex, onCheckedChange = { isRegex = it })
+                    }
+                }
+            },
+            dismissButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    onClick = { editingRule = null },
+                )
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_confirm),
+                    primary = true,
+                    enabled = patternValid,
+                    onClick = {
+                        onSaveRule(
+                            initial.copy(
+                                name = name.trim(),
+                                pattern = pattern,
+                                replacement = replacement,
+                                scope = scopeText.trim().takeIf { it.isNotEmpty() },
+                                isRegex = isRegex,
+                            ),
+                        )
+                        editingRule = null
+                    },
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun SharedBookTtsSubPage(
+    settings: ReaderSettings,
+    httpSources: List<io.github.marckuku.listentime.core.book.model.HttpTtsSource>,
+    onBack: () -> Unit,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
+    val palette = rememberSharedSettingsPalette()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SharedTopGlassIconButton(
+                icon = SharedIcons.Outlined.ArrowBack,
+                contentDescription = stringResource(Res.string.action_back),
+                onClick = onBack,
+            )
+            Text(
+                text = stringResource(Res.string.book_tts_settings_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        SharedSplicedSettingsGroup {
+            item { shape ->
+                Surface(shape = shape, color = palette.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Box(Modifier.padding(14.dp)) {
+                        SharedSlidingSegments(
+                            labels = listOf(
+                                stringResource(Res.string.book_tts_engine_system),
+                                stringResource(Res.string.book_tts_engine_http),
+                            ),
+                            selected = if (settings.ttsEngineType == TtsEngineType.System) 0 else 1,
+                            onSelect = { idx ->
+                                onUpdateSettings {
+                                    it.copy(
+                                        ttsEngineType = if (idx == 0) TtsEngineType.System else TtsEngineType.Http,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            item { shape ->
+                Surface(shape = shape, color = palette.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val ttsSpeedLabel = stringResource(Res.string.book_tts_speed)
+                        val ttsSpeedValue = "${formatOneDecimalLocal(settings.ttsSpeechRate.toDouble())}×"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(text = ttsSpeedLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(text = ttsSpeedValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        }
+                        Slider(
+                            value = settings.ttsSpeechRate,
+                            onValueChange = { r -> onUpdateSettings { it.copy(ttsSpeechRate = r.coerceIn(0.5f, 3.0f)) } },
+                            valueRange = 0.5f..3.0f,
+                        )
+                        val ttsPitchLabel = stringResource(Res.string.book_tts_pitch)
+                        val ttsPitchValue = "${formatOneDecimalLocal(settings.ttsPitch.toDouble())}×"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(text = ttsPitchLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(text = ttsPitchValue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        }
+                        Slider(
+                            value = settings.ttsPitch,
+                            onValueChange = { p -> onUpdateSettings { it.copy(ttsPitch = p.coerceIn(0.5f, 2.0f)) } },
+                            valueRange = 0.5f..2.0f,
+                        )
+                    }
+                }
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.Tune,
+                    tone = SharedSettingsTone.Neutral,
+                    title = stringResource(Res.string.book_tts_auto_next_chapter),
+                    checked = settings.ttsAutoNextChapter,
+                    onClick = { onUpdateSettings { it.copy(ttsAutoNextChapter = !it.ttsAutoNextChapter) } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = settings.ttsAutoNextChapter,
+                            onCheckedChange = { on -> onUpdateSettings { it.copy(ttsAutoNextChapter = on) } },
+                        )
+                    },
+                )
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
+                    icon = SharedIcons.Outlined.MenuBook,
+                    tone = SharedSettingsTone.Neutral,
+                    title = stringResource(Res.string.book_tts_follow_page),
+                    checked = settings.ttsFollowPage,
+                    onClick = { onUpdateSettings { it.copy(ttsFollowPage = !it.ttsFollowPage) } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = settings.ttsFollowPage,
+                            onCheckedChange = { on -> onUpdateSettings { it.copy(ttsFollowPage = on) } },
+                        )
+                    },
+                )
+            }
+        }
+
+        SharedSplicedSettingsGroup(label = stringResource(Res.string.book_tts_http_section)) {
+            if (httpSources.isEmpty()) {
+                item { shape ->
+                    SharedSplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(Res.string.book_tts_http_empty),
+                    )
+                }
+            } else {
+                httpSources.forEach { src ->
+                    item { shape ->
+                        Surface(shape = shape, color = palette.cardSurface, modifier = Modifier.fillMaxWidth()) {
+                            SharedSettingsChoiceRow(
+                                label = src.name,
+                                selected = settings.ttsHttpSourceId == src.id,
+                                onClick = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            ttsEngineType = TtsEngineType.Http,
+                                            ttsHttpSourceId = src.id,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatOneDecimalLocal(value: Double): String {
+    val rounded = kotlin.math.round(value * 10.0).toLong()
+    val whole = rounded / 10L
+    val frac = kotlin.math.abs(rounded % 10L)
+    return "$whole.$frac"
+}

@@ -25,6 +25,8 @@ private class IosSharedBookGateway : SharedBookGateway {
     private val mutableCacheVersion = MutableStateFlow(0)
     private val mutablePurify = MutableStateFlow(true)
     private val mutablePurifyCount = MutableStateFlow(0)
+    private val mutableRemoveDup = MutableStateFlow(true)
+    private val mutablePurifyRules = MutableStateFlow<List<SharedPurifyRule>>(emptyList())
 
     override val sources: StateFlow<List<BookSource>> = mutableSources.asStateFlow()
     override val httpTtsSources: StateFlow<List<HttpTtsSource>> = mutableHttpTts.asStateFlow()
@@ -34,6 +36,8 @@ private class IosSharedBookGateway : SharedBookGateway {
     override val chapterCacheVersion: StateFlow<Int> = mutableCacheVersion.asStateFlow()
     override val purificationEnabled: StateFlow<Boolean> = mutablePurify.asStateFlow()
     override val purificationRuleCount: StateFlow<Int> = mutablePurifyCount.asStateFlow()
+    override val removeDuplicateTitle: StateFlow<Boolean> = mutableRemoveDup.asStateFlow()
+    override val purificationRules: StateFlow<List<SharedPurifyRule>> = mutablePurifyRules.asStateFlow()
 
     override fun importSourcesFromText(rawJson: String): BookSourceImportResult {
         val parsed = runCatching { BookSource.parseList(rawJson) }.getOrDefault(emptyList())
@@ -94,6 +98,8 @@ private class IosSharedBookGateway : SharedBookGateway {
 
     override fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> = emptySet()
 
+    override suspend fun chapterCacheTotalBytes(): Long = 0L
+
     override fun clearChapterCache() {
         mutableCacheVersion.value++
     }
@@ -144,6 +150,35 @@ private class IosSharedBookGateway : SharedBookGateway {
 
     override fun setPurificationEnabled(enabled: Boolean) {
         mutablePurify.value = enabled
+    }
+
+    override fun setRemoveDuplicateTitle(enabled: Boolean) {
+        mutableRemoveDup.value = enabled
+    }
+
+    override fun savePurifyRule(rule: SharedPurifyRule) {
+        val nextId = if (rule.id == 0L) (mutablePurifyRules.value.maxOfOrNull { it.id } ?: 0L) + 1L else rule.id
+        val normalized = rule.copy(id = nextId)
+        val existing = mutablePurifyRules.value
+        val updated = if (existing.any { it.id == nextId }) {
+            existing.map { if (it.id == nextId) normalized else it }
+        } else {
+            existing + normalized
+        }
+        mutablePurifyRules.value = updated
+        mutablePurifyCount.value = updated.count { it.isEnabled }
+    }
+
+    override fun togglePurifyRule(id: Long, enabled: Boolean) {
+        val updated = mutablePurifyRules.value.map { if (it.id == id) it.copy(isEnabled = enabled) else it }
+        mutablePurifyRules.value = updated
+        mutablePurifyCount.value = updated.count { it.isEnabled }
+    }
+
+    override fun deletePurifyRule(id: Long) {
+        val updated = mutablePurifyRules.value.filterNot { it.id == id }
+        mutablePurifyRules.value = updated
+        mutablePurifyCount.value = updated.count { it.isEnabled }
     }
 
     override suspend fun synthesizeHttpTts(

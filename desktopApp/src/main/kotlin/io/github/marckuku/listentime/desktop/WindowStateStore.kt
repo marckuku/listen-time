@@ -133,6 +133,11 @@ class DesktopWindowStore(private val store: KeyValueStore) {
     private val mutableOledBlack = MutableStateFlow(store.getBoolean(KeyOledBlack, false))
     val oledBlack: StateFlow<Boolean> = mutableOledBlack.asStateFlow()
 
+    private val mutableTextScale = MutableStateFlow(
+        store.getString(KeyTextScale, null)?.toFloatOrNull()?.coerceIn(0.8f, 1.5f) ?: 1f,
+    )
+    val textScale: StateFlow<Float> = mutableTextScale.asStateFlow()
+
     private val mutableLyrics = MutableStateFlow(loadLyricsState())
     val lyrics: StateFlow<DesktopLyricsState> = mutableLyrics.asStateFlow()
 
@@ -179,6 +184,12 @@ class DesktopWindowStore(private val store: KeyValueStore) {
         store.edit { putBoolean(KeyOledBlack, enabled) }
     }
 
+    fun setTextScale(scale: Float) {
+        val safe = scale.coerceIn(0.8f, 1.5f)
+        mutableTextScale.value = safe
+        store.edit { putString(KeyTextScale, safe.toString()) }
+    }
+
     fun updateLyrics(transform: (DesktopLyricsState) -> DesktopLyricsState) {
         val next = transform(mutableLyrics.value).let {
             it.copy(fontSizeSp = it.fontSizeSp.coerceIn(14, 34))
@@ -211,6 +222,7 @@ class DesktopWindowStore(private val store: KeyValueStore) {
         const val KeyThemeMode = "theme_mode"
         const val KeySeedColor = "seed_color"
         const val KeyOledBlack = "oled_black"
+        const val KeyTextScale = "text_scale"
         const val KeyLyricsVisible = "lyrics_visible"
         const val KeyLyricsLocked = "lyrics_locked"
         const val KeyLyricsFontSize = "lyrics_font_sp"

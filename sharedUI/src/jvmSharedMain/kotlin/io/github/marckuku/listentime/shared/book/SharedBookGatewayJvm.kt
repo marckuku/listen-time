@@ -11,6 +11,7 @@ import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.store.ReplaceRule
 import io.github.marckuku.listentime.core.data.AppDirectories
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 
 /** Full Legado v3 JVM/Android/Desktop gateway delegating directly to [BookManager]. */
 class JvmSharedBookGateway(
@@ -46,6 +48,40 @@ class JvmSharedBookGateway(
             stateScope,
             SharingStarted.Eagerly,
             manager.replaceRules.state.value.rules.count { it.isEnabled },
+        )
+
+    override val removeDuplicateTitle: StateFlow<Boolean> = manager.replaceRules.state
+        .map { it.removeDuplicateTitle }
+        .stateIn(stateScope, SharingStarted.Eagerly, manager.replaceRules.state.value.removeDuplicateTitle)
+
+    override val purificationRules: StateFlow<List<SharedPurifyRule>> = manager.replaceRules.state
+        .map { state ->
+            state.rules.map { r ->
+                SharedPurifyRule(
+                    id = r.id,
+                    name = r.name,
+                    pattern = r.pattern,
+                    replacement = r.replacement,
+                    scope = r.scope,
+                    isEnabled = r.isEnabled,
+                    isRegex = r.isRegex,
+                )
+            }
+        }
+        .stateIn(
+            stateScope,
+            SharingStarted.Eagerly,
+            manager.replaceRules.state.value.rules.map { r ->
+                SharedPurifyRule(
+                    id = r.id,
+                    name = r.name,
+                    pattern = r.pattern,
+                    replacement = r.replacement,
+                    scope = r.scope,
+                    isEnabled = r.isEnabled,
+                    isRegex = r.isRegex,
+                )
+            },
         )
 
     override fun importSourcesFromText(rawJson: String): BookSourceImportResult =
@@ -121,6 +157,10 @@ class JvmSharedBookGateway(
     override fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> =
         manager.cachedChapterIndices(bookUrl, chapters)
 
+    override suspend fun chapterCacheTotalBytes(): Long = withContext(Dispatchers.IO) {
+        manager.chapterCache.totalSizeBytes()
+    }
+
     override fun clearChapterCache() = manager.chapterCache.clearAll()
 
     override fun getSavedSwitchSources(book: Book): List<SearchBook> = manager.getSavedSwitchSources(book)
@@ -154,6 +194,54 @@ class JvmSharedBookGateway(
 
     override fun setPurificationEnabled(enabled: Boolean) {
         manager.replaceRules.update { it.copy(enabled = enabled) }
+    }
+
+    override fun setRemoveDuplicateTitle(enabled: Boolean) {
+        manager.replaceRules.update { it.copy(removeDuplicateTitle = enabled) }
+    }
+
+    override fun savePurifyRule(rule: SharedPurifyRule) {
+        manager.replaceRules.update { current ->
+            val target = if (rule.id != 0L) {
+                ReplaceRule(
+                    id = rule.id,
+                    name = rule.name,
+                    pattern = rule.pattern,
+                    replacement = rule.replacement,
+                    scope = rule.scope?.takeIf { it.isNotBlank() },
+                    isEnabled = rule.isEnabled,
+                    isRegex = rule.isRegex,
+                )
+            } else {
+                ReplaceRule(
+                    name = rule.name,
+                    pattern = rule.pattern,
+                    replacement = rule.replacement,
+                    scope = rule.scope?.takeIf { it.isNotBlank() },
+                    isEnabled = rule.isEnabled,
+                    isRegex = rule.isRegex,
+                )
+            }
+            val exists = current.rules.any { it.id == target.id }
+            val nextRules = if (exists) {
+                current.rules.map { if (it.id == target.id) target else it }
+            } else {
+                current.rules + target
+            }
+            current.ordered(nextRules)
+        }
+    }
+
+    override fun togglePurifyRule(id: Long, enabled: Boolean) {
+        manager.replaceRules.update { current ->
+            current.copy(rules = current.rules.map { if (it.id == id) it.copy(isEnabled = enabled) else it })
+        }
+    }
+
+    override fun deletePurifyRule(id: Long) {
+        manager.replaceRules.update { current ->
+            current.ordered(current.rules.filterNot { it.id == id })
+        }
     }
 
     override suspend fun synthesizeHttpTts(

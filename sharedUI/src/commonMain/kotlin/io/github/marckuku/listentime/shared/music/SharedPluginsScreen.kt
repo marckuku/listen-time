@@ -65,6 +65,7 @@ import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_netw
 import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_parse
 import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_protocol_disabled
 import io.github.marckuku.listentime.shared.generated.resources.plugin_fail_unknown
+import io.github.marckuku.listentime.shared.generated.resources.plugin_from_file
 import io.github.marckuku.listentime.shared.generated.resources.plugin_from_link
 import io.github.marckuku.listentime.shared.generated.resources.plugin_install
 import io.github.marckuku.listentime.shared.generated.resources.plugin_install_summary
@@ -102,6 +103,7 @@ import org.jetbrains.compose.resources.stringResource
 fun SharedPluginsScreen(
     graph: AppGraph,
     onBack: (() -> Unit)? = null,
+    onRequestImportFile: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val pluginsState by graph.plugins.plugins.collectAsState()
@@ -181,6 +183,16 @@ fun SharedPluginsScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
+            if (onRequestImportFile != null) {
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = onRequestImportFile,
+                ) {
+                    Icon(SharedIcons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(Res.string.plugin_from_file))
+                }
+            }
             OutlinedButton(
                 enabled = !busy && !pluginsState.isNullOrEmpty(),
                 onClick = {
