@@ -257,6 +257,47 @@ internal object MacObjC {
         }
     }
 
+    private val msgSendBool0Handle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_msgSend",
+                FunctionDescriptor.of(ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+            )
+        }
+    }
+
+    private val msgSendBool1Handle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_msgSend",
+                FunctionDescriptor.of(
+                    ValueLayout.JAVA_BYTE,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                ),
+            )
+        }
+    }
+
+    private val msgSendVoidPtrPtrBoolHandle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_msgSend",
+                FunctionDescriptor.ofVoid(
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_BYTE,
+                ),
+            )
+        }
+    }
+
     private val msgSendCmTime0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
@@ -395,6 +436,35 @@ internal object MacObjC {
         if (target == MemorySegment.NULL) return 0L
         val handle = msgSendLong0Handle ?: return 0L
         return handle.invoke(target, sel(selector)) as Long
+    }
+
+    fun sendBool(target: MemorySegment, selector: String): Boolean {
+        if (target == MemorySegment.NULL) return false
+        val handle = msgSendBool0Handle ?: return false
+        return (handle.invoke(target, sel(selector)) as Byte).toInt() != 0
+    }
+
+    fun sendBool(target: MemorySegment, selector: String, arg1: MemorySegment): Boolean {
+        if (target == MemorySegment.NULL) return false
+        val handle = msgSendBool1Handle ?: return false
+        return (handle.invoke(target, sel(selector), arg1) as Byte).toInt() != 0
+    }
+
+    fun performOnMainThread(
+        target: MemorySegment,
+        selector: String,
+        arg: MemorySegment = MemorySegment.NULL,
+        waitUntilDone: Boolean = false,
+    ): Boolean {
+        if (target == MemorySegment.NULL) return false
+        val handle = msgSendVoidPtrPtrBoolHandle ?: return false
+        val actionSel = sel(selector)
+        if (actionSel == MemorySegment.NULL) return false
+        val performSel = sel("performSelectorOnMainThread:withObject:waitUntilDone:")
+        if (performSel == MemorySegment.NULL) return false
+        val waitByte: Byte = if (waitUntilDone) 1 else 0
+        handle.invoke(target, performSel, actionSel, arg, waitByte)
+        return true
     }
 
     fun sendCmTimeSeconds(target: MemorySegment, selector: String): Double? {
