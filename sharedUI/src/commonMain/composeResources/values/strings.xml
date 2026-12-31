@@ -1790,4 +1790,11 @@
     <string name="book_reader_scroll_end">Reached the latest chapter</string>
     <string name="book_reader_desktop_shortcuts">Arrows/Space/Wheel to turn · T chapters · A style · R listen · D day/night · B bookmark · Cmd/Ctrl +/- font · Esc close</string>
     <string name="book_reader_theme_delete">Delete theme</string>
+    <string name="book_sources_edit">Edit source</string>
+    <string name="book_sources_remove_failed">Delete failed (%1$d)</string>
+    <string name="book_shelf_sort_recent">Recent</string>
+    <string name="book_shelf_sort_title">Title</string>
+    <string name="book_shelf_sort_added">Added</string>
+    <string name="book_detail_latest_chapter">Latest: %1$s</string>
+    <string name="batch_invert_selection">Invert</string>
 </resources>

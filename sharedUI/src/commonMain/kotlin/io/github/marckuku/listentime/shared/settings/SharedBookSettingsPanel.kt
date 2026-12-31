@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -111,14 +113,20 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_setting
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_speed
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_http
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_summary_system
+import io.github.marckuku.listentime.shared.generated.resources.purify_after
+import io.github.marckuku.listentime.shared.generated.resources.purify_before
 import io.github.marckuku.listentime.shared.generated.resources.purify_default
 import io.github.marckuku.listentime.shared.generated.resources.purify_delete
 import io.github.marckuku.listentime.shared.generated.resources.purify_duplicate
 import io.github.marckuku.listentime.shared.generated.resources.purify_edit
 import io.github.marckuku.listentime.shared.generated.resources.purify_empty
+import io.github.marckuku.listentime.shared.generated.resources.purify_export_rules
+import io.github.marckuku.listentime.shared.generated.resources.purify_import
+import io.github.marckuku.listentime.shared.generated.resources.purify_input
 import io.github.marckuku.listentime.shared.generated.resources.purify_name
 import io.github.marckuku.listentime.shared.generated.resources.purify_new
 import io.github.marckuku.listentime.shared.generated.resources.purify_pattern
+import io.github.marckuku.listentime.shared.generated.resources.purify_preview
 import io.github.marckuku.listentime.shared.generated.resources.purify_regex
 import io.github.marckuku.listentime.shared.generated.resources.purify_replacement
 import io.github.marckuku.listentime.shared.generated.resources.purify_scope
@@ -242,6 +250,8 @@ fun SharedBookSettingsPanel(
                     onSaveRule = graph.books::savePurifyRule,
                     onToggleRule = graph.books::togglePurifyRule,
                     onDeleteRule = graph.books::deletePurifyRule,
+                    onImportRules = graph.books::importPurifyRules,
+                    onExportRules = graph.books::exportPurifyRules,
                 )
             }
             BookSettingsSubPage.Tts -> {
@@ -737,8 +747,13 @@ private fun SharedBookPurifySubPage(
     onSaveRule: (SharedPurifyRule) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
     onDeleteRule: (Long) -> Unit,
+    onImportRules: (String) -> Int,
+    onExportRules: () -> String,
 ) {
+    val clipboard = LocalClipboardManager.current
     var editingRule by remember { mutableStateOf<SharedPurifyRule?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importRaw by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -762,6 +777,19 @@ private fun SharedBookPurifySubPage(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
+            )
+            if (rules.isNotEmpty()) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.purify_export_rules),
+                    onClick = { clipboard.setText(AnnotatedString(onExportRules())) },
+                )
+            }
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.purify_import),
+                onClick = {
+                    importRaw = ""
+                    showImportDialog = true
+                },
             )
             SharedSettingsPillButton(
                 label = stringResource(Res.string.purify_new),
@@ -842,7 +870,15 @@ private fun SharedBookPurifySubPage(
         var replacement by remember(initial) { mutableStateOf(initial.replacement) }
         var scopeText by remember(initial) { mutableStateOf(initial.scope.orEmpty()) }
         var isRegex by remember(initial) { mutableStateOf(initial.isRegex) }
+        var sampleText by remember(initial) { mutableStateOf("") }
         val patternValid = pattern.isNotEmpty() && (!isRegex || runCatching { Regex(pattern) }.isSuccess)
+        val previewResult = remember(sampleText, pattern, replacement, isRegex, patternValid) {
+            if (sampleText.isBlank() || !patternValid) null
+            else runCatching {
+                if (isRegex) Regex(pattern).replace(sampleText, replacement)
+                else sampleText.replace(pattern, replacement)
+            }.getOrNull()
+        }
 
         XmAlertDialog(
             onDismissRequest = { editingRule = null },
@@ -894,6 +930,38 @@ private fun SharedBookPurifySubPage(
                         )
                         SharedXmSwitch(checked = isRegex, onCheckedChange = { isRegex = it })
                     }
+                    SharedXmTextField(
+                        value = sampleText,
+                        onValueChange = { sampleText = it },
+                        label = stringResource(Res.string.purify_preview),
+                        placeholder = stringResource(Res.string.purify_before),
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (previewResult != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.purify_after),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = previewResult,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
                 }
             },
             dismissButton = {
@@ -918,6 +986,40 @@ private fun SharedBookPurifySubPage(
                             ),
                         )
                         editingRule = null
+                    },
+                )
+            },
+        )
+    }
+
+    if (showImportDialog) {
+        XmAlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text(stringResource(Res.string.purify_import)) },
+            text = {
+                SharedXmTextField(
+                    value = importRaw,
+                    onValueChange = { importRaw = it },
+                    placeholder = stringResource(Res.string.purify_input),
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            dismissButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    onClick = { showImportDialog = false },
+                )
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_confirm),
+                    primary = true,
+                    enabled = importRaw.isNotBlank(),
+                    onClick = {
+                        onImportRules(importRaw)
+                        showImportDialog = false
                     },
                 )
             },

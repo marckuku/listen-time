@@ -132,7 +132,15 @@ class JvmSharedBookGateway(
     override fun setSourceEnabled(sourceUrl: String, enabled: Boolean) =
         manager.setSourceEnabled(sourceUrl, enabled)
 
+    override fun setSourcesEnabled(sourceUrls: Set<String>, enabled: Boolean) =
+        manager.setSourcesEnabled(sourceUrls, enabled)
+
+    override fun updateSourceDetails(sourceUrl: String, name: String, group: String?, comment: String?) =
+        manager.updateSourceDetails(sourceUrl, name, group, comment)
+
     override fun removeSource(sourceUrl: String) = manager.removeSource(sourceUrl)
+
+    override fun removeSources(sourceUrls: Set<String>) = manager.removeSources(sourceUrls)
 
     override suspend fun testSource(source: BookSource, keyword: String?): SharedBookSourceTestResult {
         val result = manager.testSource(source, keyword)
@@ -459,6 +467,18 @@ class JvmSharedBookGateway(
             current.ordered(current.rules.filterNot { it.id == id })
         }
     }
+
+    override fun importPurifyRules(rawJson: String): Int {
+        val parsed = runCatching {
+            io.github.marckuku.listentime.core.book.store.ReplaceRuleStore.parse(rawJson)
+        }.getOrNull() ?: return 0
+        if (parsed.items.isEmpty()) return 0
+        manager.replaceRules.update { current -> current.merge(parsed.items) }
+        return parsed.items.size
+    }
+
+    override fun exportPurifyRules(): String =
+        io.github.marckuku.listentime.core.book.store.ReplaceRuleStore.export(manager.replaceRules.state.value.rules)
 
     override suspend fun synthesizeHttpTts(
         source: HttpTtsSource,

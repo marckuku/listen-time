@@ -131,7 +131,14 @@ interface SharedBookGateway {
     fun importSourcesFromText(rawJson: String): BookSourceImportResult
     suspend fun importSourcesFromUrl(url: String): Result<BookSourceImportResult>
     fun setSourceEnabled(sourceUrl: String, enabled: Boolean)
+    fun setSourcesEnabled(sourceUrls: Set<String>, enabled: Boolean) {
+        sourceUrls.forEach { setSourceEnabled(it, enabled) }
+    }
+    fun updateSourceDetails(sourceUrl: String, name: String, group: String?, comment: String?) = Unit
     fun removeSource(sourceUrl: String)
+    fun removeSources(sourceUrls: Set<String>) {
+        sourceUrls.forEach { removeSource(it) }
+    }
     suspend fun testSource(source: BookSource, keyword: String? = null): SharedBookSourceTestResult
 
     suspend fun importLocalBook(
@@ -220,6 +227,8 @@ interface SharedBookGateway {
     fun savePurifyRule(rule: SharedPurifyRule)
     fun togglePurifyRule(id: Long, enabled: Boolean)
     fun deletePurifyRule(id: Long)
+    fun importPurifyRules(rawJson: String): Int = 0
+    fun exportPurifyRules(): String = "[]"
 
     suspend fun synthesizeHttpTts(
         source: HttpTtsSource,

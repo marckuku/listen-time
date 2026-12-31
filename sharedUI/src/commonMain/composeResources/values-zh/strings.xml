@@ -1750,4 +1750,11 @@
     <string name="book_reader_scroll_end">已读至最新章节</string>
     <string name="book_reader_desktop_shortcuts">方向键/空格/滚轮翻页 · T 目录 · A 排版 · R 朗读 · D 日夜 · B 书签 · ⌘/Ctrl +/- 字号 · Esc 退出</string>
     <string name="book_reader_theme_delete">删除主题</string>
+    <string name="book_sources_edit">编辑书源</string>
+    <string name="book_sources_remove_failed">删除失效 (%1$d)</string>
+    <string name="book_shelf_sort_recent">最近阅读</string>
+    <string name="book_shelf_sort_title">书名</string>
+    <string name="book_shelf_sort_added">加入时间</string>
+    <string name="book_detail_latest_chapter">最新：%1$s</string>
+    <string name="batch_invert_selection">反选</string>
 </resources>

@@ -26,11 +26,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +42,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +60,11 @@ import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_more
+import io.github.marckuku.listentime.shared.generated.resources.batch_clear_selection
+import io.github.marckuku.listentime.shared.generated.resources.batch_invert_selection
+import io.github.marckuku.listentime.shared.generated.resources.batch_remove_books
+import io.github.marckuku.listentime.shared.generated.resources.batch_remove_books_body
+import io.github.marckuku.listentime.shared.generated.resources.batch_remove_books_body_with_local
 import io.github.marckuku.listentime.shared.generated.resources.book_action_cache
 import io.github.marckuku.listentime.shared.generated.resources.book_action_export
 import io.github.marckuku.listentime.shared.generated.resources.book_action_info
@@ -80,9 +91,14 @@ import io.github.marckuku.listentime.shared.generated.resources.book_shelf_filte
 import io.github.marckuku.listentime.shared.generated.resources.book_shelf_filter_local
 import io.github.marckuku.listentime.shared.generated.resources.book_shelf_filter_online
 import io.github.marckuku.listentime.shared.generated.resources.book_shelf_manage
+import io.github.marckuku.listentime.shared.generated.resources.book_shelf_sort_added
+import io.github.marckuku.listentime.shared.generated.resources.book_shelf_sort_recent
+import io.github.marckuku.listentime.shared.generated.resources.book_shelf_sort_title
 import io.github.marckuku.listentime.shared.generated.resources.book_shelf_title
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_title
 import io.github.marckuku.listentime.shared.generated.resources.book_unread
+import io.github.marckuku.listentime.shared.generated.resources.history_selected
+import io.github.marckuku.listentime.shared.generated.resources.purify_select_all
 import io.github.marckuku.listentime.shared.generated.resources.rss_title
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
@@ -97,11 +113,14 @@ import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 private enum class BookWorkspaceMode { Shelf, Rss }
 private enum class ShelfFilter { All, Local, Online }
+private enum class ShelfSort { Recent, Title, Added }
 
 private const val ShelfPinsKvName = "book-shelf-pins"
 private const val ShelfPinsKey = "pinned_urls"
@@ -128,22 +147,27 @@ fun SharedBookShelfScreen(
     val scope = rememberCoroutineScope()
     val books by graph.books.shelf.collectAsState()
     val sources by graph.books.sources.collectAsState()
+    val cacheTasks by graph.books.cacheTasks.collectAsState()
     val hasEnabledTextSources = remember(sources) { sources.any { it.enabled && it.isTextSource() } }
-    val pinStore = remember(graph) { graph.kvFactory.open(ShelfPinsKvName) }
 
     var workspaceMode by rememberSaveable { mutableStateOf(BookWorkspaceMode.Shelf) }
     var gridView by rememberSaveable { mutableStateOf(true) }
     var filter by rememberSaveable { mutableStateOf(ShelfFilter.All) }
+    var sortMode by rememberSaveable { mutableStateOf(ShelfSort.Recent) }
     var batchManaging by rememberSaveable { mutableStateOf(false) }
     var selectedUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var pinnedUrls by remember {
-        mutableStateOf(
-            pinStore.getString(ShelfPinsKey, null)
+    var confirmBatchRemove by remember { mutableStateOf(false) }
+    var pinnedUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(graph) {
+        pinnedUrls = withContext(Dispatchers.Default) {
+            val store = graph.kvFactory.open(ShelfPinsKvName)
+            store.getString(ShelfPinsKey, null)
                 ?.split('\u001F')
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
-                .orEmpty(),
-        )
+                .orEmpty()
+        }
     }
 
     var removeCandidate by remember { mutableStateOf<Book?>(null) }
@@ -155,9 +179,12 @@ fun SharedBookShelfScreen(
     fun togglePin(bookUrl: String) {
         val next = if (bookUrl in pinnedUrls) pinnedUrls - bookUrl else pinnedUrls + bookUrl
         pinnedUrls = next
-        pinStore.edit {
-            if (next.isEmpty()) remove(ShelfPinsKey)
-            else putString(ShelfPinsKey, next.joinToString("\u001F"))
+        scope.launch(Dispatchers.Default) {
+            val store = graph.kvFactory.open(ShelfPinsKvName)
+            store.edit {
+                if (next.isEmpty()) remove(ShelfPinsKey)
+                else putString(ShelfPinsKey, next.joinToString("\u001F"))
+            }
         }
     }
 
@@ -166,15 +193,22 @@ fun SharedBookShelfScreen(
     val showFilters = localCount > 0 && onlineCount > 0
     val effectiveFilter = if (showFilters) filter else ShelfFilter.All
 
-    val visibleBooks = remember(books, effectiveFilter, pinnedUrls) {
+    val visibleBooks = remember(books, effectiveFilter, sortMode, pinnedUrls) {
         val filtered = when (effectiveFilter) {
             ShelfFilter.All -> books
             ShelfFilter.Local -> books.filter { it.isLocal }
             ShelfFilter.Online -> books.filterNot { it.isLocal }
         }
+        val comparator: Comparator<Book> = when (sortMode) {
+            ShelfSort.Recent -> compareByDescending<Book> { maxOf(it.lastOpenedAt, it.durChapterTime) }
+                .thenByDescending { it.addedAt }
+            ShelfSort.Title -> compareBy<Book> { it.name.lowercase() }
+            ShelfSort.Added -> compareByDescending<Book> { it.addedAt }
+        }
         val (pinned, rest) = filtered.partition { it.bookUrl in pinnedUrls }
-        pinned + rest
+        pinned.sortedWith(comparator) + rest.sortedWith(comparator)
     }
+    val visibleUrlSet = remember(visibleBooks) { visibleBooks.mapTo(linkedSetOf()) { it.bookUrl } }
 
     Column(
         modifier = modifier
@@ -187,6 +221,7 @@ fun SharedBookShelfScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (batchManaging && workspaceMode == BookWorkspaceMode.Shelf) {
+                val allSelected = visibleUrlSet.isNotEmpty() && visibleUrlSet.all { it in selectedUrls }
                 TextButton(
                     onClick = {
                         batchManaging = false
@@ -195,16 +230,37 @@ fun SharedBookShelfScreen(
                 ) {
                     Text(stringResource(Res.string.action_cancel))
                 }
+                Text(
+                    text = stringResource(Res.string.history_selected, selectedUrls.size),
+                    style = MaterialTheme.typography.titleMedium.sharedTabular(),
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Spacer(Modifier.weight(1f))
+                TextButton(
+                    enabled = visibleUrlSet.isNotEmpty(),
+                    onClick = {
+                        selectedUrls = if (allSelected) emptySet() else visibleUrlSet
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            if (allSelected) Res.string.batch_clear_selection else Res.string.purify_select_all,
+                        ),
+                    )
+                }
+                TextButton(
+                    enabled = visibleUrlSet.isNotEmpty(),
+                    onClick = {
+                        selectedUrls = visibleUrlSet.filterNot { it in selectedUrls }.toSet()
+                    },
+                ) {
+                    Text(stringResource(Res.string.batch_invert_selection))
+                }
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.book_shelf_batch_remove, selectedUrls.size),
                     danger = true,
                     enabled = selectedUrls.isNotEmpty(),
-                    onClick = {
-                        graph.books.removeBooksFromShelf(selectedUrls)
-                        selectedUrls = emptySet()
-                        batchManaging = false
-                    },
+                    onClick = { confirmBatchRemove = true },
                 )
             } else {
                 SharedModeSwitch(
@@ -280,22 +336,46 @@ fun SharedBookShelfScreen(
             return@Column
         }
 
-        if (showFilters) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (books.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showFilters) {
+                    BookFilterPill(
+                        label = stringResource(Res.string.book_shelf_filter_all, books.size),
+                        selected = effectiveFilter == ShelfFilter.All,
+                        onClick = { filter = ShelfFilter.All },
+                    )
+                    BookFilterPill(
+                        label = stringResource(Res.string.book_shelf_filter_local, localCount),
+                        selected = effectiveFilter == ShelfFilter.Local,
+                        onClick = { filter = ShelfFilter.Local },
+                    )
+                    BookFilterPill(
+                        label = stringResource(Res.string.book_shelf_filter_online, onlineCount),
+                        selected = effectiveFilter == ShelfFilter.Online,
+                        onClick = { filter = ShelfFilter.Online },
+                    )
+                }
+                Spacer(Modifier.weight(1f))
                 BookFilterPill(
-                    label = stringResource(Res.string.book_shelf_filter_all, books.size),
-                    selected = effectiveFilter == ShelfFilter.All,
-                    onClick = { filter = ShelfFilter.All },
-                )
-                BookFilterPill(
-                    label = stringResource(Res.string.book_shelf_filter_local, localCount),
-                    selected = effectiveFilter == ShelfFilter.Local,
-                    onClick = { filter = ShelfFilter.Local },
-                )
-                BookFilterPill(
-                    label = stringResource(Res.string.book_shelf_filter_online, onlineCount),
-                    selected = effectiveFilter == ShelfFilter.Online,
-                    onClick = { filter = ShelfFilter.Online },
+                    label = stringResource(
+                        when (sortMode) {
+                            ShelfSort.Recent -> Res.string.book_shelf_sort_recent
+                            ShelfSort.Title -> Res.string.book_shelf_sort_title
+                            ShelfSort.Added -> Res.string.book_shelf_sort_added
+                        },
+                    ),
+                    selected = sortMode != ShelfSort.Recent,
+                    onClick = {
+                        sortMode = when (sortMode) {
+                            ShelfSort.Recent -> ShelfSort.Title
+                            ShelfSort.Title -> ShelfSort.Added
+                            ShelfSort.Added -> ShelfSort.Recent
+                        }
+                    },
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -323,11 +403,13 @@ fun SharedBookShelfScreen(
                 items(visibleBooks, key = { it.bookUrl }) { book ->
                     val isPinned = book.bookUrl in pinnedUrls
                     val isSelected = book.bookUrl in selectedUrls
+                    val activeCache = cacheTasks[book.bookUrl]?.takeIf { it.isActive }
                     BookGridCard(
                         book = book,
                         isPinned = isPinned,
                         batchManaging = batchManaging,
                         isSelected = isSelected,
+                        cacheProgress = activeCache?.progress,
                         onOpenReader = {
                             if (batchManaging) {
                                 selectedUrls = if (isSelected) selectedUrls - book.bookUrl else selectedUrls + book.bookUrl
@@ -379,6 +461,40 @@ fun SharedBookShelfScreen(
                 }
             }
         }
+    }
+
+    if (confirmBatchRemove && selectedUrls.isNotEmpty()) {
+        val hasLocalSelected = books.any { it.bookUrl in selectedUrls && it.isLocal }
+        XmAlertDialog(
+            onDismissRequest = { confirmBatchRemove = false },
+            title = { Text(stringResource(Res.string.batch_remove_books, selectedUrls.size)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (hasLocalSelected) Res.string.batch_remove_books_body_with_local
+                        else Res.string.batch_remove_books_body,
+                    ),
+                )
+            },
+            dismissButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    onClick = { confirmBatchRemove = false },
+                )
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.book_detail_remove_shelf),
+                    danger = true,
+                    onClick = {
+                        graph.books.removeBooksFromShelf(selectedUrls)
+                        selectedUrls = emptySet()
+                        batchManaging = false
+                        confirmBatchRemove = false
+                    },
+                )
+            },
+        )
     }
 
     removeCandidate?.let { book ->
@@ -481,6 +597,7 @@ private fun BookGridCard(
     isPinned: Boolean,
     batchManaging: Boolean,
     isSelected: Boolean,
+    cacheProgress: Float?,
     onOpenReader: () -> Unit,
     onOpenDetail: () -> Unit,
     onTogglePin: () -> Unit,
@@ -492,6 +609,7 @@ private fun BookGridCard(
     onRemove: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var cardHovered by remember { mutableStateOf(false) }
     val percent = computeBookProgressPercent(book)
     val progressLabel = if (percent <= 0) {
         stringResource(Res.string.book_unread)
@@ -502,6 +620,17 @@ private fun BookGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                        when (ev.type) {
+                            PointerEventType.Enter -> cardHovered = true
+                            PointerEventType.Exit -> cardHovered = false
+                        }
+                    }
+                }
+            }
             .onSecondaryClick { if (!batchManaging) menuExpanded = true }
             .sharedPressable(
                 onClick = onOpenReader,
@@ -515,6 +644,16 @@ private fun BookGridCard(
                 book = book,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (cacheProgress != null) {
+                LinearProgressIndicator(
+                    progress = { cacheProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)),
+                )
+            }
             if (isPinned && !batchManaging) {
                 Surface(
                     shape = CircleShape,
@@ -550,43 +689,75 @@ private fun BookGridCard(
                     }
                 }
             } else {
-                Box(modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .sharedQuietClickable(
-                                    onClickLabel = stringResource(Res.string.action_more),
-                                    onClick = { menuExpanded = true },
-                                ),
-                            contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .alpha(if (cardHovered || menuExpanded) 1f else 0.42f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (cardHovered) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                            modifier = Modifier.size(26.dp),
                         ) {
-                            Icon(
-                                imageVector = SharedIcons.Outlined.MoreHoriz,
-                                contentDescription = stringResource(Res.string.action_more),
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .sharedQuietClickable(
+                                        onClickLabel = stringResource(Res.string.book_action_info),
+                                        onClick = onOpenDetail,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = SharedIcons.Outlined.Info,
+                                    contentDescription = stringResource(Res.string.book_action_info),
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
-                    BookItemActionMenu(
-                        book = book,
-                        isPinned = isPinned,
-                        expanded = menuExpanded,
-                        onDismiss = { menuExpanded = false },
-                        onOpenDetail = onOpenDetail,
-                        onTogglePin = onTogglePin,
-                        onCache = onCache,
-                        onExport = onExport,
-                        onSwitchSource = onSwitchSource,
-                        onChangeCover = onChangeCover,
-                        onResplit = onResplit,
-                        onRemove = onRemove,
-                    )
+                    Box {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .sharedQuietClickable(
+                                        onClickLabel = stringResource(Res.string.action_more),
+                                        onClick = { menuExpanded = true },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = SharedIcons.Outlined.MoreHoriz,
+                                    contentDescription = stringResource(Res.string.action_more),
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        BookItemActionMenu(
+                            book = book,
+                            isPinned = isPinned,
+                            expanded = menuExpanded,
+                            onDismiss = { menuExpanded = false },
+                            onOpenDetail = onOpenDetail,
+                            onTogglePin = onTogglePin,
+                            onCache = onCache,
+                            onExport = onExport,
+                            onSwitchSource = onSwitchSource,
+                            onChangeCover = onChangeCover,
+                            onResplit = onResplit,
+                            onRemove = onRemove,
+                        )
+                    }
                 }
             }
         }
