@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.desktop.native
 
+import io.github.marckuku.listentime.core.media.AudioCacheBucket
 import io.github.marckuku.listentime.core.media.AudioEngineError
 import io.github.marckuku.listentime.core.media.AudioEngineSnapshot
 import io.github.marckuku.listentime.core.media.AudioSourceSpec
@@ -10,7 +11,6 @@ import io.github.marckuku.listentime.core.media.PlaybackPhase
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.MemorySegment
-import java.lang.foreign.SegmentAllocator
 import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandle
 import kotlin.concurrent.Volatile
@@ -44,21 +44,25 @@ interface DesktopAudioEngine : PlatformAudioEngine {
  * - Windows / Linux: `libmpv` via Panama FFM dynamic binding
  */
 fun createDesktopAudioEngine(
-    streamCache: MediaStreamCache,
+    episodeCache: MediaStreamCache,
+    musicCache: MediaStreamCache = episodeCache,
     mediaBridge: DesktopSystemMediaBridge = createDesktopSystemMediaBridge(),
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ): DesktopAudioEngine = when (DesktopOs.current) {
-    DesktopOs.Mac -> MacAvPlayerEngine(streamCache, mediaBridge, scope)
-    DesktopOs.Windows, DesktopOs.Linux -> LibmpvAudioEngine(streamCache, mediaBridge, scope)
+    DesktopOs.Mac -> MacAvPlayerEngine(episodeCache, musicCache, mediaBridge, scope)
+    DesktopOs.Windows, DesktopOs.Linux -> LibmpvAudioEngine(episodeCache, musicCache, mediaBridge, scope)
 }
 
 /**
  * macOS native `AVPlayer` audio engine invoked directly through JDK Panama FFM (`libobjc` + `AVFoundation` + `CoreMedia`).
- * Connects to [MediaStreamCache] so cached tracks play from disk with zero duplicate network fetches,
- * and stops its position ticker immediately whenever playback is paused or stopped (0% idle CPU).
+ * Connects to separate episode & music [MediaStreamCache] buckets with proper container extensions, observes real
+ * `AVPlayerItem.status` / `error` / `timeControlStatus`, automatically falls back to disk-cached playback when a remote
+ * stream fails `AVURLAsset` opening (e.g. extensionless plugin URLs or strict anti-hotlink headers), and stops its
+ * position ticker immediately whenever playback pauses or stops (0% idle CPU).
  */
 internal class MacAvPlayerEngine(
-    private val streamCache: MediaStreamCache,
+    private val episodeCache: MediaStreamCache,
+    private val musicCache: MediaStreamCache,
     private val mediaBridge: DesktopSystemMediaBridge,
     private val scope: CoroutineScope,
 ) : DesktopAudioEngine {
@@ -72,7 +76,7 @@ internal class MacAvPlayerEngine(
             MacObjC.loadFramework("/System/Library/Frameworks/AVFoundation.framework/AVFoundation") &&
             MacObjC.loadFramework("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
 
-    override val isBackendReady: Boolean get() = frameworksReady
+    override val isBackendReady: Boolean get() = frameworksReady && avPlayer != MemorySegment.NULL
 
     @Volatile
     private var avPlayer: MemorySegment = MemorySegment.NULL
@@ -80,6 +84,8 @@ internal class MacAvPlayerEngine(
     @Volatile
     private var released = false
 
+    private var activeSource: AudioSourceSpec? = null
+    private var attemptedCacheFallback = false
     private var desiredSpeed: Float = 1f
     private var desiredVolume: Float = 1f
     private var prepareJob: Job? = null
@@ -89,6 +95,11 @@ internal class MacAvPlayerEngine(
         if (frameworksReady) {
             avPlayer = createPlayer()
         }
+    }
+
+    private fun cacheFor(bucket: AudioCacheBucket): MediaStreamCache = when (bucket) {
+        AudioCacheBucket.Episode -> episodeCache
+        AudioCacheBucket.Music -> musicCache
     }
 
     override fun prepare(source: AudioSourceSpec, autoPlay: Boolean) {
@@ -105,6 +116,8 @@ internal class MacAvPlayerEngine(
         }
         prepareJob?.cancel()
         pollJob?.cancel()
+        activeSource = source
+        attemptedCacheFallback = source.isLocalFile
         mutableSnapshot.update {
             it.copy(
                 phase = PlaybackPhase.Preparing,
@@ -115,8 +128,12 @@ internal class MacAvPlayerEngine(
         }
         prepareJob = scope.launch {
             val resolved = resolveCachedOrOriginal(source)
+            if (resolved.isLocalFile) attemptedCacheFallback = true
             val ok = loadItemIntoPlayer(resolved)
             if (!ok) {
+                if (!attemptedCacheFallback && fallbackViaDiskCache(source, autoPlay)) {
+                    return@launch
+                }
                 mutableSnapshot.update {
                     it.copy(
                         phase = PlaybackPhase.Failed,
@@ -131,22 +148,32 @@ internal class MacAvPlayerEngine(
                 seekNative(source.startPositionMs)
             }
             if (autoPlay) {
-                play()
+                startNativePlayback()
             } else {
-                mutableSnapshot.update { it.copy(phase = PlaybackPhase.Paused, playWhenReady = false) }
+                mutableSnapshot.update { it.copy(phase = PlaybackPhase.Paused, playWhenReady = false, lastError = null) }
             }
         }
     }
 
     override fun play() {
         if (released || !frameworksReady || avPlayer == MemorySegment.NULL) return
+        startNativePlayback()
+    }
+
+    private fun startNativePlayback() {
         runCatching {
-            MacObjC.msgSendVoid0?.invokeExact(avPlayer, MacObjC.sel("play"))
+            MacObjC.sendVoid(avPlayer, "play")
             if (desiredSpeed != 1f) {
-                MacObjC.msgSendVoidFloat?.invokeExact(avPlayer, MacObjC.sel("setRate:"), desiredSpeed)
+                MacObjC.sendVoidFloat(avPlayer, "setRate:", desiredSpeed)
             }
         }
-        mutableSnapshot.update { it.copy(phase = PlaybackPhase.Playing, playWhenReady = true, lastError = null) }
+        mutableSnapshot.update {
+            it.copy(
+                phase = if (it.phase == PlaybackPhase.Preparing) PlaybackPhase.Buffering else PlaybackPhase.Playing,
+                playWhenReady = true,
+                lastError = null,
+            )
+        }
         startPositionTicker()
     }
 
@@ -157,7 +184,7 @@ internal class MacAvPlayerEngine(
             return
         }
         runCatching {
-            MacObjC.msgSendVoid0?.invokeExact(avPlayer, MacObjC.sel("pause"))
+            MacObjC.sendVoid(avPlayer, "pause")
         }
         mutableSnapshot.update { it.copy(phase = PlaybackPhase.Paused, playWhenReady = false) }
     }
@@ -165,14 +192,11 @@ internal class MacAvPlayerEngine(
     override fun stop() {
         prepareJob?.cancel()
         pollJob?.cancel()
+        activeSource = null
         if (!released && frameworksReady && avPlayer != MemorySegment.NULL) {
             runCatching {
-                MacObjC.msgSendVoid0?.invokeExact(avPlayer, MacObjC.sel("pause"))
-                MacObjC.msgSendVoid1?.invokeExact(
-                    avPlayer,
-                    MacObjC.sel("replaceCurrentItemWithPlayerItem:"),
-                    MemorySegment.NULL,
-                )
+                MacObjC.sendVoid(avPlayer, "pause")
+                MacObjC.sendVoid(avPlayer, "replaceCurrentItemWithPlayerItem:", MemorySegment.NULL)
             }
         }
         mutableSnapshot.update {
@@ -198,7 +222,7 @@ internal class MacAvPlayerEngine(
         desiredSpeed = clamped
         if (!released && frameworksReady && avPlayer != MemorySegment.NULL && mutableSnapshot.value.playWhenReady) {
             runCatching {
-                MacObjC.msgSendVoidFloat?.invokeExact(avPlayer, MacObjC.sel("setRate:"), clamped)
+                MacObjC.sendVoidFloat(avPlayer, "setRate:", clamped)
             }
         }
         mutableSnapshot.update { it.copy(speed = clamped) }
@@ -222,12 +246,8 @@ internal class MacAvPlayerEngine(
         pollJob?.cancel()
         if (frameworksReady && avPlayer != MemorySegment.NULL) {
             runCatching {
-                MacObjC.msgSendVoid0?.invokeExact(avPlayer, MacObjC.sel("pause"))
-                MacObjC.msgSendVoid1?.invokeExact(
-                    avPlayer,
-                    MacObjC.sel("replaceCurrentItemWithPlayerItem:"),
-                    MemorySegment.NULL,
-                )
+                MacObjC.sendVoid(avPlayer, "pause")
+                MacObjC.sendVoid(avPlayer, "replaceCurrentItemWithPlayerItem:", MemorySegment.NULL)
             }
             MacObjC.release(avPlayer)
             avPlayer = MemorySegment.NULL
@@ -239,86 +259,83 @@ internal class MacAvPlayerEngine(
     private suspend fun resolveCachedOrOriginal(source: AudioSourceSpec): AudioSourceSpec {
         if (source.isLocalFile) return source
         val key = source.cacheKey ?: return source
-        val cached = runCatching { streamCache.entry(key) }.getOrNull()
-        if (cached != null && cached.complete) {
+        val cache = cacheFor(source.cacheBucket)
+        val cached = runCatching { cache.entry(key) }.getOrNull()
+        if (cached != null && cached.complete && !cached.filePath.endsWith(".bin", ignoreCase = true)) {
             return source.copy(uri = cached.filePath, isLocalFile = true)
         }
         // Kick off background Range caching so subsequent plays and transcript extraction read local disk.
         scope.launch {
             runCatching {
-                streamCache.fetchToCache(key = key, url = source.uri, headers = source.headers)
+                cache.fetchToCache(key = key, url = source.uri, headers = source.headers)
             }
         }
         return source
     }
 
+    private suspend fun fallbackViaDiskCache(source: AudioSourceSpec, autoPlay: Boolean): Boolean {
+        attemptedCacheFallback = true
+        if (source.isLocalFile) return false
+        val cache = cacheFor(source.cacheBucket)
+        val cacheKey = source.cacheKey ?: "direct:${source.uri}"
+        val fetched = runCatching {
+            cache.fetchToCache(key = cacheKey, url = source.uri, headers = source.headers)
+        }.getOrNull() ?: return false
+        if (!fetched.complete || fetched.bytesWritten <= 0L) return false
+        val localSpec = source.copy(uri = fetched.filePath, isLocalFile = true)
+        val loaded = loadItemIntoPlayer(localSpec)
+        if (!loaded) return false
+        applyVolume(desiredVolume)
+        if (source.startPositionMs > 0L) {
+            seekNative(source.startPositionMs)
+        }
+        if (autoPlay) {
+            startNativePlayback()
+        } else {
+            mutableSnapshot.update { it.copy(phase = PlaybackPhase.Paused, playWhenReady = false, lastError = null) }
+        }
+        return true
+    }
+
     private fun createPlayer(): MemorySegment {
         val cls = MacObjC.getClass("AVPlayer")
         if (cls == MemorySegment.NULL) return MemorySegment.NULL
-        val allocated = runCatching {
-            MacObjC.msgSendPtr0?.invokeExact(cls, MacObjC.sel("alloc")) as MemorySegment
-        }.getOrNull() ?: return MemorySegment.NULL
-        if (allocated == MemorySegment.NULL) return MemorySegment.NULL
         return runCatching {
-            MacObjC.msgSendPtr0?.invokeExact(allocated, MacObjC.sel("init")) as MemorySegment
+            val allocated = MacObjC.sendPtr(cls, "alloc")
+            if (allocated == MemorySegment.NULL) return@runCatching MemorySegment.NULL
+            MacObjC.sendPtr(allocated, "init")
         }.getOrDefault(MemorySegment.NULL)
     }
 
     private fun loadItemIntoPlayer(source: AudioSourceSpec): Boolean = runCatching {
-        val nsUrlCls = MacObjC.getClass("NSURL")
-        val uriNs = MacObjC.nsString(source.uri)
-        val urlSel = if (source.isLocalFile) MacObjC.sel("fileURLWithPath:") else MacObjC.sel("URLWithString:")
-        val nsUrl = MacObjC.msgSendPtr1?.invokeExact(nsUrlCls, urlSel, uriNs) as MemorySegment
+        val nsUrl = MacObjC.nsUrl(source.uri, source.isLocalFile)
         if (nsUrl == MemorySegment.NULL) return@runCatching false
 
         val avAssetCls = MacObjC.getClass("AVURLAsset")
-        val options = buildHttpHeadersOptions(source.headers)
-        val asset = if (options != MemorySegment.NULL) {
-            MacObjC.msgSendPtr2?.invokeExact(
-                avAssetCls,
-                MacObjC.sel("URLAssetWithURL:options:"),
-                nsUrl,
-                options,
-            ) as MemorySegment
-        } else {
-            MacObjC.msgSendPtr2?.invokeExact(
-                avAssetCls,
-                MacObjC.sel("URLAssetWithURL:options:"),
-                nsUrl,
-                MemorySegment.NULL,
-            ) as MemorySegment
-        }
+        val options = if (source.isLocalFile) MemorySegment.NULL else buildHttpHeadersOptions(source.headers)
+        val asset = MacObjC.sendPtr(avAssetCls, "URLAssetWithURL:options:", nsUrl, options)
         if (asset == MemorySegment.NULL) return@runCatching false
 
         val itemCls = MacObjC.getClass("AVPlayerItem")
-        val item = MacObjC.msgSendPtr1?.invokeExact(
-            itemCls,
-            MacObjC.sel("playerItemWithAsset:"),
-            asset,
-        ) as MemorySegment
+        val item = MacObjC.sendPtr(itemCls, "playerItemWithAsset:", asset)
         if (item == MemorySegment.NULL) return@runCatching false
 
-        MacObjC.msgSendVoid1?.invokeExact(
-            avPlayer,
-            MacObjC.sel("replaceCurrentItemWithPlayerItem:"),
-            item,
-        )
+        MacObjC.sendVoid(avPlayer, "replaceCurrentItemWithPlayerItem:", item)
         true
     }.getOrDefault(false)
 
     private fun buildHttpHeadersOptions(headers: Map<String, String>): MemorySegment {
         if (headers.isEmpty()) return MemorySegment.NULL
         val dictCls = MacObjC.getClass("NSMutableDictionary")
-        val headerDict = MacObjC.msgSendPtr0?.invokeExact(dictCls, MacObjC.sel("dictionary")) as MemorySegment
-        val optsDict = MacObjC.msgSendPtr0?.invokeExact(dictCls, MacObjC.sel("dictionary")) as MemorySegment
+        val headerDict = MacObjC.sendPtr(dictCls, "dictionary")
+        val optsDict = MacObjC.sendPtr(dictCls, "dictionary")
         if (headerDict == MemorySegment.NULL || optsDict == MemorySegment.NULL) return MemorySegment.NULL
-        val setObjSel = MacObjC.sel("setObject:forKey:")
         for ((k, v) in headers) {
-            MacObjC.msgSendVoid2?.invokeExact(headerDict, setObjSel, MacObjC.nsString(v), MacObjC.nsString(k))
+            MacObjC.sendVoid(headerDict, "setObject:forKey:", MacObjC.nsString(v), MacObjC.nsString(k))
         }
-        MacObjC.msgSendVoid2?.invokeExact(
+        MacObjC.sendVoid(
             optsDict,
-            setObjSel,
+            "setObject:forKey:",
             headerDict,
             MacObjC.nsString("AVURLAssetHTTPHeaderFieldsKey"),
         )
@@ -328,18 +345,13 @@ internal class MacAvPlayerEngine(
     private fun applyVolume(volume: Float) {
         if (released || !frameworksReady || avPlayer == MemorySegment.NULL) return
         runCatching {
-            MacObjC.msgSendVoidFloat?.invokeExact(avPlayer, MacObjC.sel("setVolume:"), volume)
+            MacObjC.sendVoidFloat(avPlayer, "setVolume:", volume)
         }
     }
 
     private fun seekNative(positionMs: Long) {
-        val makeTime = MacObjC.cmTimeMakeWithSeconds ?: return
-        val seekHandle = MacObjC.msgSendVoidCmTime ?: return
         runCatching {
-            Arena.ofConfined().use { local ->
-                val cmTime = makeTime.invokeExact(local as SegmentAllocator, positionMs / 1000.0, 1000) as MemorySegment
-                seekHandle.invokeExact(avPlayer, MacObjC.sel("seekToTime:"), cmTime)
-            }
+            MacObjC.seekCmTimeSeconds(avPlayer, "seekToTime:", positionMs / 1000.0)
         }
     }
 
@@ -347,50 +359,108 @@ internal class MacAvPlayerEngine(
         pollJob?.cancel()
         pollJob = scope.launch {
             while (isActive && !released && mutableSnapshot.value.playWhenReady) {
+                val itemStatus = readCurrentItemStatus()
+                if (itemStatus == AvPlayerItemStatusFailed) {
+                    val errDesc = readCurrentItemErrorDescription()
+                    val fallbackSource = activeSource
+                    if (!attemptedCacheFallback && fallbackSource != null) {
+                        mutableSnapshot.update { it.copy(phase = PlaybackPhase.Buffering, lastError = null) }
+                        if (fallbackViaDiskCache(fallbackSource, autoPlay = true)) {
+                            return@launch
+                        }
+                    }
+                    mutableSnapshot.update {
+                        it.copy(
+                            phase = PlaybackPhase.Failed,
+                            playWhenReady = false,
+                            lastError = AudioEngineError(code = "playback_failed", message = errDesc),
+                        )
+                    }
+                    return@launch
+                }
+
                 val posMs = readCurrentTimeMs()
                 val durMs = readDurationMs()
+                val timeControl = readTimeControlStatus()
+                val rate = readNativeRate()
+                val ended = itemStatus == AvPlayerItemStatusReady &&
+                    durMs > 0L &&
+                    posMs >= durMs - 400L &&
+                    rate == 0f &&
+                    timeControl == AvPlayerTimeControlPaused
+
+                if (itemStatus == AvPlayerItemStatusReady && rate > 0f && desiredSpeed != 1f && kotlin.math.abs(rate - desiredSpeed) > 0.05f) {
+                    runCatching { MacObjC.sendVoidFloat(avPlayer, "setRate:", desiredSpeed) }
+                }
+
+                val nextPhase = when {
+                    ended -> PlaybackPhase.Ended
+                    itemStatus == AvPlayerItemStatusUnknown || timeControl == AvPlayerTimeControlWaiting ->
+                        PlaybackPhase.Buffering
+                    timeControl == AvPlayerTimeControlPlaying || rate > 0f -> PlaybackPhase.Playing
+                    else -> mutableSnapshot.value.phase
+                }
+
                 mutableSnapshot.update { cur ->
-                    val ended = durMs > 0L && posMs >= durMs - 250L && readNativeRate() == 0f
                     cur.copy(
                         positionMs = posMs.coerceAtLeast(0L),
                         durationMs = if (durMs > 0L) durMs else cur.durationMs,
-                        phase = if (ended) PlaybackPhase.Ended else cur.phase,
+                        phase = nextPhase,
                         playWhenReady = if (ended) false else cur.playWhenReady,
+                        lastError = if (nextPhase == PlaybackPhase.Playing) null else cur.lastError,
                     )
                 }
+                if (ended) return@launch
                 delay(250L)
             }
         }
     }
 
+    private fun readCurrentItem(): MemorySegment = runCatching {
+        MacObjC.sendPtr(avPlayer, "currentItem")
+    }.getOrDefault(MemorySegment.NULL)
+
+    private fun readCurrentItemStatus(): Long = runCatching {
+        val item = readCurrentItem()
+        if (item == MemorySegment.NULL) AvPlayerItemStatusUnknown else MacObjC.sendLong(item, "status")
+    }.getOrDefault(AvPlayerItemStatusUnknown)
+
+    private fun readCurrentItemErrorDescription(): String? = runCatching {
+        val item = readCurrentItem()
+        if (item == MemorySegment.NULL) return@runCatching null
+        val err = MacObjC.sendPtr(item, "error")
+        if (err == MemorySegment.NULL) return@runCatching null
+        val desc = MacObjC.sendPtr(err, "localizedDescription")
+        MacObjC.nsStringToKotlin(desc)
+    }.getOrNull()
+
+    private fun readTimeControlStatus(): Long = runCatching {
+        MacObjC.sendLong(avPlayer, "timeControlStatus")
+    }.getOrDefault(AvPlayerTimeControlPaused)
+
     private fun readNativeRate(): Float = runCatching {
-        MacObjC.msgSendFloat0?.invokeExact(avPlayer, MacObjC.sel("rate")) as Float
+        MacObjC.sendFloat(avPlayer, "rate")
     }.getOrDefault(0f)
 
-    private fun readCurrentTimeMs(): Long {
-        val getTime = MacObjC.msgSendCmTime0 ?: return mutableSnapshot.value.positionMs
-        val toSec = MacObjC.cmTimeGetSeconds ?: return mutableSnapshot.value.positionMs
-        return runCatching {
-            Arena.ofConfined().use { local ->
-                val cmTime = getTime.invokeExact(local as SegmentAllocator, avPlayer, MacObjC.sel("currentTime")) as MemorySegment
-                val seconds = toSec.invokeExact(cmTime) as Double
-                if (seconds.isFinite() && seconds >= 0.0) (seconds * 1000.0).toLong() else 0L
-            }
-        }.getOrDefault(mutableSnapshot.value.positionMs)
-    }
+    private fun readCurrentTimeMs(): Long = runCatching {
+        val seconds = MacObjC.sendCmTimeSeconds(avPlayer, "currentTime") ?: return@runCatching mutableSnapshot.value.positionMs
+        if (seconds.isFinite() && seconds >= 0.0) (seconds * 1000.0).toLong() else 0L
+    }.getOrDefault(mutableSnapshot.value.positionMs)
 
-    private fun readDurationMs(): Long {
-        val getTime = MacObjC.msgSendCmTime0 ?: return mutableSnapshot.value.durationMs
-        val toSec = MacObjC.cmTimeGetSeconds ?: return mutableSnapshot.value.durationMs
-        return runCatching {
-            val item = MacObjC.msgSendPtr0?.invokeExact(avPlayer, MacObjC.sel("currentItem")) as MemorySegment
-            if (item == MemorySegment.NULL) return@runCatching 0L
-            Arena.ofConfined().use { local ->
-                val cmTime = getTime.invokeExact(local as SegmentAllocator, item, MacObjC.sel("duration")) as MemorySegment
-                val seconds = toSec.invokeExact(cmTime) as Double
-                if (seconds.isFinite() && seconds > 0.0) (seconds * 1000.0).toLong() else 0L
-            }
-        }.getOrDefault(mutableSnapshot.value.durationMs)
+    private fun readDurationMs(): Long = runCatching {
+        val item = readCurrentItem()
+        if (item == MemorySegment.NULL) return@runCatching 0L
+        val seconds = MacObjC.sendCmTimeSeconds(item, "duration") ?: return@runCatching mutableSnapshot.value.durationMs
+        if (seconds.isFinite() && seconds > 0.0) (seconds * 1000.0).toLong() else 0L
+    }.getOrDefault(mutableSnapshot.value.durationMs)
+
+    private companion object {
+        const val AvPlayerItemStatusUnknown = 0L
+        const val AvPlayerItemStatusReady = 1L
+        const val AvPlayerItemStatusFailed = 2L
+        const val AvPlayerTimeControlPaused = 0L
+        const val AvPlayerTimeControlWaiting = 1L
+        const val AvPlayerTimeControlPlaying = 2L
     }
 }
 
@@ -400,7 +470,8 @@ internal class MacAvPlayerEngine(
  * [MediaStreamCache] local disk hits while gracefully surfacing `engine_unavailable` if `libmpv` is absent.
  */
 internal class LibmpvAudioEngine(
-    private val streamCache: MediaStreamCache,
+    private val episodeCache: MediaStreamCache,
+    private val musicCache: MediaStreamCache,
     private val mediaBridge: DesktopSystemMediaBridge,
     private val scope: CoroutineScope,
 ) : DesktopAudioEngine {
@@ -475,19 +546,24 @@ internal class LibmpvAudioEngine(
         val createFn = mpvCreate
         val initFn = mpvInit
         if (createFn != null && initFn != null) {
-            val ctx = runCatching { createFn.invokeExact() as MemorySegment }.getOrDefault(MemorySegment.NULL)
+            val ctx = runCatching { createFn.invoke() as MemorySegment }.getOrDefault(MemorySegment.NULL)
             if (ctx != MemorySegment.NULL) {
                 setOption(ctx, "video", "no")
                 setOption(ctx, "audio-pitch-correction", "yes")
                 setOption(ctx, "terminal", "no")
-                val rc = runCatching { initFn.invokeExact(ctx) as Int }.getOrDefault(-1)
+                val rc = runCatching { initFn.invoke(ctx) as Int }.getOrDefault(-1)
                 if (rc == 0) {
                     handle = ctx
                 } else {
-                    runCatching { mpvTerminateDestroy?.invokeExact(ctx) }
+                    runCatching { mpvTerminateDestroy?.invoke(ctx) }
                 }
             }
         }
+    }
+
+    private fun cacheFor(bucket: AudioCacheBucket): MediaStreamCache = when (bucket) {
+        AudioCacheBucket.Episode -> episodeCache
+        AudioCacheBucket.Music -> musicCache
     }
 
     override val backendKind: DesktopAudioBackendKind
@@ -608,7 +684,7 @@ internal class LibmpvAudioEngine(
         prepareJob?.cancel()
         pollJob?.cancel()
         if (handle != MemorySegment.NULL) {
-            runCatching { mpvTerminateDestroy?.invokeExact(handle) }
+            runCatching { mpvTerminateDestroy?.invoke(handle) }
             handle = MemorySegment.NULL
         }
         runCatching { arena.close() }
@@ -619,13 +695,14 @@ internal class LibmpvAudioEngine(
     private suspend fun resolveCachedOrOriginal(source: AudioSourceSpec): AudioSourceSpec {
         if (source.isLocalFile) return source
         val key = source.cacheKey ?: return source
-        val cached = runCatching { streamCache.entry(key) }.getOrNull()
+        val cache = cacheFor(source.cacheBucket)
+        val cached = runCatching { cache.entry(key) }.getOrNull()
         if (cached != null && cached.complete) {
             return source.copy(uri = cached.filePath, isLocalFile = true)
         }
         scope.launch {
             runCatching {
-                streamCache.fetchToCache(key = key, url = source.uri, headers = source.headers)
+                cache.fetchToCache(key = key, url = source.uri, headers = source.headers)
             }
         }
         return source
@@ -655,7 +732,7 @@ internal class LibmpvAudioEngine(
         val fn = mpvSetOptionString ?: return
         runCatching {
             Arena.ofConfined().use { local ->
-                fn.invokeExact(ctx, local.allocateFrom(name), local.allocateFrom(value)) as Int
+                fn.invoke(ctx, local.allocateFrom(name), local.allocateFrom(value)) as Int
             }
         }
     }
@@ -665,7 +742,7 @@ internal class LibmpvAudioEngine(
         if (handle == MemorySegment.NULL) return
         runCatching {
             Arena.ofConfined().use { local ->
-                fn.invokeExact(handle, local.allocateFrom(name), local.allocateFrom(value)) as Int
+                fn.invoke(handle, local.allocateFrom(name), local.allocateFrom(value)) as Int
             }
         }
     }
@@ -675,7 +752,7 @@ internal class LibmpvAudioEngine(
         if (handle == MemorySegment.NULL) return
         runCatching {
             Arena.ofConfined().use { local ->
-                fn.invokeExact(handle, local.allocateFrom(cmd)) as Int
+                fn.invoke(handle, local.allocateFrom(cmd)) as Int
             }
         }
     }
@@ -686,7 +763,7 @@ internal class LibmpvAudioEngine(
         return runCatching {
             Arena.ofConfined().use { local ->
                 val out = local.allocate(ValueLayout.JAVA_DOUBLE)
-                val rc = fn.invokeExact(handle, local.allocateFrom(name), MpvFormatDouble, out) as Int
+                val rc = fn.invoke(handle, local.allocateFrom(name), MpvFormatDouble, out) as Int
                 if (rc == 0) out.get(ValueLayout.JAVA_DOUBLE, 0L) else null
             }
         }.getOrNull()
@@ -698,7 +775,7 @@ internal class LibmpvAudioEngine(
         return runCatching {
             Arena.ofConfined().use { local ->
                 val out = local.allocate(ValueLayout.JAVA_INT)
-                val rc = fn.invokeExact(handle, local.allocateFrom(name), MpvFormatFlag, out) as Int
+                val rc = fn.invoke(handle, local.allocateFrom(name), MpvFormatFlag, out) as Int
                 if (rc == 0) out.get(ValueLayout.JAVA_INT, 0L) != 0 else null
             }
         }.getOrNull()

@@ -86,7 +86,10 @@ fun main() {
     val kvFactory = desktopKeyValueStoreFactory(directories)
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
     val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
-    val audioEngine = createDesktopAudioEngine(streamCache = graph.episodeStreamCache)
+    val audioEngine = createDesktopAudioEngine(
+        episodeCache = graph.episodeStreamCache,
+        musicCache = graph.musicStreamCache,
+    )
     val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
     val systemTts = DesktopSystemTts()
     val bookNarration = SharedBookNarrationCoordinator(

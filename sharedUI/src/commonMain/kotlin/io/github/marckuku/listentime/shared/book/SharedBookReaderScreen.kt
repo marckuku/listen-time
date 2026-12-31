@@ -1,9 +1,13 @@
 package io.github.marckuku.listentime.shared.book
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.DefaultReaderPresets
+import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReadMode
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
@@ -85,6 +90,7 @@ import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.rememberSharedPageSlideSpec
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_close
@@ -551,68 +557,106 @@ fun SharedBookReaderScreen(
                                 }
                             }
                         }
-                        useTwoPage -> {
-                            val leftPage = pages.getOrNull(currentPageIndex)
-                            val rightPage = pages.getOrNull(currentPageIndex + 1)
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = 1280.dp)
-                                    .fillMaxSize()
-                                    .padding(
-                                        horizontal = hPadDp.dp,
-                                        vertical = settings.topPaddingDp.dp,
-                                    ),
-                                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                            ) {
-                                Box(Modifier.weight(1f).fillMaxHeight()) {
-                                    if (leftPage != null) {
-                                        ReaderPageColumn(
-                                            page = leftPage,
-                                            chapterTitle = chapterTitle,
-                                            settings = settings,
-                                            textColor = paperFg,
-                                            activeNarrationParagraph = activeNarrationParagraph,
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .fillMaxHeight()
-                                        .background(paperFg.copy(alpha = 0.08f)),
-                                )
-                                Box(Modifier.weight(1f).fillMaxHeight()) {
-                                    if (rightPage != null) {
-                                        ReaderPageColumn(
-                                            page = rightPage,
-                                            chapterTitle = chapterTitle,
-                                            settings = settings,
-                                            textColor = paperFg,
-                                            activeNarrationParagraph = activeNarrationParagraph,
-                                        )
-                                    }
-                                }
-                            }
-                        }
                         else -> {
-                            val singlePage = pages.getOrNull(currentPageIndex)
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 680.dp)
-                                    .fillMaxSize()
-                                    .padding(
-                                        horizontal = hPadDp.dp,
-                                        vertical = settings.topPaddingDp.dp,
-                                    ),
-                            ) {
-                                if (singlePage != null) {
-                                    ReaderPageColumn(
-                                        page = singlePage,
-                                        chapterTitle = chapterTitle,
-                                        settings = settings,
-                                        textColor = paperFg,
-                                        activeNarrationParagraph = activeNarrationParagraph,
-                                    )
+                            val pageSlideSpec = rememberSharedPageSlideSpec()
+                            val motion = MaterialTheme.motionScheme
+                            AnimatedContent(
+                                targetState = Triple(chapterIndex, currentPageIndex, useTwoPage),
+                                transitionSpec = {
+                                    val forward = targetState.first > initialState.first ||
+                                        (targetState.first == initialState.first && targetState.second >= initialState.second)
+                                    val dir = if (forward) 1 else -1
+                                    if (!animate || settings.pageAnim == PageAnimMode.None) {
+                                        fadeIn(snap()) togetherWith fadeOut(snap())
+                                    } else {
+                                        when (settings.pageAnim) {
+                                            PageAnimMode.Fade ->
+                                                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                                            PageAnimMode.Cover -> {
+                                                if (forward) {
+                                                    (slideInHorizontally(pageSlideSpec) { it } + fadeIn(motion.fastEffectsSpec())) togetherWith
+                                                        fadeOut(motion.defaultEffectsSpec())
+                                                } else {
+                                                    fadeIn(motion.defaultEffectsSpec()) togetherWith
+                                                        (slideOutHorizontally(pageSlideSpec) { it } + fadeOut(motion.fastEffectsSpec()))
+                                                }
+                                            }
+                                            PageAnimMode.Slide, PageAnimMode.Scroll -> {
+                                                (slideInHorizontally(pageSlideSpec) { it * dir } + fadeIn(motion.fastEffectsSpec())) togetherWith
+                                                    (slideOutHorizontally(pageSlideSpec) { -it * dir } + fadeOut(motion.fastEffectsSpec()))
+                                            }
+                                            PageAnimMode.None ->
+                                                fadeIn(snap()) togetherWith fadeOut(snap())
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter,
+                                label = "readerPageTurn",
+                            ) { (_, pageIdx, spread) ->
+                                if (spread) {
+                                    val leftPage = pages.getOrNull(pageIdx)
+                                    val rightPage = pages.getOrNull(pageIdx + 1)
+                                    Row(
+                                        modifier = Modifier
+                                            .widthIn(max = 1280.dp)
+                                            .fillMaxSize()
+                                            .padding(
+                                                horizontal = hPadDp.dp,
+                                                vertical = settings.topPaddingDp.dp,
+                                            ),
+                                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                    ) {
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            if (leftPage != null) {
+                                                ReaderPageColumn(
+                                                    page = leftPage,
+                                                    chapterTitle = chapterTitle,
+                                                    settings = settings,
+                                                    textColor = paperFg,
+                                                    activeNarrationParagraph = activeNarrationParagraph,
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .fillMaxHeight()
+                                                .background(paperFg.copy(alpha = 0.08f)),
+                                        )
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            if (rightPage != null) {
+                                                ReaderPageColumn(
+                                                    page = rightPage,
+                                                    chapterTitle = chapterTitle,
+                                                    settings = settings,
+                                                    textColor = paperFg,
+                                                    activeNarrationParagraph = activeNarrationParagraph,
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val singlePage = pages.getOrNull(pageIdx)
+                                    Box(
+                                        modifier = Modifier
+                                            .widthIn(max = 680.dp)
+                                            .fillMaxSize()
+                                            .padding(
+                                                horizontal = hPadDp.dp,
+                                                vertical = settings.topPaddingDp.dp,
+                                            ),
+                                    ) {
+                                        if (singlePage != null) {
+                                            ReaderPageColumn(
+                                                page = singlePage,
+                                                chapterTitle = chapterTitle,
+                                                settings = settings,
+                                                textColor = paperFg,
+                                                activeNarrationParagraph = activeNarrationParagraph,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -2,12 +2,19 @@ package io.github.marckuku.listentime.core.media
 
 import kotlinx.coroutines.flow.StateFlow
 
+/** Separates audiobook and music stream caches so cache limits and clearing never cross-contaminate. */
+enum class AudioCacheBucket {
+    Episode,
+    Music,
+}
+
 /** Content audio source passed to a platform native player engine (Media3 / AVPlayer / libmpv). */
 data class AudioSourceSpec(
     val uri: String,
     val isLocalFile: Boolean = false,
     val headers: Map<String, String> = emptyMap(),
     val cacheKey: String? = null,
+    val cacheBucket: AudioCacheBucket = AudioCacheBucket.Episode,
     val startPositionMs: Long = 0L,
 )
 

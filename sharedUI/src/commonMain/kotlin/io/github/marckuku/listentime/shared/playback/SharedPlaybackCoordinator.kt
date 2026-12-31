@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.shared.playback
 
+import io.github.marckuku.listentime.core.media.AudioCacheBucket
 import io.github.marckuku.listentime.core.media.AudioSourceSpec
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicQuality
@@ -185,14 +186,21 @@ class SharedPlaybackCoordinator(
                         is SharedPlaybackContent.Song -> (current.item.durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
                         null -> mutableState.value.durationMs
                     }
+                val engineError = snap.lastError
                 mutableState.update { cur ->
+                    val nextPhase = if (cur.content == null && snap.phase == PlaybackPhase.Idle) PlaybackPhase.Idle else snap.phase
+                    val nextError = when {
+                        engineError != null -> engineError.code
+                        nextPhase == PlaybackPhase.Playing || nextPhase == PlaybackPhase.Preparing || nextPhase == PlaybackPhase.Buffering -> null
+                        else -> cur.errorCode
+                    }
                     cur.copy(
-                        phase = if (cur.content == null && snap.phase == PlaybackPhase.Idle) PlaybackPhase.Idle else snap.phase,
+                        phase = nextPhase,
                         positionMs = snap.positionMs,
                         durationMs = effectiveDuration,
                         speed = snap.speed,
                         volume = snap.volume,
-                        errorCode = snap.lastError?.code ?: cur.errorCode,
+                        errorCode = nextError,
                     )
                 }
 
@@ -324,6 +332,7 @@ class SharedPlaybackCoordinator(
                         uri = streamUrl,
                         isLocalFile = false,
                         cacheKey = track.key,
+                        cacheBucket = AudioCacheBucket.Episode,
                         startPositionMs = startPositionMs.coerceAtLeast(0L),
                     )
                 }
@@ -411,6 +420,7 @@ class SharedPlaybackCoordinator(
                         isLocalFile = false,
                         headers = mediaSource.headers,
                         cacheKey = "${song.key}:$matchedQuality",
+                        cacheBucket = AudioCacheBucket.Music,
                         startPositionMs = startPositionMs.coerceAtLeast(0L),
                     )
                 }

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedCompactMiniPlayer
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.SharedImmersiveKind
 import io.github.marckuku.listentime.shared.SharedNavItem
 import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
 import io.github.marckuku.listentime.shared.SharedWorkspaceScaffold
@@ -151,9 +153,13 @@ import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
+import io.github.marckuku.listentime.shared.ui.SharedStackAnimatedContent
 import io.github.marckuku.listentime.shared.ui.SharedTextInputFocusTracker
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
+import io.github.marckuku.listentime.shared.ui.rememberSharedPageSlideSpec
+import io.github.marckuku.listentime.shared.ui.sharedBackTransform
+import io.github.marckuku.listentime.shared.ui.sharedOpenTransform
 import org.jetbrains.compose.resources.stringResource
 
 private const val DesktopAppVersionName = "0.4.0-rc.1"
@@ -377,6 +383,11 @@ fun WindowScope.DesktopAppRoot(
                                 } else {
                                     null
                                 },
+                                immersiveKind = if (activeReaderSession != null) {
+                                    SharedImmersiveKind.Book
+                                } else {
+                                    SharedImmersiveKind.Player
+                                },
                                 immersiveContent = when {
                                     activeReaderSession != null -> {
                                         {
@@ -492,123 +503,129 @@ fun WindowScope.DesktopAppRoot(
                                 ) { activeTab ->
                                     when (activeTab) {
                                     DesktopTab.Discover -> {
-                                        when (val topRoute = listenDetailStack.lastOrNull()) {
-                                            null -> SharedListenDiscoverScreen(
-                                                graph = graph,
-                                                searchTriggerNonce = searchTriggerNonce,
-                                                currentTrackId = currentEpisodeId,
-                                                onOpenAlbum = { id ->
-                                                    onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
-                                                },
-                                                onOpenAnchor = { uid ->
-                                                    onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
-                                                },
-                                                onPlayTrack = { track ->
-                                                    val album = Album(
-                                                        id = track.albumId.ifBlank { track.id },
-                                                        title = track.albumTitle.ifBlank { track.title },
-                                                        artist = track.artist,
-                                                        coverUrl = track.coverUrl,
-                                                    )
-                                                    playback.playEpisode(album, track, listOf(track))
-                                                },
-                                            )
-                                            is DesktopListenRoute.AlbumDetail -> SharedAlbumDetailScreen(
-                                                albumId = topRoute.albumId,
-                                                graph = graph,
-                                                currentTrackId = currentEpisodeId,
-                                                onBack = onPopListenRoute,
-                                                onOpenAnchor = { uid ->
-                                                    onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
-                                                },
-                                                onPlayEpisode = { album, track, queue ->
-                                                    playback.playEpisode(album, track, queue)
-                                                },
-                                            )
-                                            is DesktopListenRoute.AnchorDetail -> SharedAnchorDetailScreen(
-                                                uid = topRoute.uid,
-                                                graph = graph,
-                                                currentTrackId = currentEpisodeId,
-                                                onBack = onPopListenRoute,
-                                                onOpenAlbum = { id ->
-                                                    onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
-                                                },
-                                                onPlayTrack = { track ->
-                                                    val album = Album(
-                                                        id = track.albumId.ifBlank { track.id },
-                                                        title = track.albumTitle.ifBlank { track.title },
-                                                        artist = track.artist,
-                                                        coverUrl = track.coverUrl,
-                                                    )
-                                                    playback.playEpisode(album, track, listOf(track))
-                                                },
-                                            )
+                                        SharedStackAnimatedContent(stack = listenDetailStack) { topRoute ->
+                                            when (topRoute) {
+                                                null -> SharedListenDiscoverScreen(
+                                                    graph = graph,
+                                                    searchTriggerNonce = searchTriggerNonce,
+                                                    currentTrackId = currentEpisodeId,
+                                                    onOpenAlbum = { id ->
+                                                        onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
+                                                    },
+                                                    onOpenAnchor = { uid ->
+                                                        onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
+                                                    },
+                                                    onPlayTrack = { track ->
+                                                        val album = Album(
+                                                            id = track.albumId.ifBlank { track.id },
+                                                            title = track.albumTitle.ifBlank { track.title },
+                                                            artist = track.artist,
+                                                            coverUrl = track.coverUrl,
+                                                        )
+                                                        playback.playEpisode(album, track, listOf(track))
+                                                    },
+                                                )
+                                                is DesktopListenRoute.AlbumDetail -> SharedAlbumDetailScreen(
+                                                    albumId = topRoute.albumId,
+                                                    graph = graph,
+                                                    currentTrackId = currentEpisodeId,
+                                                    onBack = onPopListenRoute,
+                                                    onOpenAnchor = { uid ->
+                                                        onPushListenRoute(DesktopListenRoute.AnchorDetail(uid))
+                                                    },
+                                                    onPlayEpisode = { album, track, queue ->
+                                                        playback.playEpisode(album, track, queue)
+                                                    },
+                                                )
+                                                is DesktopListenRoute.AnchorDetail -> SharedAnchorDetailScreen(
+                                                    uid = topRoute.uid,
+                                                    graph = graph,
+                                                    currentTrackId = currentEpisodeId,
+                                                    onBack = onPopListenRoute,
+                                                    onOpenAlbum = { id ->
+                                                        onPushListenRoute(DesktopListenRoute.AlbumDetail(id))
+                                                    },
+                                                    onPlayTrack = { track ->
+                                                        val album = Album(
+                                                            id = track.albumId.ifBlank { track.id },
+                                                            title = track.albumTitle.ifBlank { track.title },
+                                                            artist = track.artist,
+                                                            coverUrl = track.coverUrl,
+                                                        )
+                                                        playback.playEpisode(album, track, listOf(track))
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
 
                                     DesktopTab.Music -> {
-                                        when (val topMusic = musicDetailStack.lastOrNull()) {
-                                            null -> SharedMusicDiscoverScreen(
-                                                graph = graph,
-                                                searchTriggerNonce = musicSearchTriggerNonce,
-                                                currentSongKey = currentSongKey,
-                                                onOpenDetail = { target ->
-                                                    onPushMusicRoute(DesktopMusicRoute.Detail(target))
-                                                },
-                                                onOpenPlugins = {
-                                                    onPushMusicRoute(DesktopMusicRoute.Plugins)
-                                                },
-                                                onPlaySong = { song, queue ->
-                                                    playback.playSong(song, queue)
-                                                },
-                                            )
-                                            is DesktopMusicRoute.Detail -> SharedMusicDetailScreen(
-                                                target = topMusic.target,
-                                                graph = graph,
-                                                currentSongKey = currentSongKey,
-                                                onBack = onPopMusicRoute,
-                                                onOpenAlbum = { album ->
-                                                    onPushMusicRoute(DesktopMusicRoute.Detail(SharedMusicDetailTarget.Album(album)))
-                                                },
-                                                onPlaySong = { song, queue ->
-                                                    playback.playSong(song, queue)
-                                                },
-                                            )
-                                            DesktopMusicRoute.Plugins -> SharedPluginsScreen(
-                                                graph = graph,
-                                                onBack = onPopMusicRoute,
-                                                modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
-                                            )
+                                        SharedStackAnimatedContent(stack = musicDetailStack) { topMusic ->
+                                            when (topMusic) {
+                                                null -> SharedMusicDiscoverScreen(
+                                                    graph = graph,
+                                                    searchTriggerNonce = musicSearchTriggerNonce,
+                                                    currentSongKey = currentSongKey,
+                                                    onOpenDetail = { target ->
+                                                        onPushMusicRoute(DesktopMusicRoute.Detail(target))
+                                                    },
+                                                    onOpenPlugins = {
+                                                        onPushMusicRoute(DesktopMusicRoute.Plugins)
+                                                    },
+                                                    onPlaySong = { song, queue ->
+                                                        playback.playSong(song, queue)
+                                                    },
+                                                )
+                                                is DesktopMusicRoute.Detail -> SharedMusicDetailScreen(
+                                                    target = topMusic.target,
+                                                    graph = graph,
+                                                    currentSongKey = currentSongKey,
+                                                    onBack = onPopMusicRoute,
+                                                    onOpenAlbum = { album ->
+                                                        onPushMusicRoute(DesktopMusicRoute.Detail(SharedMusicDetailTarget.Album(album)))
+                                                    },
+                                                    onPlaySong = { song, queue ->
+                                                        playback.playSong(song, queue)
+                                                    },
+                                                )
+                                                DesktopMusicRoute.Plugins -> SharedPluginsScreen(
+                                                    graph = graph,
+                                                    onBack = onPopMusicRoute,
+                                                    modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
+                                                )
+                                            }
                                         }
                                     }
 
                                     DesktopTab.Book -> {
-                                        when (val topBook = bookDetailStack.lastOrNull()) {
-                                            null -> SharedBookShelfScreen(
-                                                graph = graph,
-                                                onOpenReader = { book -> onOpenReader(book, null) },
-                                                onOpenDetail = { book -> onPushBookRoute(DesktopBookRoute.Detail(book)) },
-                                                onOpenSearch = { onPushBookRoute(DesktopBookRoute.Search) },
-                                                onOpenSources = { onPushBookRoute(DesktopBookRoute.Sources) },
-                                                onRequestImportLocal = onRequestImportLocalBook,
-                                            )
-                                            DesktopBookRoute.Sources -> SharedBookSourcesScreen(
-                                                graph = graph,
-                                                onBack = onPopBookRoute,
-                                                onRequestImportFile = onRequestImportBookSourceFile,
-                                                modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
-                                            )
-                                            DesktopBookRoute.Search -> SharedBookSearchScreen(
-                                                graph = graph,
-                                                onBack = onPopBookRoute,
-                                                onOpenBook = { book -> onPushBookRoute(DesktopBookRoute.Detail(book)) },
-                                            )
-                                            is DesktopBookRoute.Detail -> SharedBookDetailScreen(
-                                                initialBook = topBook.book,
-                                                graph = graph,
-                                                onBack = onPopBookRoute,
-                                                onStartReading = { book, chapterIndex -> onOpenReader(book, chapterIndex) },
-                                            )
+                                        SharedStackAnimatedContent(stack = bookDetailStack) { topBook ->
+                                            when (topBook) {
+                                                null -> SharedBookShelfScreen(
+                                                    graph = graph,
+                                                    onOpenReader = { book -> onOpenReader(book, null) },
+                                                    onOpenDetail = { book -> onPushBookRoute(DesktopBookRoute.Detail(book)) },
+                                                    onOpenSearch = { onPushBookRoute(DesktopBookRoute.Search) },
+                                                    onOpenSources = { onPushBookRoute(DesktopBookRoute.Sources) },
+                                                    onRequestImportLocal = onRequestImportLocalBook,
+                                                )
+                                                DesktopBookRoute.Sources -> SharedBookSourcesScreen(
+                                                    graph = graph,
+                                                    onBack = onPopBookRoute,
+                                                    onRequestImportFile = onRequestImportBookSourceFile,
+                                                    modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
+                                                )
+                                                DesktopBookRoute.Search -> SharedBookSearchScreen(
+                                                    graph = graph,
+                                                    onBack = onPopBookRoute,
+                                                    onOpenBook = { book -> onPushBookRoute(DesktopBookRoute.Detail(book)) },
+                                                )
+                                                is DesktopBookRoute.Detail -> SharedBookDetailScreen(
+                                                    initialBook = topBook.book,
+                                                    graph = graph,
+                                                    onBack = onPopBookRoute,
+                                                    onStartReading = { book, chapterIndex -> onOpenReader(book, chapterIndex) },
+                                                )
+                                            }
                                         }
                                     }
 
@@ -1007,6 +1024,9 @@ private fun DesktopMePane(
         }
     }
 
+    val animate = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val slideSpec = rememberSharedPageSlideSpec()
     val detailPane: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -1031,7 +1051,24 @@ private fun DesktopMePane(
                     )
                 }
             }
-            when (selectedSection) {
+            AnimatedContent(
+                targetState = selectedSection,
+                transitionSpec = {
+                    if (animate) {
+                        (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastEffectsSpec(), initialScale = 0.985f)) togetherWith
+                            fadeOut(motion.fastEffectsSpec())
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "meSectionDetail",
+            ) { activeSection ->
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+            when (activeSection) {
                 DesktopMeSection.Listen -> {
                     SharedXimalayaAccountPanel(
                         graph = graph,
@@ -1211,14 +1248,33 @@ private fun DesktopMePane(
                     SharedAboutPanel(versionName = DesktopAppVersionName)
                 }
             }
+            }
+            }
         }
     }
 
     if (spec.isDualPane) {
         SharedDualPaneContent(listPane = listPane, detailPane = detailPane)
-    } else if (compactShowingDetail) {
-        Box(Modifier.fillMaxSize()) { detailPane() }
     } else {
-        Box(Modifier.fillMaxSize()) { listPane() }
+        AnimatedContent(
+            targetState = compactShowingDetail,
+            transitionSpec = {
+                if (!animate) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else if (targetState) {
+                    sharedOpenTransform(1, slideSpec, motion.defaultEffectsSpec())
+                } else {
+                    sharedBackTransform(1, slideSpec, motion.defaultEffectsSpec())
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "meCompactDetail",
+        ) { showing ->
+            if (showing) {
+                Box(Modifier.fillMaxSize()) { detailPane() }
+            } else {
+                Box(Modifier.fillMaxSize()) { listPane() }
+            }
+        }
     }
 }

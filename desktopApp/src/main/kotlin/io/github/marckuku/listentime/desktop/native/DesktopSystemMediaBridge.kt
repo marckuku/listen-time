@@ -33,42 +33,41 @@ internal class MacNowPlayingBridge : DesktopSystemMediaBridge {
         }
         runCatching {
             val centerCls = MacObjC.getClass("MPNowPlayingInfoCenter")
-            val center = MacObjC.msgSendPtr0?.invokeExact(centerCls, MacObjC.sel("defaultCenter")) as MemorySegment
+            val center = MacObjC.sendPtr(centerCls, "defaultCenter")
             if (center == MemorySegment.NULL) return@runCatching
 
             val dictCls = MacObjC.getClass("NSMutableDictionary")
-            val dict = MacObjC.msgSendPtr0?.invokeExact(dictCls, MacObjC.sel("dictionary")) as MemorySegment
+            val dict = MacObjC.sendPtr(dictCls, "dictionary")
             if (dict == MemorySegment.NULL) return@runCatching
 
-            val setObjSel = MacObjC.sel("setObject:forKey:")
-            MacObjC.msgSendVoid2?.invokeExact(dict, setObjSel, MacObjC.nsString(metadata.title), MacObjC.nsString("title"))
+            MacObjC.sendVoid(dict, "setObject:forKey:", MacObjC.nsString(metadata.title), MacObjC.nsString("title"))
             if (metadata.artist.isNotBlank()) {
-                MacObjC.msgSendVoid2?.invokeExact(dict, setObjSel, MacObjC.nsString(metadata.artist), MacObjC.nsString("artist"))
+                MacObjC.sendVoid(dict, "setObject:forKey:", MacObjC.nsString(metadata.artist), MacObjC.nsString("artist"))
             }
             if (metadata.album.isNotBlank()) {
-                MacObjC.msgSendVoid2?.invokeExact(dict, setObjSel, MacObjC.nsString(metadata.album), MacObjC.nsString("albumTitle"))
+                MacObjC.sendVoid(dict, "setObject:forKey:", MacObjC.nsString(metadata.album), MacObjC.nsString("albumTitle"))
             }
             if (metadata.durationMs > 0L) {
-                MacObjC.msgSendVoid2?.invokeExact(
+                MacObjC.sendVoid(
                     dict,
-                    setObjSel,
+                    "setObject:forKey:",
                     MacObjC.nsNumber(metadata.durationMs / 1000.0),
                     MacObjC.nsString("playbackDuration"),
                 )
             }
-            MacObjC.msgSendVoid2?.invokeExact(
+            MacObjC.sendVoid(
                 dict,
-                setObjSel,
+                "setObject:forKey:",
                 MacObjC.nsNumber(metadata.positionMs / 1000.0),
                 MacObjC.nsString("MPNowPlayingInfoPropertyElapsedPlaybackTime"),
             )
-            MacObjC.msgSendVoid2?.invokeExact(
+            MacObjC.sendVoid(
                 dict,
-                setObjSel,
+                "setObject:forKey:",
                 MacObjC.nsNumber(if (metadata.isPlaying) metadata.playbackSpeed.toDouble() else 0.0),
                 MacObjC.nsString("MPNowPlayingInfoPropertyPlaybackRate"),
             )
-            MacObjC.msgSendVoid1?.invokeExact(center, MacObjC.sel("setNowPlayingInfo:"), dict)
+            MacObjC.sendVoid(center, "setNowPlayingInfo:", dict)
         }
     }
 
@@ -76,9 +75,9 @@ internal class MacNowPlayingBridge : DesktopSystemMediaBridge {
         if (!ready) return
         runCatching {
             val centerCls = MacObjC.getClass("MPNowPlayingInfoCenter")
-            val center = MacObjC.msgSendPtr0?.invokeExact(centerCls, MacObjC.sel("defaultCenter")) as MemorySegment
+            val center = MacObjC.sendPtr(centerCls, "defaultCenter")
             if (center != MemorySegment.NULL) {
-                MacObjC.msgSendVoid1?.invokeExact(center, MacObjC.sel("setNowPlayingInfo:"), MemorySegment.NULL)
+                MacObjC.sendVoid(center, "setNowPlayingInfo:", MemorySegment.NULL)
             }
         }
     }

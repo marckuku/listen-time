@@ -1,21 +1,31 @@
 package io.github.marckuku.listentime.shared.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,11 +63,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import kotlin.math.PI
@@ -347,5 +362,141 @@ fun SharedListSkeleton(
                 }
             }
         }
+    }
+}
+
+/**
+ * Mirrors Android `BackMotion.kt`: adapts [MaterialTheme.motionScheme]'s default spatial spring with a `1.dp`
+ * pixel visibility threshold so push/pop page transitions settle crisply without sub-pixel tail oscillation.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberSharedPageSlideSpec(): FiniteAnimationSpec<IntOffset> {
+    val raw = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val thresholdPx = with(LocalDensity.current) { 1.dp.roundToPx().coerceAtLeast(1) }
+    return remember(raw, thresholdPx) {
+        if (raw is SpringSpec<IntOffset>) {
+            spring(
+                dampingRatio = raw.dampingRatio,
+                stiffness = raw.stiffness,
+                visibilityThreshold = IntOffset(thresholdPx, thresholdPx),
+            )
+        } else {
+            raw
+        }
+    }
+}
+
+/** Android `openTransform` parity: new page slides in from trailing edge while previous page drifts 1/3 opposite. */
+fun sharedOpenTransform(
+    direction: Int,
+    spatial: FiniteAnimationSpec<IntOffset>,
+    effects: FiniteAnimationSpec<Float>,
+): ContentTransform =
+    (slideInHorizontally(spatial) { it * direction } + fadeIn(effects)) togetherWith
+        (slideOutHorizontally(spatial) { -it * direction / 3 } + fadeOut(effects))
+
+/** Android `backTransform` parity: popping page exits toward trailing edge while underlying page returns from 1/3 offset. */
+fun sharedBackTransform(
+    direction: Int,
+    spatial: FiniteAnimationSpec<IntOffset>,
+    effects: FiniteAnimationSpec<Float>,
+): ContentTransform =
+    (slideInHorizontally(spatial) { -it * direction / 3 } + fadeIn(effects)) togetherWith
+        (slideOutHorizontally(spatial) { it * direction } + fadeOut(effects))
+
+/** Animated container for detail route stacks (`List<R>`): automatically chooses push vs pop motion by stack depth. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <R> SharedStackAnimatedContent(
+    stack: List<R>,
+    modifier: Modifier = Modifier,
+    contentKey: (List<R>) -> Any = { list -> list.size to list.lastOrNull() },
+    content: @Composable (topRoute: R?) -> Unit,
+) {
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val slideSpec = rememberSharedPageSlideSpec()
+    val effects = motion.defaultEffectsSpec<Float>()
+    val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+
+    AnimatedContent(
+        targetState = stack,
+        modifier = modifier,
+        contentKey = contentKey,
+        transitionSpec = {
+            if (!animated) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else if (targetState.size >= initialState.size) {
+                sharedOpenTransform(dir, slideSpec, effects)
+            } else {
+                sharedBackTransform(dir, slideSpec, effects)
+            }
+        },
+        label = "sharedRouteStack",
+    ) { currentStack ->
+        content(currentStack.lastOrNull())
+    }
+}
+
+/** Fullscreen player overlay enter transition: rises smoothly from bottom dock with subtle fade. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberSharedPlayerEnter(): EnterTransition {
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val slideSpec = rememberSharedPageSlideSpec()
+    return if (animated) {
+        slideInVertically(slideSpec) { it / 2 } + fadeIn(motion.defaultEffectsSpec())
+    } else {
+        fadeIn(snap())
+    }
+}
+
+/** Fullscreen player overlay exit transition: descends smoothly back toward the dock. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberSharedPlayerExit(): ExitTransition {
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val slideSpec = rememberSharedPageSlideSpec()
+    return if (animated) {
+        slideOutVertically(slideSpec) { it / 2 } + fadeOut(motion.fastEffectsSpec())
+    } else {
+        fadeOut(snap())
+    }
+}
+
+/** Book reader enter transition matching Android `bookOpenTransform` (hinged at left spine). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberSharedBookOpenEnter(): EnterTransition {
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    return if (animated) {
+        scaleIn(
+            animationSpec = motion.defaultEffectsSpec(),
+            initialScale = 0.88f,
+            transformOrigin = TransformOrigin(0f, 0.5f),
+        ) + fadeIn(motion.defaultEffectsSpec())
+    } else {
+        fadeIn(snap())
+    }
+}
+
+/** Book reader exit transition matching Android `bookCloseTransform`. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberSharedBookCloseExit(): ExitTransition {
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    return if (animated) {
+        scaleOut(
+            animationSpec = motion.fastEffectsSpec(),
+            targetScale = 0.88f,
+            transformOrigin = TransformOrigin(0f, 0.5f),
+        ) + fadeOut(motion.fastEffectsSpec())
+    } else {
+        fadeOut(snap())
     }
 }

@@ -5,9 +5,11 @@ import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
 import java.lang.foreign.MemoryLayout
 import java.lang.foreign.MemorySegment
+import java.lang.foreign.SegmentAllocator
 import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandle
+import java.net.URI
 import java.nio.file.Path
 
 /**
@@ -43,7 +45,10 @@ internal object PanamaNative {
 
 /**
  * Thin macOS Objective-C Runtime bridge built strictly on Panama FFM (`libobjc.A.dylib`).
- * Avoids JNI C++ glue and loads system frameworks lazily on demand.
+ *
+ * IMPORTANT: All invocations use [MethodHandle.invoke] (via typed helpers below) rather than Kotlin safe-call
+ * `?.invokeExact(...)`, because Kotlin compiles nullable or trailing `runCatching` expressions with an `Object`
+ * return descriptor, which causes `invokeExact` to throw `WrongMethodTypeException` at runtime.
  */
 internal object MacObjC {
     val cmTimeLayout: MemoryLayout = MemoryLayout.structLayout(
@@ -74,7 +79,7 @@ internal object MacObjC {
             }
     }
 
-    val objcGetClass: MethodHandle? by lazy {
+    private val objcGetClassHandle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -84,7 +89,7 @@ internal object MacObjC {
         }
     }
 
-    val selRegisterName: MethodHandle? by lazy {
+    private val selRegisterNameHandle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -94,7 +99,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendPtr0: MethodHandle? by lazy {
+    private val msgSendPtr0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -104,7 +109,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendPtr1: MethodHandle? by lazy {
+    private val msgSendPtr1Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -119,7 +124,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendPtr2: MethodHandle? by lazy {
+    private val msgSendPtr2Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -135,7 +140,22 @@ internal object MacObjC {
         }
     }
 
-    val msgSendPtrDouble: MethodHandle? by lazy {
+    private val msgSendPtrLongHandle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_msgSend",
+                FunctionDescriptor.of(
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_LONG,
+                ),
+            )
+        }
+    }
+
+    private val msgSendPtrDoubleHandle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -150,7 +170,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendVoid0: MethodHandle? by lazy {
+    private val msgSendVoid0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -160,7 +180,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendVoid1: MethodHandle? by lazy {
+    private val msgSendVoid1Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -174,7 +194,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendVoid2: MethodHandle? by lazy {
+    private val msgSendVoid2Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -189,7 +209,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendVoidFloat: MethodHandle? by lazy {
+    private val msgSendVoidFloatHandle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -203,7 +223,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendVoidBool: MethodHandle? by lazy {
+    private val msgSendVoidBoolHandle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -217,7 +237,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendFloat0: MethodHandle? by lazy {
+    private val msgSendFloat0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -227,7 +247,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendLong0: MethodHandle? by lazy {
+    private val msgSendLong0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -237,7 +257,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendCmTime0: MethodHandle? by lazy {
+    private val msgSendCmTime0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -247,7 +267,7 @@ internal object MacObjC {
         }
     }
 
-    val msgSendVoidCmTime: MethodHandle? by lazy {
+    private val msgSendVoidCmTimeHandle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -257,7 +277,7 @@ internal object MacObjC {
         }
     }
 
-    val cmTimeMakeWithSeconds: MethodHandle? by lazy {
+    private val cmTimeMakeWithSecondsHandle: MethodHandle? by lazy {
         coreMediaLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -267,7 +287,7 @@ internal object MacObjC {
         }
     }
 
-    val cmTimeGetSeconds: MethodHandle? by lazy {
+    private val cmTimeGetSecondsHandle: MethodHandle? by lazy {
         coreMediaLookup?.let {
             PanamaNative.downcall(
                 it,
@@ -278,58 +298,168 @@ internal object MacObjC {
     }
 
     val isAvailable: Boolean
-        get() = DesktopOs.current == DesktopOs.Mac && objcGetClass != null && selRegisterName != null
+        get() = DesktopOs.current == DesktopOs.Mac && objcGetClassHandle != null && selRegisterNameHandle != null
 
     fun loadFramework(frameworkPath: String): Boolean {
         val handle = dlopenHandle ?: return false
-        return Arena.ofConfined().use { local ->
-            val pathSeg = local.allocateFrom(frameworkPath)
-            val ptr = handle.invokeExact(pathSeg, 0x2) as MemorySegment // RTLD_NOW
-            ptr != MemorySegment.NULL
-        }
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                val pathSeg = local.allocateFrom(frameworkPath)
+                val ptr = handle.invoke(pathSeg, 0x2) as MemorySegment // RTLD_NOW
+                ptr != MemorySegment.NULL
+            }
+        }.getOrDefault(false)
     }
 
     fun getClass(name: String): MemorySegment {
-        val handle = objcGetClass ?: return MemorySegment.NULL
-        return Arena.ofConfined().use { local ->
-            handle.invokeExact(local.allocateFrom(name)) as MemorySegment
-        }
+        val handle = objcGetClassHandle ?: return MemorySegment.NULL
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                handle.invoke(local.allocateFrom(name)) as MemorySegment
+            }
+        }.getOrDefault(MemorySegment.NULL)
     }
 
     fun sel(name: String): MemorySegment {
-        val handle = selRegisterName ?: return MemorySegment.NULL
+        val handle = selRegisterNameHandle ?: return MemorySegment.NULL
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                handle.invoke(local.allocateFrom(name)) as MemorySegment
+            }
+        }.getOrDefault(MemorySegment.NULL)
+    }
+
+    fun sendPtr(target: MemorySegment, selector: String): MemorySegment {
+        if (target == MemorySegment.NULL) return MemorySegment.NULL
+        val handle = msgSendPtr0Handle ?: return MemorySegment.NULL
+        return handle.invoke(target, sel(selector)) as MemorySegment
+    }
+
+    fun sendPtr(target: MemorySegment, selector: String, arg1: MemorySegment): MemorySegment {
+        if (target == MemorySegment.NULL) return MemorySegment.NULL
+        val handle = msgSendPtr1Handle ?: return MemorySegment.NULL
+        return handle.invoke(target, sel(selector), arg1) as MemorySegment
+    }
+
+    fun sendPtr(target: MemorySegment, selector: String, arg1: MemorySegment, arg2: MemorySegment): MemorySegment {
+        if (target == MemorySegment.NULL) return MemorySegment.NULL
+        val handle = msgSendPtr2Handle ?: return MemorySegment.NULL
+        return handle.invoke(target, sel(selector), arg1, arg2) as MemorySegment
+    }
+
+    fun sendPtrLong(target: MemorySegment, selector: String, arg1: Long): MemorySegment {
+        if (target == MemorySegment.NULL) return MemorySegment.NULL
+        val handle = msgSendPtrLongHandle ?: return MemorySegment.NULL
+        return handle.invoke(target, sel(selector), arg1) as MemorySegment
+    }
+
+    fun sendPtrDouble(target: MemorySegment, selector: String, arg1: Double): MemorySegment {
+        if (target == MemorySegment.NULL) return MemorySegment.NULL
+        val handle = msgSendPtrDoubleHandle ?: return MemorySegment.NULL
+        return handle.invoke(target, sel(selector), arg1) as MemorySegment
+    }
+
+    fun sendVoid(target: MemorySegment, selector: String) {
+        if (target == MemorySegment.NULL) return
+        msgSendVoid0Handle?.invoke(target, sel(selector))
+    }
+
+    fun sendVoid(target: MemorySegment, selector: String, arg1: MemorySegment) {
+        if (target == MemorySegment.NULL) return
+        msgSendVoid1Handle?.invoke(target, sel(selector), arg1)
+    }
+
+    fun sendVoid(target: MemorySegment, selector: String, arg1: MemorySegment, arg2: MemorySegment) {
+        if (target == MemorySegment.NULL) return
+        msgSendVoid2Handle?.invoke(target, sel(selector), arg1, arg2)
+    }
+
+    fun sendVoidFloat(target: MemorySegment, selector: String, value: Float) {
+        if (target == MemorySegment.NULL) return
+        msgSendVoidFloatHandle?.invoke(target, sel(selector), value)
+    }
+
+    fun sendVoidBool(target: MemorySegment, selector: String, value: Boolean) {
+        if (target == MemorySegment.NULL) return
+        val flag: Byte = if (value) 1 else 0
+        msgSendVoidBoolHandle?.invoke(target, sel(selector), flag)
+    }
+
+    fun sendFloat(target: MemorySegment, selector: String): Float {
+        if (target == MemorySegment.NULL) return 0f
+        val handle = msgSendFloat0Handle ?: return 0f
+        return handle.invoke(target, sel(selector)) as Float
+    }
+
+    fun sendLong(target: MemorySegment, selector: String): Long {
+        if (target == MemorySegment.NULL) return 0L
+        val handle = msgSendLong0Handle ?: return 0L
+        return handle.invoke(target, sel(selector)) as Long
+    }
+
+    fun sendCmTimeSeconds(target: MemorySegment, selector: String): Double? {
+        if (target == MemorySegment.NULL) return null
+        val getTime = msgSendCmTime0Handle ?: return null
+        val toSec = cmTimeGetSecondsHandle ?: return null
         return Arena.ofConfined().use { local ->
-            handle.invokeExact(local.allocateFrom(name)) as MemorySegment
+            val cmTime = getTime.invoke(local as SegmentAllocator, target, sel(selector)) as MemorySegment
+            toSec.invoke(cmTime) as Double
+        }
+    }
+
+    fun seekCmTimeSeconds(target: MemorySegment, selector: String, seconds: Double) {
+        if (target == MemorySegment.NULL) return
+        val makeTime = cmTimeMakeWithSecondsHandle ?: return
+        val seekHandle = msgSendVoidCmTimeHandle ?: return
+        Arena.ofConfined().use { local ->
+            val cmTime = makeTime.invoke(local as SegmentAllocator, seconds, 1000) as MemorySegment
+            seekHandle.invoke(target, sel(selector), cmTime)
         }
     }
 
     fun nsString(value: String): MemorySegment {
         val nsStringCls = getClass("NSString")
-        val selUtf8 = sel("stringWithUTF8String:")
-        val send = msgSendPtr1 ?: return MemorySegment.NULL
-        if (nsStringCls == MemorySegment.NULL || selUtf8 == MemorySegment.NULL) return MemorySegment.NULL
+        val handle = msgSendPtr1Handle ?: return MemorySegment.NULL
+        if (nsStringCls == MemorySegment.NULL) return MemorySegment.NULL
         return Arena.ofConfined().use { local ->
-            send.invokeExact(nsStringCls, selUtf8, local.allocateFrom(value)) as MemorySegment
+            handle.invoke(nsStringCls, sel("stringWithUTF8String:"), local.allocateFrom(value)) as MemorySegment
         }
+    }
+
+    fun nsStringToKotlin(nsString: MemorySegment): String? {
+        if (nsString == MemorySegment.NULL) return null
+        return runCatching {
+            val cstr = sendPtr(nsString, "UTF8String")
+            if (cstr == MemorySegment.NULL) null else cstr.reinterpret(4096L).getString(0L)
+        }.getOrNull()
+    }
+
+    fun nsUrl(uri: String, isLocalFile: Boolean): MemorySegment {
+        val nsUrlCls = getClass("NSURL")
+        if (nsUrlCls == MemorySegment.NULL) return MemorySegment.NULL
+        if (isLocalFile) {
+            return sendPtr(nsUrlCls, "fileURLWithPath:", nsString(uri))
+        }
+        val direct = sendPtr(nsUrlCls, "URLWithString:", nsString(uri))
+        if (direct != MemorySegment.NULL) return direct
+        val ascii = runCatching { URI(uri).toASCIIString() }.getOrNull()
+            ?: uri.replace(" ", "%20")
+        return sendPtr(nsUrlCls, "URLWithString:", nsString(ascii))
     }
 
     fun nsNumber(value: Double): MemorySegment {
         val cls = getClass("NSNumber")
-        val selNum = sel("numberWithDouble:")
-        val send = msgSendPtrDouble ?: return MemorySegment.NULL
-        if (cls == MemorySegment.NULL || selNum == MemorySegment.NULL) return MemorySegment.NULL
-        return send.invokeExact(cls, selNum, value) as MemorySegment
+        if (cls == MemorySegment.NULL) return MemorySegment.NULL
+        return sendPtrDouble(cls, "numberWithDouble:", value)
     }
 
     fun retain(obj: MemorySegment) {
         if (obj == MemorySegment.NULL) return
-        val send = msgSendPtr0 ?: return
-        runCatching { send.invokeExact(obj, sel("retain")) as MemorySegment }
+        runCatching { sendPtr(obj, "retain") }
     }
 
     fun release(obj: MemorySegment) {
         if (obj == MemorySegment.NULL) return
-        val send = msgSendVoid0 ?: return
-        runCatching { send.invokeExact(obj, sel("release")) }
+        runCatching { sendVoid(obj, "release") }
     }
 }

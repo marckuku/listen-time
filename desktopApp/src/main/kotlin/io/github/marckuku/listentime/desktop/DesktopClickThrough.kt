@@ -74,15 +74,15 @@ internal object DesktopClickThrough {
                 val titleUtf16 = (windowTitle + "\u0000").toByteArray(Charsets.UTF_16LE)
                 val seg = local.allocate(titleUtf16.size.toLong(), 2L)
                 seg.copyFrom(MemorySegment.ofArray(titleUtf16))
-                val hwnd = find.invokeExact(MemorySegment.NULL, seg) as MemorySegment
+                val hwnd = find.invoke(MemorySegment.NULL, seg) as MemorySegment
                 if (hwnd == MemorySegment.NULL) return@use
-                val current = getLong.invokeExact(hwnd, GwlExStyle) as Long
+                val current = getLong.invoke(hwnd, GwlExStyle) as Long
                 val updated = if (locked) {
                     current or WsExLayered or WsExTransparent
                 } else {
                     (current or WsExLayered) and WsExTransparent.inv()
                 }
-                setLong.invokeExact(hwnd, GwlExStyle, updated) as Long
+                setLong.invoke(hwnd, GwlExStyle, updated) as Long
             }
         }
     }
@@ -92,27 +92,18 @@ internal object DesktopClickThrough {
         MacObjC.loadFramework("/System/Library/Frameworks/AppKit.framework/AppKit")
         runCatching {
             val appCls = MacObjC.getClass("NSApplication")
-            val sharedApp = MacObjC.msgSendPtr0?.invokeExact(appCls, MacObjC.sel("sharedApplication")) as MemorySegment
+            val sharedApp = MacObjC.sendPtr(appCls, "sharedApplication")
             if (sharedApp == MemorySegment.NULL) return@runCatching
-            val windows = MacObjC.msgSendPtr0?.invokeExact(sharedApp, MacObjC.sel("windows")) as MemorySegment
+            val windows = MacObjC.sendPtr(sharedApp, "windows")
             if (windows == MemorySegment.NULL) return@runCatching
-            val count = MacObjC.msgSendLong0?.invokeExact(windows, MacObjC.sel("count")) as Long
-            val objAtIndexSel = MacObjC.sel("objectAtIndex:")
-            val levelSel = MacObjC.sel("level")
-            val ignoresSel = MacObjC.sel("setIgnoresMouseEvents:")
-            val msgSendPtrLong = PanamaNative.downcall(
-                PanamaNative.loadLibrary(arena, listOf("/usr/lib/libobjc.A.dylib")) ?: return@runCatching,
-                "objc_msgSend",
-                FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG),
-            ) ?: return@runCatching
+            val count = MacObjC.sendLong(windows, "count")
             for (i in 0 until count) {
-                val nsWin = msgSendPtrLong.invokeExact(windows, objAtIndexSel, i) as MemorySegment
+                val nsWin = MacObjC.sendPtrLong(windows, "objectAtIndex:", i)
                 if (nsWin == MemorySegment.NULL) continue
-                val level = MacObjC.msgSendLong0?.invokeExact(nsWin, levelSel) as Long
+                val level = MacObjC.sendLong(nsWin, "level")
                 // Only modify floating always-on-top overlay windows (level > NSNormalWindowLevel = 0).
                 if (level > 0L) {
-                    val flag: Byte = if (locked) 1 else 0
-                    MacObjC.msgSendVoidBool?.invokeExact(nsWin, ignoresSel, flag)
+                    MacObjC.sendVoidBool(nsWin, "setIgnoresMouseEvents:", locked)
                 }
             }
         }

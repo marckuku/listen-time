@@ -86,17 +86,26 @@ class MediaStreamCache(
         headers: Map<String, String> = emptyMap(),
         followRedirects: Boolean = true,
     ): MediaCacheEntry = withContext(Dispatchers.IO) {
-        val filePath = dataPath(key)
+        val initialExt = inferAudioExtension(url = url, contentType = null)
+        var filePath = dataPath(key, initialExt)
         val existing = lock.withLock {
             ensureLoadedLocked()
             val cur = entries[key]
             if (cur != null && cur.complete && PlatformFiles.isRegularFile(cur.filePath)) {
-                val touched = cur.copy(touchedAtMs = clock())
+                val healed = healLegacyBinEntry(cur)
+                val touched = healed.copy(touchedAtMs = clock())
                 entries[key] = touched
                 saveIndexLocked()
                 return@withContext touched
             }
-            if (PlatformFiles.isRegularFile(filePath)) PlatformFiles.size(filePath) ?: 0L else 0L
+            if (cur != null && PlatformFiles.isRegularFile(cur.filePath)) {
+                filePath = cur.filePath
+                PlatformFiles.size(cur.filePath) ?: 0L
+            } else if (PlatformFiles.isRegularFile(filePath)) {
+                PlatformFiles.size(filePath) ?: 0L
+            } else {
+                0L
+            }
         }
 
         PlatformFiles.mkdirs(cacheDir)
@@ -106,6 +115,7 @@ class MediaStreamCache(
         }
         var written = existing
         var expectedTotal: Long? = null
+        var resolvedExt = initialExt
         var handle: okio.FileHandle? = null
         var sink: okio.BufferedSink? = null
         try {
@@ -125,6 +135,20 @@ class MediaStreamCache(
                     val start = if (resumed) existing else 0L
                     expectedTotal = head.contentLength.takeIf { it >= 0L }?.let { it + start }
                     written = start
+                    if (!resumed) {
+                        val headExt = inferAudioExtension(
+                            url = head.url.ifBlank { url },
+                            contentType = head.header("Content-Type"),
+                        )
+                        if (headExt != null && headExt != resolvedExt) {
+                            resolvedExt = headExt
+                            val nextPath = dataPath(key, resolvedExt)
+                            if (nextPath != filePath) {
+                                PlatformFiles.deleteIfExists(filePath)
+                                filePath = nextPath
+                            }
+                        }
+                    }
                     val fh = PlatformFiles.fs.openReadWrite(PlatformFiles.path(filePath))
                     handle = fh
                     if (!resumed) fh.resize(0L)
@@ -140,6 +164,17 @@ class MediaStreamCache(
         } finally {
             runCatching { sink?.close() }
             runCatching { handle?.close() }
+        }
+
+        // Apple AVPlayer / AVURLAsset refuses extensionless or `.bin` local files; detect audio container magic bytes.
+        if (filePath.endsWith(".bin", ignoreCase = true) && PlatformFiles.isRegularFile(filePath)) {
+            val sniffed = sniffAudioExtension(filePath)
+            if (sniffed != null) {
+                val targetPath = dataPath(key, sniffed)
+                if (renameCacheFile(filePath, targetPath)) {
+                    filePath = targetPath
+                }
+            }
         }
 
         val complete = written > 0L && (expectedTotal == null || written >= expectedTotal!!)
@@ -173,13 +208,17 @@ class MediaStreamCache(
         saveIndexLocked()
     }
 
-    private fun dataPath(key: String): String = PlatformFiles.join(cacheDir, "${sha256Hex(key)}.bin")
+    private fun dataPath(key: String, ext: String?): String {
+        val safeExt = ext?.takeIf { it.isNotBlank() } ?: "bin"
+        return PlatformFiles.join(cacheDir, "${sha256Hex(key)}.$safeExt")
+    }
 
     private fun ensureLoadedLocked() {
         if (loaded) return
         loaded = true
         val raw = PlatformFiles.readTextOrNull(indexPath) ?: return
         val root = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
+        var dirty = false
         for ((key, value) in root) {
             val obj = value as? JsonObject ?: continue
             val path = (obj["path"] as? JsonPrimitive)?.contentOrNull ?: continue
@@ -188,9 +227,100 @@ class MediaStreamCache(
             val total = (obj["total"] as? JsonPrimitive)?.longOrNull
             val complete = (obj["complete"] as? JsonPrimitive)?.contentOrNull == "true"
             val touched = (obj["touched"] as? JsonPrimitive)?.longOrNull ?: 0L
-            entries[key] = MediaCacheEntry(key, path, size, total, complete, touched)
+            val entry = MediaCacheEntry(key, path, size, total, complete, touched)
+            val healed = healLegacyBinEntry(entry)
+            if (healed.filePath != entry.filePath) dirty = true
+            entries[key] = healed
+        }
+        if (dirty) saveIndexLocked()
+    }
+
+    private fun healLegacyBinEntry(entry: MediaCacheEntry): MediaCacheEntry {
+        if (!entry.filePath.endsWith(".bin", ignoreCase = true)) return entry
+        val sniffed = sniffAudioExtension(entry.filePath) ?: return entry
+        val targetPath = dataPath(entry.key, sniffed)
+        return if (renameCacheFile(entry.filePath, targetPath)) {
+            entry.copy(filePath = targetPath)
+        } else {
+            entry
         }
     }
+
+    private fun renameCacheFile(from: String, to: String): Boolean {
+        if (from == to) return true
+        return runCatching {
+            val src = PlatformFiles.path(from)
+            val dst = PlatformFiles.path(to)
+            if (PlatformFiles.fs.exists(dst)) PlatformFiles.fs.delete(dst)
+            PlatformFiles.fs.atomicMove(src, dst)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun inferAudioExtension(url: String, contentType: String?): String? {
+        val mime = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        when (mime) {
+            "audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4" -> return "m4a"
+            "audio/mpeg", "audio/mp3" -> return "mp3"
+            "audio/flac", "audio/x-flac" -> return "flac"
+            "audio/aac", "audio/aacp", "audio/x-aac" -> return "aac"
+            "audio/ogg", "application/ogg", "audio/opus" -> return "ogg"
+            "audio/wav", "audio/x-wav", "audio/wave" -> return "wav"
+            "audio/webm" -> return "webm"
+        }
+        val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
+        val dot = cleanPath.lastIndexOf('.')
+        if (dot > cleanPath.lastIndexOf('/')) {
+            val ext = cleanPath.substring(dot + 1)
+            if (ext in KnownAudioExtensions) return ext
+        }
+        return null
+    }
+
+    private fun sniffAudioExtension(filePath: String): String? = runCatching {
+        val head = ByteArray(16)
+        val count = PlatformFiles.fs.openReadOnly(PlatformFiles.path(filePath)).use { fh ->
+            fh.read(0L, head, 0, head.size)
+        }
+        if (count < 4) return@runCatching null
+        // ISO Base Media / M4A / MP4: bytes 4..7 == "ftyp"
+        if (count >= 8 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
+            head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()
+        ) {
+            return@runCatching "m4a"
+        }
+        // FLAC: "fLaC"
+        if (head[0] == 'f'.code.toByte() && head[1] == 'L'.code.toByte() &&
+            head[2] == 'a'.code.toByte() && head[3] == 'C'.code.toByte()
+        ) {
+            return@runCatching "flac"
+        }
+        // Ogg: "OggS"
+        if (head[0] == 'O'.code.toByte() && head[1] == 'g'.code.toByte() &&
+            head[2] == 'g'.code.toByte() && head[3] == 'S'.code.toByte()
+        ) {
+            return@runCatching "ogg"
+        }
+        // WAV: "RIFF" ... "WAVE"
+        if (count >= 12 && head[0] == 'R'.code.toByte() && head[1] == 'I'.code.toByte() &&
+            head[2] == 'F'.code.toByte() && head[3] == 'F'.code.toByte() &&
+            head[8] == 'W'.code.toByte() && head[9] == 'A'.code.toByte()
+        ) {
+            return@runCatching "wav"
+        }
+        // MP3 ID3 tag
+        if (head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) {
+            return@runCatching "mp3"
+        }
+        // Raw MP3 frame sync (0xFF 0xFB / 0xF3 / 0xF2 / 0xE3) vs ADTS AAC (0xFF 0xF1 / 0xF9)
+        val b0 = head[0].toInt() and 0xFF
+        val b1 = head[1].toInt() and 0xFF
+        if (b0 == 0xFF) {
+            if ((b1 and 0xF6) == 0xF0) return@runCatching "aac"
+            if ((b1 and 0xE0) == 0xE0) return@runCatching "mp3"
+        }
+        null
+    }.getOrNull()
 
     private fun evictLocked() {
         var total = entries.values.sumOf { it.bytesWritten }
@@ -225,5 +355,6 @@ class MediaStreamCache(
     companion object {
         const val DefaultMaxBytes: Long = 512L * 1024 * 1024
         const val MinLimitBytes: Long = 16L * 1024 * 1024
+        private val KnownAudioExtensions = setOf("m4a", "mp4", "mp3", "flac", "aac", "ogg", "opus", "wav", "webm")
     }
 }

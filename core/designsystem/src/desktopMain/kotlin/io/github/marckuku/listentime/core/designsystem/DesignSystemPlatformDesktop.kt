@@ -20,6 +20,7 @@ private val desktopAnimationsEnabled: Boolean by lazy {
             process.destroyForcibly()
             return@runCatching true
         }
+        if (process.exitValue() != 0) return@runCatching true
         val output = process.inputStream.bufferedReader().use { it.readText().trim() }
         output != "1" && !output.equals("true", ignoreCase = true)
     }.getOrDefault(true)

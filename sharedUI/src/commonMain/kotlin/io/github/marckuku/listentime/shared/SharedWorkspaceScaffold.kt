@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -83,6 +85,11 @@ import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
 import io.github.marckuku.listentime.shared.ui.SharedXmSwap
 import io.github.marckuku.listentime.shared.ui.animateSharedColor
+import io.github.marckuku.listentime.shared.ui.rememberSharedBookCloseExit
+import io.github.marckuku.listentime.shared.ui.rememberSharedBookOpenEnter
+import io.github.marckuku.listentime.shared.ui.rememberSharedPageSlideSpec
+import io.github.marckuku.listentime.shared.ui.rememberSharedPlayerEnter
+import io.github.marckuku.listentime.shared.ui.rememberSharedPlayerExit
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietSelectable
 import org.jetbrains.compose.resources.StringResource
@@ -109,6 +116,12 @@ data class WideDockState(
     val canNext: Boolean = true,
 )
 
+/** Controls enter/exit transition style for [SharedWorkspaceScaffold]'s fullscreen immersive overlay. */
+enum class SharedImmersiveKind {
+    Player,
+    Book,
+}
+
 private val CollapsedRailWidth = 80.dp
 private val ExpandedRailWidth = 216.dp
 private val WideDockShape = RoundedCornerShape(24.dp)
@@ -119,8 +132,9 @@ private val WideDockShape = RoundedCornerShape(24.dp)
  * - `600–839dp`: collapsed 80dp side rail
  * - `≥840dp`: expandable 80dp/216dp side rail (never displaying global Ximalaya account identity) + optional
  *   master-detail dual-pane workspace + bottom static Liquid Glass playback dock
- * - Immersive pages (such as `BookReader` or fullscreen player) cleanly occupy 100% of the stage and hide rail & dock.
+ * - Immersive pages (such as `BookReader` or fullscreen player) animate smoothly over the workspace.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharedWorkspaceScaffold(
     destinations: List<SharedNavItem>,
@@ -129,6 +143,7 @@ fun SharedWorkspaceScaffold(
     modifier: Modifier = Modifier,
     railTopContent: (@Composable () -> Unit)? = null,
     immersiveContent: (@Composable () -> Unit)? = null,
+    immersiveKind: SharedImmersiveKind = SharedImmersiveKind.Player,
     wideDock: (@Composable () -> Unit)? = null,
     compactMiniPlayer: (@Composable () -> Unit)? = null,
     compactOverlay: (@Composable () -> Unit)? = null,
@@ -136,87 +151,144 @@ fun SharedWorkspaceScaffold(
 ) {
     ProvideWindowAdaptiveSpec {
         val windowSpec = LocalWindowSpec.current
-        if (immersiveContent != null) {
-            Box(modifier.fillMaxSize()) {
-                immersiveContent()
-            }
-            return@ProvideWindowAdaptiveSpec
-        }
-
+        val animate = rememberPlatformAnimationsEnabled()
+        val motion = MaterialTheme.motionScheme
+        val slideSpec = rememberSharedPageSlideSpec()
         var railOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
         val railExpanded = railOverride ?: windowSpec.expandRailByDefault
 
-        Row(modifier.fillMaxSize()) {
-            if (windowSpec.useSideNav) {
-                SharedNavigationRail(
-                    destinations = destinations,
-                    selectedId = selectedId,
-                    onSelect = onSelect,
-                    expanded = railExpanded,
-                    canExpand = windowSpec.canExpandRail,
-                    onToggleExpanded = { railOverride = !railExpanded },
-                    topContent = railTopContent,
-                )
+        // Keep last non-null overlay composables alive while exit animations run so dismiss glides smoothly.
+        var lastImmersive by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+        var lastImmersiveKind by remember { mutableStateOf(immersiveKind) }
+        if (immersiveContent != null) {
+            lastImmersive = immersiveContent
+            lastImmersiveKind = immersiveKind
+        }
+        var lastWideDock by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+        if (wideDock != null) lastWideDock = wideDock
+        var lastCompactMini by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+        if (compactMiniPlayer != null) lastCompactMini = compactMiniPlayer
+
+        val dockEnter = if (animate) {
+            slideInVertically(slideSpec) { it } + fadeIn(motion.fastEffectsSpec())
+        } else {
+            fadeIn(snap())
+        }
+        val dockExit = if (animate) {
+            slideOutVertically(slideSpec) { it } + fadeOut(motion.fastEffectsSpec())
+        } else {
+            fadeOut(snap())
+        }
+
+        Box(modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxSize()) {
+                if (windowSpec.useSideNav) {
+                    SharedNavigationRail(
+                        destinations = destinations,
+                        selectedId = selectedId,
+                        onSelect = onSelect,
+                        expanded = railExpanded,
+                        canExpand = windowSpec.canExpandRail,
+                        onToggleExpanded = { railOverride = !railExpanded },
+                        topContent = railTopContent,
+                    )
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    content()
+                    when {
+                        windowSpec.isDualPane -> {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = wideDock != null,
+                                enter = dockEnter,
+                                exit = dockExit,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                            ) {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    (wideDock ?: lastWideDock)?.invoke()
+                                }
+                            }
+                        }
+                        !windowSpec.useSideNav -> {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AnimatedVisibility(
+                                    visible = compactMiniPlayer != null,
+                                    enter = dockEnter,
+                                    exit = dockExit,
+                                ) {
+                                    (compactMiniPlayer ?: lastCompactMini)?.invoke()
+                                }
+                                SharedFloatingBottomBar(
+                                    destinations = destinations,
+                                    selectedId = selectedId,
+                                    onSelect = onSelect,
+                                )
+                            }
+                        }
+                        compactMiniPlayer != null || lastCompactMini != null -> {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = compactMiniPlayer != null,
+                                enter = dockEnter,
+                                exit = dockExit,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    (compactMiniPlayer ?: lastCompactMini)?.invoke()
+                                }
+                            }
+                        }
+                        compactOverlay != null -> {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                compactOverlay()
+                            }
+                        }
+                    }
+                }
             }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+
+            val immersiveEnter = when (lastImmersiveKind) {
+                SharedImmersiveKind.Book -> rememberSharedBookOpenEnter()
+                SharedImmersiveKind.Player -> rememberSharedPlayerEnter()
+            }
+            val immersiveExit = when (lastImmersiveKind) {
+                SharedImmersiveKind.Book -> rememberSharedBookCloseExit()
+                SharedImmersiveKind.Player -> rememberSharedPlayerExit()
+            }
+            AnimatedVisibility(
+                visible = immersiveContent != null,
+                enter = immersiveEnter,
+                exit = immersiveExit,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                content()
-                when {
-                    windowSpec.isDualPane && wideDock != null -> {
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                                .padding(horizontal = 24.dp, vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            wideDock()
-                        }
-                    }
-                    !windowSpec.useSideNav -> {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            compactMiniPlayer?.invoke()
-                            SharedFloatingBottomBar(
-                                destinations = destinations,
-                                selectedId = selectedId,
-                                onSelect = onSelect,
-                            )
-                        }
-                    }
-                    compactMiniPlayer != null -> {
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            compactMiniPlayer()
-                        }
-                    }
-                    compactOverlay != null -> {
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            compactOverlay()
-                        }
-                    }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    (immersiveContent ?: lastImmersive)?.invoke()
                 }
             }
         }
@@ -703,11 +775,11 @@ fun SharedWidePlaybackDock(
                 Row(
                     modifier = Modifier
                         .weight(1.1f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                        .sharedPressable(
                             onClick = onOpenPlayer,
-                        ),
+                            hoverShape = RoundedCornerShape(14.dp),
+                        )
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -751,11 +823,12 @@ fun SharedWidePlaybackDock(
                             )
                         }
                         Surface(
-                            onClick = onTogglePlay,
                             shape = CircleShape,
                             color = colors.primary,
                             contentColor = colors.onPrimary,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .sharedPressable(onClick = onTogglePlay),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (state.isBusy) {
@@ -765,13 +838,15 @@ fun SharedWidePlaybackDock(
                                         color = colors.onPrimary,
                                     )
                                 } else {
-                                    Icon(
-                                        imageVector = if (state.isPlaying) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                        contentDescription = stringResource(
-                                            if (state.isPlaying) Res.string.action_pause else Res.string.action_play,
-                                        ),
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                    SharedXmSwap(target = state.isPlaying) { playing ->
+                                        Icon(
+                                            imageVector = if (playing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                                            contentDescription = stringResource(
+                                                if (playing) Res.string.action_pause else Res.string.action_play,
+                                            ),
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
