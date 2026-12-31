@@ -36,6 +36,9 @@ expect fun decodeCharset(bytes: ByteArray, charsetName: String?): String
 /** Unicode NFKC compatibility normalization used for cross-source music track matching. */
 expect fun normalizeNfkc(text: String): String
 
+/** Counts user-perceived grapheme clusters up to [maxCount] + 1 for fast length-limit validation. */
+expect fun countGraphemeClustersBounded(text: String, maxCount: Int): Int
+
 /** Percent-decodes a URI component (`%XX` UTF-8 bytes) without turning `+` into space. */
 fun urlDecodePercent(text: String): String {
     if ('%' !in text) return text
@@ -136,6 +139,41 @@ fun parseHttpUrl(url: String): ParsedUrl? {
     val rawPath = (if (queryIdx >= 0) beforeHash.substring(0, queryIdx) else beforeHash).ifEmpty { "/" }
 
     return ParsedUrl(scheme, userInfo, host, port, rawPath, rawQuery, rawFragment)
+}
+
+/** Resolves a redirect or relative [location] against an absolute HTTP(S) [baseUrl]. */
+fun resolveRelativeUrl(baseUrl: String, location: String): String? {
+    val trimmed = location.trim()
+    if (trimmed.isEmpty()) return null
+    if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+        return trimmed
+    }
+    val base = parseHttpUrl(baseUrl) ?: return null
+    val portPart = base.port?.let { ":$it" }.orEmpty()
+    val origin = "${base.scheme}://${base.host}$portPart"
+    return when {
+        trimmed.startsWith("//") -> "${base.scheme}:$trimmed"
+        trimmed.startsWith("/") -> "$origin$trimmed"
+        trimmed.startsWith("?") -> "$origin${base.rawPath}$trimmed"
+        trimmed.startsWith("#") -> "$origin${base.rawPath}${base.rawQuery?.let { "?$it" }.orEmpty()}$trimmed"
+        else -> {
+            val baseDir = base.rawPath.substringBeforeLast('/', "")
+            val rawJoined = if (baseDir.isEmpty()) "/$trimmed" else "$baseDir/$trimmed"
+            val queryIdx = rawJoined.indexOf('?')
+            val pathPart = if (queryIdx >= 0) rawJoined.substring(0, queryIdx) else rawJoined
+            val tailPart = if (queryIdx >= 0) rawJoined.substring(queryIdx) else ""
+            val segments = ArrayDeque<String>()
+            for (seg in pathPart.split('/')) {
+                when (seg) {
+                    "", "." -> Unit
+                    ".." -> if (segments.isNotEmpty()) segments.removeLast()
+                    else -> segments.addLast(seg)
+                }
+            }
+            val trailingSlash = if (pathPart.endsWith("/") && segments.isNotEmpty()) "/" else ""
+            "$origin/${segments.joinToString("/")}$trailingSlash$tailPart"
+        }
+    }
 }
 
 /**

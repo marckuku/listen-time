@@ -6,6 +6,7 @@ import io.github.marckuku.listentime.core.download.DownloadManager
 import io.github.marckuku.listentime.core.download.DownloadRequest
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.download.DownloadTask
+import io.github.marckuku.listentime.core.download.completedSongFile
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AlbumDetail

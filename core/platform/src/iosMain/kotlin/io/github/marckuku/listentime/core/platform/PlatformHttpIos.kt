@@ -42,6 +42,97 @@ private fun buildDarwinClient(followRedirects: Boolean): HttpClient = HttpClient
 
 actual fun createPlatformHttpClient(): PlatformHttpClient = DarwinPlatformHttpClient()
 
+actual fun createPlatformHttpStreamer(): PlatformHttpStreamer = DarwinPlatformHttpStreamer()
+
+private class DarwinPlatformHttpStreamer : PlatformHttpStreamer {
+    override suspend fun stream(
+        request: HttpRequestSpec,
+        onHead: suspend (HttpStreamResponse) -> Boolean,
+        onChunk: suspend (buffer: ByteArray, offset: Int, count: Int) -> Unit,
+    ): HttpStreamResponse {
+        val client = if (request.followRedirects) SharedRedirectClient else SharedNoRedirectClient
+        val httpMethod = HttpMethod.parse(request.method.uppercase())
+        try {
+            return client.prepareRequest(request.url) {
+                method = httpMethod
+                timeout {
+                    connectTimeoutMillis = request.connectTimeoutMs
+                    socketTimeoutMillis = request.readTimeoutMs
+                    requestTimeoutMillis = request.callTimeoutMs
+                }
+                for ((name, value) in request.headers) {
+                    if (!name.equals("Content-Type", ignoreCase = true)) {
+                        header(name, value)
+                    }
+                }
+                if (httpMethod != HttpMethod.Get && httpMethod != HttpMethod.Head) {
+                    val bytes = request.body ?: ByteArray(0)
+                    val ct = request.contentType?.let { runCatching { ContentType.parse(it) }.getOrNull() }
+                    setBody(ByteArrayContent(bytes, ct))
+                }
+            }.execute { response ->
+                val status = response.status.value
+                val headers = buildList {
+                    response.headers.forEach { name, values ->
+                        for (v in values) add(name to v)
+                    }
+                }
+                val head = HttpStreamResponse(
+                    status = status,
+                    statusText = response.status.description,
+                    url = response.call.request.url.toString(),
+                    headers = headers,
+                    contentLength = response.headers["Content-Length"]?.toLongOrNull() ?: -1L,
+                )
+                if (onHead(head)) {
+                    val retryAfter = response.headers["Retry-After"]
+                    try {
+                        val channel = response.bodyAsChannel()
+                        val chunk = ByteArray(16_384)
+                        while (true) {
+                            val read = channel.readAvailable(chunk, 0, chunk.size)
+                            if (read <= 0) break
+                            onChunk(chunk, 0, read)
+                        }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        throw mapDarwinError(t, status, retryAfter)
+                    }
+                }
+                head
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: PlatformHttpException) {
+            throw e
+        } catch (t: Throwable) {
+            throw mapDarwinError(t, null, null)
+        }
+    }
+}
+
+private fun mapDarwinError(t: Throwable, status: Int?, retryAfter: String?): PlatformHttpException {
+    val code = (t as? DarwinHttpRequestException)?.origin?.code
+    val isTimeout = code == NSURLErrorTimedOut ||
+        t::class.simpleName?.contains("Timeout", ignoreCase = true) == true
+    val isTls = code == NSURLErrorSecureConnectionFailed ||
+        code == NSURLErrorServerCertificateHasBadDate ||
+        code == NSURLErrorServerCertificateUntrusted ||
+        code == NSURLErrorServerCertificateHasUnknownRoot ||
+        code == NSURLErrorServerCertificateNotYetValid ||
+        code == NSURLErrorClientCertificateRejected ||
+        code == NSURLErrorClientCertificateRequired
+    return PlatformHttpException(
+        status = status,
+        retryAfter = retryAfter,
+        isTimeout = isTimeout,
+        isTlsError = isTls,
+        message = t.message,
+        cause = t,
+    )
+}
+
 private class DarwinPlatformHttpClient : PlatformHttpClient {
     override suspend fun execute(request: HttpRequestSpec, maxBytes: Int): HttpResponseData {
         val client = if (request.followRedirects) SharedRedirectClient else SharedNoRedirectClient
@@ -106,26 +197,5 @@ private class DarwinPlatformHttpClient : PlatformHttpClient {
         } catch (t: Throwable) {
             throw mapDarwinError(t, null, null)
         }
-    }
-
-    private fun mapDarwinError(t: Throwable, status: Int?, retryAfter: String?): PlatformHttpException {
-        val code = (t as? DarwinHttpRequestException)?.origin?.code
-        val isTimeout = code == NSURLErrorTimedOut ||
-            t::class.simpleName?.contains("Timeout", ignoreCase = true) == true
-        val isTls = code == NSURLErrorSecureConnectionFailed ||
-            code == NSURLErrorServerCertificateHasBadDate ||
-            code == NSURLErrorServerCertificateUntrusted ||
-            code == NSURLErrorServerCertificateHasUnknownRoot ||
-            code == NSURLErrorServerCertificateNotYetValid ||
-            code == NSURLErrorClientCertificateRejected ||
-            code == NSURLErrorClientCertificateRequired
-        return PlatformHttpException(
-            status = status,
-            retryAfter = retryAfter,
-            isTimeout = isTimeout,
-            isTlsError = isTls,
-            message = t.message,
-            cause = t,
-        )
     }
 }

@@ -44,4 +44,30 @@ fun interface PlatformHttpClient {
     suspend fun execute(request: HttpRequestSpec, maxBytes: Int): HttpResponseData
 }
 
+/** Response head returned before streaming body chunks. */
+data class HttpStreamResponse(
+    val status: Int,
+    val statusText: String,
+    val url: String,
+    val headers: List<Pair<String, String>>,
+    val contentLength: Long,
+) {
+    fun header(name: String): String? =
+        headers.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
+}
+
+/**
+ * Unbounded streaming HTTP transport for audio downloads, media caching, and large transfers.
+ * Callers inspect [HttpStreamResponse] in `onHead` and return `true` to receive body chunks via `onChunk`.
+ */
+fun interface PlatformHttpStreamer {
+    suspend fun stream(
+        request: HttpRequestSpec,
+        onHead: suspend (HttpStreamResponse) -> Boolean,
+        onChunk: suspend (buffer: ByteArray, offset: Int, count: Int) -> Unit,
+    ): HttpStreamResponse
+}
+
 expect fun createPlatformHttpClient(): PlatformHttpClient
+
+expect fun createPlatformHttpStreamer(): PlatformHttpStreamer

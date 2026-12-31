@@ -57,6 +57,7 @@ import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.ui.components.LocalPlaybackRunning
 import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.core.model.Playable
+import io.github.marckuku.listentime.core.media.NarrationUiNotice
 import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
@@ -166,6 +167,15 @@ fun XmApp(
     }.collectAsStateWithLifecycle(false)
     val appSnackbar = remember { SnackbarHostState() }
     val appScope = rememberCoroutineScope()
+    val readAloudLoadFailedText = stringResource(R.string.book_reader_load_failed)
+    LaunchedEffect(application) {
+        application.bookReadAloud.notices.collect { notice ->
+            when (notice) {
+                NarrationUiNotice.ChapterLoadFailed -> appSnackbar.showSnackbar(readAloudLoadFailedText)
+                NarrationUiNotice.SynthesisFailed, NarrationUiNotice.EngineUnavailable -> Unit
+            }
+        }
+    }
     CompositionLocalProvider(
         LocalPlaybackRunning provides running,
         io.github.marckuku.listentime.ui.components.LocalAppSnackbar provides appSnackbar,

@@ -24,7 +24,6 @@
  */
 package com.script.rhino
 
-import android.os.Build
 import org.mozilla.javascript.ClassShutter
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.Scriptable
@@ -72,6 +71,7 @@ object RhinoClassShutter : ClassShutter {
             "java.nio.file.FileSystems",
             "java.util.Formatter",
             "sun.misc.Unsafe",
+            "android.content.Context",
             "android.content.Intent",
             "android.provider.Settings",
             "android.app.ActivityThread",
@@ -126,23 +126,25 @@ object RhinoClassShutter : ClassShutter {
         Collections.unmodifiableSet(hashSetOf("load", "loadLibrary", "exit"))
     }
 
+    private val androidContextClass: Class<*>? by lazy {
+        runCatching { Class.forName("android.content.Context") }.getOrNull()
+    }
+
     private val protectedClasses by lazy {
-        arrayOf(
-            ClassLoader::class.java,
-            Class::class.java,
-            Member::class.java,
-            Context::class.java,
-            ObjectInputStream::class.java,
-            ObjectOutputStream::class.java,
-            okio.FileSystem::class.java,
-            okio.FileHandle::class.java,
-            okio.Path::class.java,
-            android.content.Context::class.java,
-        ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            arrayOf(FileSystem::class.java, Path::class.java)
-        } else {
-            emptyArray()
-        }
+        buildList<Class<*>> {
+            add(ClassLoader::class.java)
+            add(Class::class.java)
+            add(Member::class.java)
+            add(Context::class.java)
+            add(ObjectInputStream::class.java)
+            add(ObjectOutputStream::class.java)
+            add(okio.FileSystem::class.java)
+            add(okio.FileHandle::class.java)
+            add(okio.Path::class.java)
+            add(FileSystem::class.java)
+            add(Path::class.java)
+            androidContextClass?.let(::add)
+        }.toTypedArray()
     }
 
     fun visibleToScripts(obj: Any): Boolean {
@@ -156,14 +158,10 @@ object RhinoClassShutter : ClassShutter {
             is okio.FileSystem,
             is okio.FileHandle,
             is okio.Path,
-            is android.content.Context -> return false
+            is FileSystem,
+            is Path -> return false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            when (obj) {
-                is FileSystem,
-                is Path -> return false
-            }
-        }
+        if (androidContextClass?.isInstance(obj) == true) return false
         return visibleToScripts(obj.javaClass.name)
     }
 

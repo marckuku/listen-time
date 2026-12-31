@@ -22,6 +22,16 @@ object PlatformFiles {
 
     fun isRegularFile(path: String): Boolean = fs.metadataOrNull(path.toPath())?.isRegularFile == true
 
+    fun isDirectory(path: String): Boolean = fs.metadataOrNull(path.toPath())?.isDirectory == true
+
+    fun size(path: String): Long? = fs.metadataOrNull(path.toPath())?.size
+
+    fun lastModifiedMillis(path: String): Long? = fs.metadataOrNull(path.toPath())?.lastModifiedAtMillis
+
+    fun parent(path: String): String? = path.toPath().parent?.toString()
+
+    fun name(path: String): String = path.toPath().name
+
     fun mkdirs(dir: String) {
         fs.createDirectories(dir.toPath(), mustCreate = false)
     }
@@ -39,21 +49,37 @@ object PlatformFiles {
         target.parent?.let { fs.createDirectories(it, mustCreate = false) }
         val tmp = "$path.tmp".toPath()
         fs.write(tmp) { write(bytes) }
-        try {
-            fs.atomicMove(tmp, target)
-        } catch (_: Exception) {
-            // Fallback when atomicMove cannot replace an existing file on some filesystems.
-            fs.write(target) { write(bytes) }
-            runCatching { fs.delete(tmp) }
-        }
+        moveAtomicOrCopy(tmp.toString(), target.toString())
     }
 
     fun writeTextAtomic(path: String, text: String) {
         writeBytesAtomic(path, text.encodeToByteArray())
     }
 
+    fun moveAtomicOrCopy(from: String, to: String) {
+        val src = from.toPath()
+        val dst = to.toPath()
+        dst.parent?.let { fs.createDirectories(it, mustCreate = false) }
+        try {
+            fs.atomicMove(src, dst)
+        } catch (_: Exception) {
+            fs.copy(src, dst)
+            runCatching { fs.delete(src, mustExist = false) }
+        }
+    }
+
+    fun copy(from: String, to: String) {
+        val dst = to.toPath()
+        dst.parent?.let { fs.createDirectories(it, mustCreate = false) }
+        fs.copy(from.toPath(), dst)
+    }
+
     fun deleteIfExists(path: String) {
         runCatching { fs.delete(path.toPath(), mustExist = false) }
+    }
+
+    fun deleteRecursively(path: String) {
+        runCatching { fs.deleteRecursively(path.toPath(), mustExist = false) }
     }
 
     fun listNames(dir: String): List<String> {
@@ -61,7 +87,11 @@ object PlatformFiles {
         if (!fs.exists(p)) return emptyList()
         return runCatching { fs.list(p).map { it.name } }.getOrDefault(emptyList())
     }
+
+    fun freeSpaceBytes(path: String): Long = platformFreeSpaceBytes(path)
 }
+
+expect fun platformFreeSpaceBytes(path: String): Long
 
 /** Lightweight cross-platform diagnostic logger. Android app shell may attach android.util.Log at startup. */
 object PlatformLog {

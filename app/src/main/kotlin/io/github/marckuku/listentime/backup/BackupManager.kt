@@ -57,7 +57,7 @@ class BackupManager(private val app: XmApplication) {
             output = output,
             versionName = app.updates.versionLabel,
             exportTimeIso = Instant.now().toString(),
-            downloadRoot = app.downloads.downloadDirectory.absolutePath,
+            downloadRoot = app.downloads.downloadDirectoryPath,
             settings = settings,
             listens = listens,
             bookmarks = bookmarks,
@@ -78,7 +78,7 @@ class BackupManager(private val app: XmApplication) {
             BackupArchive.copyBoundedToFile(input, tempFile)
             BackupArchive.inspectFile(
                 archiveFile = tempFile,
-                currentDownloadRoot = app.downloads.downloadDirectory.absolutePath,
+                currentDownloadRoot = app.downloads.downloadDirectoryPath,
                 decodeDownloads = app.downloads::decodeTasksJson,
             )
         } catch (t: Throwable) {

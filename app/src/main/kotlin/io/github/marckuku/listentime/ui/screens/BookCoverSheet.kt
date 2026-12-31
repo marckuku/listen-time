@@ -42,6 +42,8 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.book.store.CoverAlbum
 import io.github.marckuku.listentime.core.book.store.CoverScope
+import io.github.marckuku.listentime.core.book.store.addImage
+import io.github.marckuku.listentime.core.book.store.pin
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.*
 import io.github.marckuku.listentime.ui.icons.XmIcons

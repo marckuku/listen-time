@@ -11,6 +11,7 @@ import io.github.marckuku.listentime.core.data.KeystoreAccountStore
 import io.github.marckuku.listentime.core.download.DownloadManager
 import io.github.marckuku.listentime.core.download.DownloadStore
 import io.github.marckuku.listentime.core.download.SongSource
+import io.github.marckuku.listentime.core.download.completedSongFile
 import io.github.marckuku.listentime.core.media.AlbumAudioStore
 import io.github.marckuku.listentime.core.media.EpisodeMediaCache
 import io.github.marckuku.listentime.core.media.SleepTimerStore
@@ -20,6 +21,7 @@ import io.github.marckuku.listentime.core.media.MusicPlayback
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.ResolvedSong
 import io.github.marckuku.listentime.core.media.SongSourceResolver
+import io.github.marckuku.listentime.core.media.localFile as resolvedSongLocalFile
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackBookmarkStore
@@ -318,7 +320,7 @@ class XmApplication : Application(), PlaybackOwner {
                         url = src.url,
                         headers = src.headers,
                         quality = q.key,
-                        localFile = src.localFile,
+                        localFile = src.resolvedSongLocalFile,
                         resolverPlatform = src.resolverPlatform,
                         resolverName = src.resolverName,
                         isCrossSource = src.isCrossSource,

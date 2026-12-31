@@ -3,16 +3,22 @@
 package io.github.marckuku.listentime.core.platform
 
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.pointed
+import kotlinx.cinterop.value
 import platform.CoreFoundation.CFStringConvertEncodingToNSStringEncoding
 import platform.CoreFoundation.kCFStringEncodingGB_18030_2000
 import platform.Foundation.NSASCIIStringEncoding
 import platform.Foundation.NSISOLatin1StringEncoding
+import platform.Foundation.NSMakeRange
 import platform.Foundation.NSString
+import platform.Foundation.NSStringEnumerationByComposedCharacterSequences
+import platform.Foundation.NSStringEnumerationSubstringNotRequired
 import platform.Foundation.NSUTF16BigEndianStringEncoding
 import platform.Foundation.NSUTF16LittleEndianStringEncoding
 import platform.Foundation.NSUTF16StringEncoding
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
+import platform.Foundation.enumerateSubstringsInRange
 import platform.Foundation.precomposedStringWithCompatibilityMapping
 
 actual fun decodeCharset(bytes: ByteArray, charsetName: String?): String {
@@ -37,3 +43,19 @@ actual fun decodeCharset(bytes: ByteArray, charsetName: String?): String {
 
 actual fun normalizeNfkc(text: String): String =
     NSString.create(string = text).precomposedStringWithCompatibilityMapping
+
+actual fun countGraphemeClustersBounded(text: String, maxCount: Int): Int {
+    if (text.length <= maxCount) return text.length
+    val ns = NSString.create(string = text)
+    var count = 0
+    ns.enumerateSubstringsInRange(
+        range = NSMakeRange(0u, ns.length),
+        options = NSStringEnumerationByComposedCharacterSequences or NSStringEnumerationSubstringNotRequired,
+    ) { _, _, _, stop ->
+        count++
+        if (count > maxCount && stop != null) {
+            stop.pointed.value = true
+        }
+    }
+    return count
+}

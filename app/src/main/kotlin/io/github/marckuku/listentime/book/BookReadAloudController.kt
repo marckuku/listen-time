@@ -14,7 +14,6 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes as Media3AudioAttributes
 import androidx.media3.common.C
@@ -45,7 +44,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.ListenRecord
+import io.github.marckuku.listentime.core.media.NarrationCoordinator
 import io.github.marckuku.listentime.core.media.NarrationPlayback
+import io.github.marckuku.listentime.core.media.NarrationUiNotice
 import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackPhase
@@ -65,6 +66,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import io.github.marckuku.listentime.core.book.ProcessedChapter
@@ -80,17 +82,8 @@ import kotlinx.serialization.json.Json
 
 enum class ReadAloudPhase { Idle, Loading, Speaking, Paused, Error }
 
-data class SystemTtsEngineInfo(
-    val packageName: String,
-    val label: String,
-)
-
-data class SystemTtsVoiceInfo(
-    val name: String,
-    val displayName: String,
-    val localeTag: String,
-    val isNetwork: Boolean,
-)
+typealias SystemTtsEngineInfo = io.github.marckuku.listentime.core.media.SystemTtsEngineInfo
+typealias SystemTtsVoiceInfo = io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
 
 private data class ChapterItem(
     override val key: String,
@@ -217,12 +210,14 @@ class BookReadAloudController(
     private var playJob: Job? = null
     private var historyJob: Job? = null
     private val timerPrefs = appContext.getSharedPreferences("narration-timer", Context.MODE_PRIVATE)
-    val sleepTimer = SleepTimerController(
-        readMinutes = { timerPrefs.getInt("minutes", 30) },
-        saveMinutes = { timerPrefs.edit().putInt("minutes", it).apply() },
+    private val coordinator = NarrationCoordinator(
         scope = mainScope,
-        onExpire = { pause() },
+        readSleepMinutes = { timerPrefs.getInt("minutes", 30) },
+        saveSleepMinutes = { timerPrefs.edit().putInt("minutes", it).apply() },
+        onSleepExpired = { pause() },
     )
+    val sleepTimer: SleepTimerController get() = coordinator.sleepTimer
+    val notices: SharedFlow<NarrationUiNotice> get() = coordinator.notices
 
     // System TTS state (accessed on Main thread)
     private var systemTts: TextToSpeech? = null
@@ -947,7 +942,7 @@ class BookReadAloudController(
                 if (!isActive) return@launch
                 val index = saved?.locate(chapters, record.trackTitle) ?: -1
                 if (saved == null || book == null || index < 0) {
-                    Toast.makeText(appContext, R.string.book_reader_load_failed, Toast.LENGTH_SHORT).show()
+                    coordinator.emitNotice(NarrationUiNotice.ChapterLoadFailed)
                     return@launch
                 }
                 historyJob = null
