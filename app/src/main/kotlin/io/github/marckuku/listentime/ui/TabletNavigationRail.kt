@@ -1,10 +1,11 @@
 package io.github.marckuku.listentime.ui
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,26 +18,36 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -50,17 +61,22 @@ import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private val CollapsedRailWidth = 74.dp
 private val ExpandedRailWidth = 208.dp
 private val FloatingRailShape = RoundedCornerShape(22.dp)
 private val RailItemShape = RoundedCornerShape(14.dp)
 
+private data class TabletRailItemRect(val rootTopPx: Float, val heightPx: Float)
+
 /**
  * Tablet and large-screen floating static Liquid Glass side navigation rail.
  *
- * Geometry, grouping (primary content / history / footer Me), icon semantics, and spring expansion
- * match `SharedNavigationRail` across desktop and iPadOS. Never displays global Ximalaya account identity.
+ * Geometry, grouping (primary content / history / footer Me), icon semantics, single sliding
+ * Liquid Glass active thumb with fluid spring stretch, and spring expansion match `SharedNavigationRail`
+ * across desktop and iPadOS. Never displays global Ximalaya account identity.
  */
 @Composable
 internal fun TabletNavigationRail(
@@ -75,13 +91,14 @@ internal fun TabletNavigationRail(
     val animate = rememberAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
     val isDark = colors.background.luminance() < 0.5f
     val isOled = colors.background == Color.Black
 
     val railColor = when {
         isOled -> Color(0xFF0E1014)
         isDark -> Color(0xFF161920)
-        else -> Color(0xFFF6F7FA)
+        else -> Color(0xFFF3F5F8)
     }
     val borderColor = when {
         isOled -> Color.White.copy(alpha = 0.12f)
@@ -113,6 +130,53 @@ internal fun TabletNavigationRail(
     }
     val footerItems = remember(destinations) {
         destinations.filter { it == Destination.Me }
+    }
+
+    var trackRootTopPx by remember { mutableFloatStateOf(Float.NaN) }
+    var trackHeightPx by remember { mutableFloatStateOf(0f) }
+    var secondaryDividerRootYPx by remember { mutableFloatStateOf(Float.NaN) }
+    var footerDividerRootYPx by remember { mutableFloatStateOf(Float.NaN) }
+    val itemRects = remember { mutableStateMapOf<Destination, TabletRailItemRect>() }
+    LaunchedEffect(destinations) {
+        val valid = destinations.toSet()
+        itemRects.keys.retainAll(valid)
+        if (primaryItems.isEmpty() || secondaryItems.isEmpty()) secondaryDividerRootYPx = Float.NaN
+        if (footerItems.isEmpty()) footerDividerRootYPx = Float.NaN
+    }
+
+    val selectedRect = itemRects[selected]
+    val targetTopPx = if (selectedRect != null && !trackRootTopPx.isNaN()) {
+        val raw = selectedRect.rootTopPx - trackRootTopPx
+        val maxTop = (trackHeightPx - selectedRect.heightPx).coerceAtLeast(0f)
+        if (trackHeightPx > 0f) raw.coerceIn(0f, maxTop) else raw.coerceAtLeast(0f)
+    } else {
+        null
+    }
+    val targetHeightPx = selectedRect?.heightPx
+
+    val thumbTopAnim = remember { Animatable(0f) }
+    val thumbHeightAnim = remember { Animatable(0f) }
+    var trackedSelection by remember { mutableStateOf<Destination?>(null) }
+
+    LaunchedEffect(selected, targetTopPx, targetHeightPx, animate) {
+        if (targetTopPx == null || targetHeightPx == null) return@LaunchedEffect
+        val isFirstLayout = trackedSelection == null
+        val selectionChanged = trackedSelection != null && trackedSelection != selected
+        trackedSelection = selected
+        when {
+            isFirstLayout || !animate -> {
+                thumbTopAnim.snapTo(targetTopPx)
+                thumbHeightAnim.snapTo(targetHeightPx)
+            }
+            selectionChanged || thumbTopAnim.isRunning -> {
+                launch { thumbTopAnim.animateTo(targetTopPx, motion.defaultSpatialSpec()) }
+                launch { thumbHeightAnim.animateTo(targetHeightPx, motion.fastSpatialSpec()) }
+            }
+            else -> {
+                thumbTopAnim.snapTo(targetTopPx)
+                thumbHeightAnim.snapTo(targetHeightPx)
+            }
+        }
     }
 
     Box(
@@ -162,86 +226,226 @@ internal fun TabletNavigationRail(
 
                 Spacer(Modifier.height(10.dp))
 
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    primaryItems.forEach { destination ->
-                        key(destination) {
-                            TabletRailItem(
-                                destination = destination,
-                                active = destination == selected,
-                                expanded = showExpandedLayout,
-                                contentAlpha = layoutAlpha,
-                                isDark = isDark,
-                                onSelect = { onSelect(destination) },
-                            )
+                        .onGloballyPositioned { coords ->
+                            trackRootTopPx = coords.positionInRoot().y
+                            trackHeightPx = coords.size.height.toFloat()
                         }
+                        .drawBehind {
+                            if (trackRootTopPx.isNaN()) return@drawBehind
+                            val insetPx = (if (showExpandedLayout) 10.dp else 12.dp).toPx()
+                            val strokePx = 0.5.dp.toPx()
+                            if (!secondaryDividerRootYPx.isNaN()) {
+                                val y = secondaryDividerRootYPx - trackRootTopPx
+                                if (y in 0f..size.height) {
+                                    drawLine(
+                                        color = sectionDividerColor,
+                                        start = Offset(insetPx, y),
+                                        end = Offset(size.width - insetPx, y),
+                                        strokeWidth = strokePx,
+                                    )
+                                }
+                            }
+                            if (!footerDividerRootYPx.isNaN()) {
+                                val y = footerDividerRootYPx - trackRootTopPx
+                                if (y in 0f..size.height) {
+                                    drawLine(
+                                        color = sectionDividerColor,
+                                        start = Offset(insetPx, y),
+                                        end = Offset(size.width - insetPx, y),
+                                        strokeWidth = strokePx,
+                                    )
+                                }
+                            }
+                        },
+                ) {
+                    if (trackedSelection != null && thumbHeightAnim.value > 0.5f) {
+                        val thumbHeightDp = with(density) { thumbHeightAnim.value.toDp() }
+                        TabletRailSlidingThumb(
+                            heightDp = thumbHeightDp,
+                            expanded = showExpandedLayout,
+                            contentAlpha = layoutAlpha,
+                            isDark = isDark,
+                            isOled = isOled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    val speedDpPerSec = if (animate) abs(thumbTopAnim.velocity) / density.density else 0f
+                                    val stretchNorm = (speedDpPerSec / (speedDpPerSec + 850f)).coerceIn(0f, 1f)
+                                    translationY = thumbTopAnim.value
+                                    scaleY = 1f + stretchNorm * 0.24f
+                                    scaleX = 1f - stretchNorm * 0.055f
+                                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                },
+                        )
                     }
 
-                    if (secondaryItems.isNotEmpty()) {
-                        if (primaryItems.isNotEmpty()) {
-                            HorizontalDivider(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = if (showExpandedLayout) 10.dp else 12.dp,
-                                        vertical = 8.dp,
-                                    ),
-                                thickness = 0.5.dp,
-                                color = sectionDividerColor,
-                            )
-                        }
-                        secondaryItems.forEach { destination ->
-                            key(destination) {
-                                TabletRailItem(
-                                    destination = destination,
-                                    active = destination == selected,
-                                    expanded = showExpandedLayout,
-                                    contentAlpha = layoutAlpha,
-                                    isDark = isDark,
-                                    onSelect = { onSelect(destination) },
-                                )
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            primaryItems.forEach { destination ->
+                                key(destination) {
+                                    TabletRailItem(
+                                        destination = destination,
+                                        active = destination == selected,
+                                        expanded = showExpandedLayout,
+                                        contentAlpha = layoutAlpha,
+                                        isDark = isDark,
+                                        onPositioned = { rootTop, height ->
+                                            itemRects[destination] = TabletRailItemRect(rootTop, height)
+                                        },
+                                        onSelect = { onSelect(destination) },
+                                    )
+                                }
+                            }
+
+                            if (secondaryItems.isNotEmpty()) {
+                                if (primaryItems.isNotEmpty()) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(17.dp)
+                                            .onGloballyPositioned { coords ->
+                                                secondaryDividerRootYPx =
+                                                    coords.positionInRoot().y + coords.size.height / 2f
+                                            },
+                                    )
+                                }
+                                secondaryItems.forEach { destination ->
+                                    key(destination) {
+                                        TabletRailItem(
+                                            destination = destination,
+                                            active = destination == selected,
+                                            expanded = showExpandedLayout,
+                                            contentAlpha = layoutAlpha,
+                                            isDark = isDark,
+                                            onPositioned = { rootTop, height ->
+                                                itemRects[destination] = TabletRailItemRect(rootTop, height)
+                                            },
+                                            onSelect = { onSelect(destination) },
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-                }
 
-                if (footerItems.isNotEmpty()) {
-                    HorizontalDivider(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = if (showExpandedLayout) 10.dp else 12.dp,
-                                vertical = 8.dp,
-                            ),
-                        thickness = 0.5.dp,
-                        color = sectionDividerColor,
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        footerItems.forEach { destination ->
-                            key(destination) {
-                                TabletRailItem(
-                                    destination = destination,
-                                    active = destination == selected,
-                                    expanded = showExpandedLayout,
-                                    contentAlpha = layoutAlpha,
-                                    isDark = isDark,
-                                    onSelect = { onSelect(destination) },
-                                )
+                        if (footerItems.isNotEmpty()) {
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(17.dp)
+                                    .onGloballyPositioned { coords ->
+                                        footerDividerRootYPx =
+                                            coords.positionInRoot().y + coords.size.height / 2f
+                                    },
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                footerItems.forEach { destination ->
+                                    key(destination) {
+                                        TabletRailItem(
+                                            destination = destination,
+                                            active = destination == selected,
+                                            expanded = showExpandedLayout,
+                                            contentAlpha = layoutAlpha,
+                                            isDark = isDark,
+                                            onPositioned = { rootTop, height ->
+                                                itemRects[destination] = TabletRailItemRect(rootTop, height)
+                                            },
+                                            onSelect = { onSelect(destination) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TabletRailSlidingThumb(
+    heightDp: androidx.compose.ui.unit.Dp,
+    expanded: Boolean,
+    contentAlpha: Float,
+    isDark: Boolean,
+    isOled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val glassFill = remember(isDark, isOled, colors.primary) {
+        when {
+            isOled -> Brush.verticalGradient(
+                listOf(Color(0xFF212630), Color(0xFF181C24)),
+            )
+            isDark -> Brush.verticalGradient(
+                listOf(Color(0xFF2A303C), Color(0xFF212631)),
+            )
+            else -> Brush.verticalGradient(
+                listOf(Color.White, Color(0xFFFBFBFD)),
+            )
+        }
+    }
+    val edgeBrush = remember(isDark, colors.outlineVariant) {
+        if (isDark) {
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color.White, colors.outlineVariant.copy(alpha = 0.44f)),
+            )
+        }
+    }
+    val topRim = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White
+
+    Box(
+        modifier = modifier
+            .height(heightDp)
+            .xmShadow(XmShadowLevel.Subtle, RailItemShape, darkOverride = isDark)
+            .clip(RailItemShape)
+            .background(glassFill)
+            .border(0.6.dp, edgeBrush, RailItemShape)
+            .drawWithContent {
+                drawContent()
+                val inset = 12.dp.toPx().coerceAtMost(size.width / 4f)
+                val y = 0.75.dp.toPx()
+                drawLine(
+                    color = topRim,
+                    start = Offset(inset, y),
+                    end = Offset(size.width - inset, y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (expanded) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .width(3.dp)
+                    .height(16.dp)
+                    .alpha(contentAlpha)
+                    .clip(CircleShape)
+                    .background(colors.primary),
+            )
         }
     }
 }
@@ -384,6 +588,7 @@ private fun TabletRailItem(
     expanded: Boolean,
     contentAlpha: Float,
     isDark: Boolean,
+    onPositioned: (rootTopPx: Float, heightPx: Float) -> Unit,
     onSelect: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -406,49 +611,25 @@ private fun TabletRailItem(
         },
         label = "tabletRailTint",
     )
-    val containerColor = animateUiColor(
-        when {
-            active && !isDark -> Color.White
-            active && isDark -> colors.primary.copy(alpha = 0.16f)
-            hovered -> colors.onSurface.copy(alpha = if (isDark) 0.07f else 0.045f)
-            else -> Color.Transparent
-        },
-        label = "tabletRailContainer",
-    )
-    val borderColor = animateUiColor(
-        when {
-            active && !isDark -> colors.outlineVariant.copy(alpha = 0.36f)
-            active && isDark -> colors.primary.copy(alpha = 0.24f)
-            else -> Color.Transparent
-        },
-        label = "tabletRailBorder",
-    )
-    val indicatorHeight by animateDpAsState(
-        targetValue = if (active) 16.dp else 0.dp,
-        animationSpec = if (animated) motion.fastSpatialSpec() else snap(),
-        label = "tabletRailIndicator",
+    val hoverBg = animateUiColor(
+        if (!active && hovered) colors.onSurface.copy(alpha = if (isDark) 0.07f else 0.045f) else Color.Transparent,
+        label = "tabletRailHoverBg",
     )
 
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                onPositioned(coords.positionInRoot().y, coords.size.height.toFloat())
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .then(
-                if (active && !isDark) {
-                    Modifier.xmShadow(XmShadowLevel.Subtle, RailItemShape, darkOverride = false)
-                } else {
-                    Modifier
-                },
-            )
+            .clip(RailItemShape)
+            .background(hoverBg)
             .pointerHoverIcon(PointerIcon.Hand)
             .hoverable(interaction),
-        shape = RailItemShape,
-        color = containerColor,
-        shadowElevation = 0.dp,
-        border = if (borderColor.alpha > 0.01f) BorderStroke(0.5.dp, borderColor) else null,
     ) {
         if (expanded) {
             Row(
@@ -462,25 +643,10 @@ private fun TabletRailItem(
                         role = Role.Tab,
                         onClick = onSelect,
                     )
-                    .padding(start = 6.dp, end = 12.dp)
+                    .padding(start = 18.dp, end = 12.dp)
                     .alpha(contentAlpha),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.width(3.dp).height(18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (indicatorHeight > 0.5.dp) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .height(indicatorHeight)
-                                .clip(CircleShape)
-                                .background(colors.primary),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(9.dp))
                 Icon(
                     imageVector = if (active) destination.selectedIcon else destination.icon,
                     contentDescription = null,

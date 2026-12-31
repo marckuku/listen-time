@@ -1,7 +1,7 @@
 package io.github.marckuku.listentime.shared
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,7 +43,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,6 +57,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,19 +70,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
@@ -381,6 +390,8 @@ fun SharedDualPaneContent(
     }
 }
 
+private data class SharedRailItemRect(val rootTopPx: Float, val heightPx: Float)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharedNavigationRail(
@@ -396,13 +407,14 @@ fun SharedNavigationRail(
     val animate = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
     val isDark = colors.background.luminance() < 0.5f
     val isOled = colors.background == Color.Black
 
     val railColor = when {
         isOled -> Color(0xFF0E1014)
         isDark -> Color(0xFF161920)
-        else -> Color(0xFFF6F7FA)
+        else -> Color(0xFFF3F5F8)
     }
     val borderColor = when {
         isOled -> Color.White.copy(alpha = 0.12f)
@@ -429,6 +441,53 @@ fun SharedNavigationRail(
     val primaryItems = remember(destinations) { destinations.filter { it.section == SharedNavSection.Primary } }
     val secondaryItems = remember(destinations) { destinations.filter { it.section == SharedNavSection.Secondary } }
     val footerItems = remember(destinations) { destinations.filter { it.section == SharedNavSection.Footer } }
+
+    var trackRootTopPx by remember { mutableFloatStateOf(Float.NaN) }
+    var trackHeightPx by remember { mutableFloatStateOf(0f) }
+    var secondaryDividerRootYPx by remember { mutableFloatStateOf(Float.NaN) }
+    var footerDividerRootYPx by remember { mutableFloatStateOf(Float.NaN) }
+    val itemRects = remember { mutableStateMapOf<String, SharedRailItemRect>() }
+    LaunchedEffect(destinations) {
+        val valid = destinations.mapTo(HashSet(destinations.size)) { it.id }
+        itemRects.keys.retainAll(valid)
+        if (primaryItems.isEmpty() || secondaryItems.isEmpty()) secondaryDividerRootYPx = Float.NaN
+        if (footerItems.isEmpty()) footerDividerRootYPx = Float.NaN
+    }
+
+    val selectedRect = itemRects[selectedId]
+    val targetTopPx = if (selectedRect != null && !trackRootTopPx.isNaN()) {
+        val raw = selectedRect.rootTopPx - trackRootTopPx
+        val maxTop = (trackHeightPx - selectedRect.heightPx).coerceAtLeast(0f)
+        if (trackHeightPx > 0f) raw.coerceIn(0f, maxTop) else raw.coerceAtLeast(0f)
+    } else {
+        null
+    }
+    val targetHeightPx = selectedRect?.heightPx
+
+    val thumbTopAnim = remember { Animatable(0f) }
+    val thumbHeightAnim = remember { Animatable(0f) }
+    var trackedSelection by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedId, targetTopPx, targetHeightPx, animate) {
+        if (targetTopPx == null || targetHeightPx == null) return@LaunchedEffect
+        val isFirstLayout = trackedSelection == null
+        val selectionChanged = trackedSelection != null && trackedSelection != selectedId
+        trackedSelection = selectedId
+        when {
+            isFirstLayout || !animate -> {
+                thumbTopAnim.snapTo(targetTopPx)
+                thumbHeightAnim.snapTo(targetHeightPx)
+            }
+            selectionChanged || thumbTopAnim.isRunning -> {
+                launch { thumbTopAnim.animateTo(targetTopPx, motion.defaultSpatialSpec()) }
+                launch { thumbHeightAnim.animateTo(targetHeightPx, motion.fastSpatialSpec()) }
+            }
+            else -> {
+                thumbTopAnim.snapTo(targetTopPx)
+                thumbHeightAnim.snapTo(targetHeightPx)
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -488,86 +547,226 @@ fun SharedNavigationRail(
 
                 Spacer(Modifier.height(10.dp))
 
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    primaryItems.forEach { destination ->
-                        key(destination.id) {
-                            SharedRailDestinationItem(
-                                destination = destination,
-                                active = destination.id == selectedId,
-                                expanded = showExpandedLayout,
-                                contentAlpha = layoutAlpha,
-                                isDark = isDark,
-                                onSelect = { onSelect(destination.id) },
-                            )
+                        .onGloballyPositioned { coords ->
+                            trackRootTopPx = coords.positionInRoot().y
+                            trackHeightPx = coords.size.height.toFloat()
                         }
+                        .drawBehind {
+                            if (trackRootTopPx.isNaN()) return@drawBehind
+                            val insetPx = (if (showExpandedLayout) 10.dp else 12.dp).toPx()
+                            val strokePx = 0.5.dp.toPx()
+                            if (!secondaryDividerRootYPx.isNaN()) {
+                                val y = secondaryDividerRootYPx - trackRootTopPx
+                                if (y in 0f..size.height) {
+                                    drawLine(
+                                        color = sectionDividerColor,
+                                        start = Offset(insetPx, y),
+                                        end = Offset(size.width - insetPx, y),
+                                        strokeWidth = strokePx,
+                                    )
+                                }
+                            }
+                            if (!footerDividerRootYPx.isNaN()) {
+                                val y = footerDividerRootYPx - trackRootTopPx
+                                if (y in 0f..size.height) {
+                                    drawLine(
+                                        color = sectionDividerColor,
+                                        start = Offset(insetPx, y),
+                                        end = Offset(size.width - insetPx, y),
+                                        strokeWidth = strokePx,
+                                    )
+                                }
+                            }
+                        },
+                ) {
+                    if (trackedSelection != null && thumbHeightAnim.value > 0.5f) {
+                        val thumbHeightDp = with(density) { thumbHeightAnim.value.toDp() }
+                        SharedRailSlidingThumb(
+                            heightDp = thumbHeightDp,
+                            expanded = showExpandedLayout,
+                            contentAlpha = layoutAlpha,
+                            isDark = isDark,
+                            isOled = isOled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    val speedDpPerSec = if (animate) abs(thumbTopAnim.velocity) / density.density else 0f
+                                    val stretchNorm = (speedDpPerSec / (speedDpPerSec + 850f)).coerceIn(0f, 1f)
+                                    translationY = thumbTopAnim.value
+                                    scaleY = 1f + stretchNorm * 0.24f
+                                    scaleX = 1f - stretchNorm * 0.055f
+                                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                },
+                        )
                     }
 
-                    if (secondaryItems.isNotEmpty()) {
-                        if (primaryItems.isNotEmpty()) {
-                            HorizontalDivider(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = if (showExpandedLayout) 10.dp else 12.dp,
-                                        vertical = 8.dp,
-                                    ),
-                                thickness = 0.5.dp,
-                                color = sectionDividerColor,
-                            )
-                        }
-                        secondaryItems.forEach { destination ->
-                            key(destination.id) {
-                                SharedRailDestinationItem(
-                                    destination = destination,
-                                    active = destination.id == selectedId,
-                                    expanded = showExpandedLayout,
-                                    contentAlpha = layoutAlpha,
-                                    isDark = isDark,
-                                    onSelect = { onSelect(destination.id) },
-                                )
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            primaryItems.forEach { destination ->
+                                key(destination.id) {
+                                    SharedRailDestinationItem(
+                                        destination = destination,
+                                        active = destination.id == selectedId,
+                                        expanded = showExpandedLayout,
+                                        contentAlpha = layoutAlpha,
+                                        isDark = isDark,
+                                        onPositioned = { rootTop, height ->
+                                            itemRects[destination.id] = SharedRailItemRect(rootTop, height)
+                                        },
+                                        onSelect = { onSelect(destination.id) },
+                                    )
+                                }
+                            }
+
+                            if (secondaryItems.isNotEmpty()) {
+                                if (primaryItems.isNotEmpty()) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(17.dp)
+                                            .onGloballyPositioned { coords ->
+                                                secondaryDividerRootYPx =
+                                                    coords.positionInRoot().y + coords.size.height / 2f
+                                            },
+                                    )
+                                }
+                                secondaryItems.forEach { destination ->
+                                    key(destination.id) {
+                                        SharedRailDestinationItem(
+                                            destination = destination,
+                                            active = destination.id == selectedId,
+                                            expanded = showExpandedLayout,
+                                            contentAlpha = layoutAlpha,
+                                            isDark = isDark,
+                                            onPositioned = { rootTop, height ->
+                                                itemRects[destination.id] = SharedRailItemRect(rootTop, height)
+                                            },
+                                            onSelect = { onSelect(destination.id) },
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-                }
 
-                if (footerItems.isNotEmpty()) {
-                    HorizontalDivider(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = if (showExpandedLayout) 10.dp else 12.dp,
-                                vertical = 8.dp,
-                            ),
-                        thickness = 0.5.dp,
-                        color = sectionDividerColor,
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        footerItems.forEach { destination ->
-                            key(destination.id) {
-                                SharedRailDestinationItem(
-                                    destination = destination,
-                                    active = destination.id == selectedId,
-                                    expanded = showExpandedLayout,
-                                    contentAlpha = layoutAlpha,
-                                    isDark = isDark,
-                                    onSelect = { onSelect(destination.id) },
-                                )
+                        if (footerItems.isNotEmpty()) {
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(17.dp)
+                                    .onGloballyPositioned { coords ->
+                                        footerDividerRootYPx =
+                                            coords.positionInRoot().y + coords.size.height / 2f
+                                    },
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                footerItems.forEach { destination ->
+                                    key(destination.id) {
+                                        SharedRailDestinationItem(
+                                            destination = destination,
+                                            active = destination.id == selectedId,
+                                            expanded = showExpandedLayout,
+                                            contentAlpha = layoutAlpha,
+                                            isDark = isDark,
+                                            onPositioned = { rootTop, height ->
+                                                itemRects[destination.id] = SharedRailItemRect(rootTop, height)
+                                            },
+                                            onSelect = { onSelect(destination.id) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharedRailSlidingThumb(
+    heightDp: androidx.compose.ui.unit.Dp,
+    expanded: Boolean,
+    contentAlpha: Float,
+    isDark: Boolean,
+    isOled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val glassFill = remember(isDark, isOled, colors.primary) {
+        when {
+            isOled -> Brush.verticalGradient(
+                listOf(Color(0xFF212630), Color(0xFF181C24)),
+            )
+            isDark -> Brush.verticalGradient(
+                listOf(Color(0xFF2A303C), Color(0xFF212631)),
+            )
+            else -> Brush.verticalGradient(
+                listOf(Color.White, Color(0xFFFBFBFD)),
+            )
+        }
+    }
+    val edgeBrush = remember(isDark, colors.outlineVariant) {
+        if (isDark) {
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color.White, colors.outlineVariant.copy(alpha = 0.44f)),
+            )
+        }
+    }
+    val topRim = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White
+
+    Box(
+        modifier = modifier
+            .height(heightDp)
+            .xmShadow(XmShadowLevel.Subtle, RailItemShape, darkOverride = isDark)
+            .clip(RailItemShape)
+            .background(glassFill)
+            .border(0.6.dp, edgeBrush, RailItemShape)
+            .drawWithContent {
+                drawContent()
+                val inset = 12.dp.toPx().coerceAtMost(size.width / 4f)
+                val y = 0.75.dp.toPx()
+                drawLine(
+                    color = topRim,
+                    start = Offset(inset, y),
+                    end = Offset(size.width - inset, y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (expanded) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .width(3.dp)
+                    .height(16.dp)
+                    .alpha(contentAlpha)
+                    .clip(CircleShape)
+                    .background(colors.primary),
+            )
         }
     }
 }
@@ -713,6 +912,7 @@ private fun SharedRailDestinationItem(
     expanded: Boolean,
     contentAlpha: Float,
     isDark: Boolean,
+    onPositioned: (rootTopPx: Float, heightPx: Float) -> Unit,
     onSelect: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -735,51 +935,25 @@ private fun SharedRailDestinationItem(
         },
         label = "sharedRailTint",
     )
-    val containerColor = animateSharedColor(
-        when {
-            active && !isDark -> Color.White
-            active && isDark -> colors.primary.copy(alpha = 0.16f)
-            hovered -> colors.onSurface.copy(alpha = if (isDark) 0.07f else 0.045f)
-            else -> Color.Transparent
-        },
-        label = "sharedRailContainer",
-    )
-    val borderColor = animateSharedColor(
-        when {
-            active && !isDark -> colors.outlineVariant.copy(alpha = 0.36f)
-            active && isDark -> colors.primary.copy(alpha = 0.24f)
-            else -> Color.Transparent
-        },
-        label = "sharedRailBorder",
-    )
-    val indicatorHeight by animateDpAsState(
-        targetValue = if (active) 16.dp else 0.dp,
-        animationSpec = if (animated) motion.fastSpatialSpec() else snap(),
-        label = "sharedRailIndicator",
+    val hoverBg = animateSharedColor(
+        if (!active && hovered) colors.onSurface.copy(alpha = if (isDark) 0.07f else 0.045f) else Color.Transparent,
+        label = "sharedRailHoverBg",
     )
 
-    val itemModifier = Modifier
-        .fillMaxWidth()
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .then(
-            if (active && !isDark) {
-                Modifier.xmShadow(XmShadowLevel.Subtle, RailItemShape, darkOverride = false)
-            } else {
-                Modifier
-            },
-        )
-        .pointerHoverIcon(PointerIcon.Hand)
-        .hoverable(interaction)
-
-    Surface(
-        modifier = itemModifier,
-        shape = RailItemShape,
-        color = containerColor,
-        shadowElevation = 0.dp,
-        border = if (borderColor.alpha > 0.01f) BorderStroke(0.5.dp, borderColor) else null,
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                onPositioned(coords.positionInRoot().y, coords.size.height.toFloat())
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RailItemShape)
+            .background(hoverBg)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interaction),
     ) {
         if (expanded) {
             Row(
@@ -793,25 +967,10 @@ private fun SharedRailDestinationItem(
                         role = Role.Tab,
                         onClick = onSelect,
                     )
-                    .padding(start = 6.dp, end = 12.dp)
+                    .padding(start = 18.dp, end = 12.dp)
                     .alpha(contentAlpha),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.width(3.dp).height(18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (indicatorHeight > 0.5.dp) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .height(indicatorHeight)
-                                .clip(CircleShape)
-                                .background(colors.primary),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(9.dp))
                 Icon(
                     imageVector = if (active) destination.selectedIcon else destination.icon,
                     contentDescription = null,
