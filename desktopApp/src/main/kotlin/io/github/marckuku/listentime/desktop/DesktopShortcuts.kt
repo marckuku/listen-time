@@ -21,7 +21,6 @@ enum class DesktopShortcutAction {
     VolumeDown,
     FocusSearch,
     OpenSettings,
-    ToggleSidebar,
     ToggleDesktopLyrics,
     ToggleDesktopLyricsLock,
     DismissOrBack,
@@ -51,7 +50,6 @@ fun resolveDesktopShortcut(
             Key.DirectionRight -> DesktopShortcutAction.NextItem
             Key.F -> DesktopShortcutAction.FocusSearch
             Key.Comma -> DesktopShortcutAction.OpenSettings
-            Key.Backslash -> DesktopShortcutAction.ToggleSidebar
             else -> null
         }
     }

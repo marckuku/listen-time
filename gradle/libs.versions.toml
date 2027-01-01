@@ -77,6 +77,7 @@ androidx-media3-datasource-okhttp = { module = "androidx.media3:media3-datasourc
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjsKt" }
 jaudiotagger = { module = "net.jthink:jaudiotagger", version.ref = "jaudiotagger" }
 sherpa-onnx = { module = "com.k2fsa.sherpa.onnx:sherpa-onnx", version.ref = "sherpaOnnx" }
+sherpa-jvm = { module = "com.k2fsa.sherpa.onnx:sherpa-onnx-jvm", version.ref = "sherpaOnnx" }
 tiny-pinyin = { module = "io.github.biezhi:TinyPinyin", version.ref = "tinyPinyin" }
 mozilla-rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }

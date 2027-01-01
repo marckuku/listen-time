@@ -87,6 +87,8 @@ import io.github.marckuku.listentime.shared.generated.resources.settings_ximalay
 import io.github.marckuku.listentime.shared.generated.resources.settings_ximalaya_signed_out_hint
 import io.github.marckuku.listentime.shared.listen.SharedXimalayaAccountPanel
 import io.github.marckuku.listentime.shared.music.SharedPluginsScreen
+import io.github.marckuku.listentime.shared.speech.SharedSpeechGlossariesPanel
+import io.github.marckuku.listentime.shared.speech.SharedSpeechSettingsSection
 import io.github.marckuku.listentime.shared.ui.SharedSegmentedSettingsCard
 import io.github.marckuku.listentime.shared.ui.SharedSettingsAvatarBadge
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -142,24 +144,24 @@ fun SharedListenSettingsPanel(
     val motion = MaterialTheme.motionScheme
     val slideSpec = rememberSharedPageSlideSpec()
 
-    var showAccounts by rememberSaveable { mutableStateOf(false) }
+    var subPage by rememberSaveable { mutableStateOf(0) } // 0 = Main, 1 = Accounts, 2 = Glossaries
     var showUploadConfirm by rememberSaveable { mutableStateOf(false) }
     var usedBytes by remember { mutableLongStateOf(-1L) }
 
-    SharedBackHandler(enabled = showAccounts) { showAccounts = false }
+    SharedBackHandler(enabled = subPage != 0) { subPage = 0 }
 
-    LaunchedEffect(showAccounts) {
-        if (!showAccounts) {
+    LaunchedEffect(subPage) {
+        if (subPage == 0) {
             usedBytes = runCatching { graph.episodeStreamCache.totalBytes() }.getOrDefault(-1L)
         }
     }
 
     AnimatedContent(
-        targetState = showAccounts,
+        targetState = subPage,
         transitionSpec = {
             if (!animate) {
                 fadeIn(snap()) togetherWith fadeOut(snap())
-            } else if (targetState) {
+            } else if (targetState > initialState) {
                 sharedOpenTransform(1, slideSpec, motion.defaultEffectsSpec())
             } else {
                 sharedBackTransform(1, slideSpec, motion.defaultEffectsSpec())
@@ -167,9 +169,9 @@ fun SharedListenSettingsPanel(
         },
         modifier = modifier.fillMaxSize(),
         label = "listenSettingsDrillIn",
-    ) { inAccounts ->
-        if (inAccounts) {
-            Column(
+    ) { activePage ->
+        when (activePage) {
+            1 -> Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -180,7 +182,7 @@ fun SharedListenSettingsPanel(
                     SharedTopGlassIconButton(
                         icon = SharedIcons.Outlined.ArrowBack,
                         contentDescription = stringResource(Res.string.action_back),
-                        onClick = { showAccounts = false },
+                        onClick = { subPage = 0 },
                     )
                     Text(
                         text = stringResource(Res.string.settings_ximalaya_account),
@@ -194,7 +196,11 @@ fun SharedListenSettingsPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
-        } else {
+            2 -> SharedSpeechGlossariesPanel(
+                graph = graph,
+                onBack = { subPage = 0 },
+            )
+            else -> {
             val primary = (accountsState as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }
             val accountTone = if (accountsState is AccountsState.Unavailable || primary?.expired == true) {
                 SharedSettingsTone.Danger
@@ -252,7 +258,7 @@ fun SharedListenSettingsPanel(
                             title = stringResource(Res.string.settings_ximalaya_account),
                             supporting = accountSummary,
                             showChevron = true,
-                            onClick = { showAccounts = true },
+                            onClick = { subPage = 1 },
                         )
                     }
                     item { shape ->
@@ -365,7 +371,13 @@ fun SharedListenSettingsPanel(
                         )
                     }
                 }
+
+                SharedSpeechSettingsSection(
+                    graph = graph,
+                    onOpenGlossaries = { subPage = 2 },
+                )
             }
+        }
         }
     }
 

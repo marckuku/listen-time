@@ -180,7 +180,6 @@ fun main() {
         var searchTriggerNonce by remember { mutableIntStateOf(0) }
         var musicSearchTriggerNonce by remember { mutableIntStateOf(0) }
         var librarySearchTriggerNonce by remember { mutableIntStateOf(0) }
-        var toggleRailNonce by remember { mutableIntStateOf(0) }
         val focusTracker = remember { SharedTextInputFocusTracker() }
         val backDispatcher = remember { SharedBackDispatcher() }
         var clearFocusNonce by remember { mutableIntStateOf(0) }
@@ -529,9 +528,6 @@ fun main() {
                             activeReaderSession = null
                             selectedTab = DesktopTab.Me
                         }
-                        DesktopShortcutAction.ToggleSidebar -> {
-                            toggleRailNonce++
-                        }
                         DesktopShortcutAction.ToggleDesktopLyrics -> {
                             windowStore.updateLyrics { it.copy(visible = !it.visible) }
                         }
@@ -714,7 +710,6 @@ fun main() {
                 searchTriggerNonce = searchTriggerNonce,
                 musicSearchTriggerNonce = musicSearchTriggerNonce,
                 librarySearchTriggerNonce = librarySearchTriggerNonce,
-                toggleRailNonce = toggleRailNonce,
                 focusTracker = focusTracker,
                 backDispatcher = backDispatcher,
                 clearFocusNonce = clearFocusNonce,

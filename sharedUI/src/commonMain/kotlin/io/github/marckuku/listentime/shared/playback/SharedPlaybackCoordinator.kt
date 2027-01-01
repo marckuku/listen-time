@@ -20,6 +20,9 @@ import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.plugin.LyricLine
 import io.github.marckuku.listentime.core.plugin.parseLrc
 import io.github.marckuku.listentime.core.protocol.PlaybackAuthorization
+import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
+import io.github.marckuku.listentime.core.speech.GlossaryCorrector
+import io.github.marckuku.listentime.core.speech.TranscriptCueAlignment
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.WideDockState
 import kotlin.random.Random
@@ -27,9 +30,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -210,6 +217,40 @@ class SharedPlaybackCoordinator(
                 mutableState.update { it.copy(sleepTimer = timer) }
             }
         }
+        // Live-sync on-device ASR subtitles (and glossary edits / LLM refinement) into player preview & floating overlay.
+        scope.launch {
+            combine(
+                mutableState.map { it.content as? SharedPlaybackContent.Episode }.distinctUntilChanged(),
+                graph.speech.states,
+                graph.speech.glossaries,
+            ) { episode, speechStates, glossaries ->
+                if (episode == null) return@combine null
+                val epState = speechStates[episode.track.id] ?: return@combine null
+                val rawCues = when (epState) {
+                    is EpisodeTranscriptionState.Ready ->
+                        TranscriptCueAlignment.mergeForDisplay(epState.transcript.cues, epState.transcript.refinedCues)
+                    is EpisodeTranscriptionState.Running ->
+                        TranscriptCueAlignment.mergeForDisplay(epState.cues, epState.refinedCues)
+                    else -> emptyList()
+                }
+                if (rawCues.isEmpty()) return@combine null
+                val entries = glossaries[episode.album.id]?.entries.orEmpty()
+                val corrected = GlossaryCorrector.applyToCues(rawCues, entries)
+                episode.track.id to corrected.map { cue ->
+                    val prefix = cue.allSpeakers.takeIf { it.isNotEmpty() }?.joinToString("·")?.let { "$it：" }.orEmpty() // ui-text: data
+                    LyricLine(timeMs = cue.startMs, text = prefix + cue.text)
+                }
+            }.collect { pair ->
+                if (pair == null) return@collect
+                val (trackId, lines) = pair
+                mutableState.update { cur ->
+                    val active = cur.content as? SharedPlaybackContent.Episode
+                    if (active != null && active.track.id == trackId && cur.lyrics != lines) {
+                        cur.copy(lyrics = lines, translations = emptyList())
+                    } else cur
+                }
+            }
+        }
         scope.launch {
             engine.snapshot.collect { snap ->
                 val current = mutableState.value.content
@@ -383,7 +424,7 @@ class SharedPlaybackCoordinator(
                 errorCode = null,
             )
         }
-        loadEpisodeTimedTranscript(track)
+        loadEpisodeTimedTranscript(album, track)
 
         playJob = scope.launch(Dispatchers.Default) {
             try {
@@ -551,18 +592,79 @@ class SharedPlaybackCoordinator(
         }
     }
 
-    private fun loadEpisodeTimedTranscript(track: Track) {
+    /**
+     * Resolves a local audio file for [track] without triggering extra playback authorization or listening-time debits:
+     * returns completed downloads immediately, or waits calmly for playback's background [MediaStreamCache] entry.
+     */
+    suspend fun resolveEpisodeAudioPath(track: Track): String? {
+        graph.downloads.completedFilePath(track.id)?.let { return it }
+        repeat(150) {
+            val cached = runCatching { graph.episodeStreamCache.entry(track.key) }.getOrNull()
+            if (cached != null && cached.complete && !cached.filePath.endsWith(".bin", ignoreCase = true)) {
+                return cached.filePath
+            }
+            val activeEpisode = mutableState.value.content as? SharedPlaybackContent.Episode
+            if (activeEpisode == null || activeEpisode.track.id != track.id) return null
+            delay(400L)
+        }
+        return runCatching { graph.episodeStreamCache.entry(track.key) }
+            .getOrNull()
+            ?.takeIf { it.complete && !it.filePath.endsWith(".bin", ignoreCase = true) }
+            ?.filePath
+    }
+
+    /** Starts or retries on-device ASR transcription for the active audiobook episode (zero extra listening time). */
+    fun transcribeCurrentEpisode(
+        manual: Boolean = true,
+        resetExisting: Boolean = false,
+    ) {
+        if (!graph.speech.supported) return
+        val episode = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        val anchorMs = mutableProgress.value.positionMs.coerceAtLeast(0L)
+        graph.speech.transcribeEpisode(
+            albumId = episode.album.id,
+            trackId = episode.track.id,
+            anchorPositionMs = anchorMs,
+            manual = manual,
+            resetExisting = resetExisting,
+            albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+            episodeTitle = episode.track.title,
+            albumIntro = episode.album.intro,
+            resolveAudioPath = { resolveEpisodeAudioPath(episode.track) },
+        )
+    }
+
+    private fun loadEpisodeTimedTranscript(album: Album, track: Track) {
         lyricJob?.cancel()
         lyricJob = scope.launch(Dispatchers.Default) {
+            val cachedGenerated = if (graph.speech.supported) {
+                runCatching { graph.speech.loadCached(track.id) }.getOrNull()
+            } else null
             val raw = runCatching { graph.transcript.manuscript(track.id) }.getOrNull().orEmpty()
-            if (raw.isBlank()) return@launch
-            val parsed = parseLrc(raw)
-            if (parsed.none { it.timeMs > 0L }) return@launch
-            mutableState.update { cur ->
-                val active = cur.content as? SharedPlaybackContent.Episode
-                if (active != null && active.track.id == track.id) {
-                    cur.copy(lyrics = parsed, translations = emptyList())
-                } else cur
+            if (raw.isNotBlank()) {
+                val parsed = parseLrc(raw)
+                if (parsed.any { it.timeMs > 0L }) {
+                    mutableState.update { cur ->
+                        val active = cur.content as? SharedPlaybackContent.Episode
+                        if (active != null && active.track.id == track.id) {
+                            cur.copy(lyrics = parsed, translations = emptyList())
+                        } else cur
+                    }
+                }
+                return@launch
+            }
+            if (graph.speech.supported &&
+                cachedGenerated?.complete != true &&
+                graph.speech.autoTranscribe.value &&
+                graph.speech.isModelInstalled() &&
+                !graph.speech.isAutoSuppressed(track.id) &&
+                !graph.speech.isRunning(track.id)
+            ) {
+                delay(1_200L)
+                val active = mutableState.value.content as? SharedPlaybackContent.Episode
+                if (active != null && active.track.id == track.id && active.album.id == album.id) {
+                    transcribeCurrentEpisode(manual = false, resetExisting = false)
+                }
             }
         }
     }

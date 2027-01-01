@@ -177,6 +177,7 @@ import io.github.marckuku.listentime.shared.playback.SharedNowPlayingState
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
 import io.github.marckuku.listentime.shared.playback.findActiveLyricIndex
+import io.github.marckuku.listentime.shared.speech.SharedLiveTranscriptPanel
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
@@ -281,6 +282,7 @@ fun SharedListenPlayerOverlay(
     onClearQueue: () -> Unit,
     onSwitchSongQuality: (MusicQuality) -> Unit,
     onReloadLyrics: () -> Unit,
+    onRequestTranscribe: ((resetExisting: Boolean) -> Unit)? = null,
     onOpenAlbum: (String) -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenAnchor: ((String) -> Unit)? = null,
@@ -619,9 +621,13 @@ fun SharedListenPlayerOverlay(
 
             SharedPlayerCompanionTab.Transcript -> {
                 if (episode != null) {
-                    SharedTranscriptPanel(
-                        trackId = episode.track.id,
+                    SharedLiveTranscriptPanel(
+                        episode = episode,
+                        progressFlow = progressFlow,
+                        isPlaying = state.isPlaying,
                         graph = graph,
+                        onSeekTo = onSeekTo,
+                        onRequestTranscribe = { reset -> onRequestTranscribe?.invoke(reset) },
                         modifier = bodyModifier,
                     )
                 }

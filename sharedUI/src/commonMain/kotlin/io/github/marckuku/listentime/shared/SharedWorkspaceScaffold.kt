@@ -109,11 +109,8 @@ import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
-import io.github.marckuku.listentime.shared.generated.resources.app_name
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
-import io.github.marckuku.listentime.shared.generated.resources.nav_rail_collapse
-import io.github.marckuku.listentime.shared.generated.resources.nav_rail_expand
 import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
@@ -219,21 +216,18 @@ fun SharedBackHandler(
     }
 }
 
-private val CollapsedRailWidth = 68.dp
-private val ExpandedRailWidth = 198.dp
+private val FloatingRailWidth = 68.dp
 private val RailOuterStartPadding = 14.dp
 private val RailContentGap = 10.dp
-private val CollapsedFloatingRailShape = RoundedCornerShape(26.dp)
-private val ExpandedFloatingRailShape = RoundedCornerShape(24.dp)
+private val FloatingRailShape = RoundedCornerShape(26.dp)
 private val RailItemShape = RoundedCornerShape(16.dp)
 private val WideDockShape = RoundedCornerShape(24.dp)
 
 /**
  * Cross-platform adaptive workspace scaffold following `harness/rules/ui.md`:
  * - `<600dp`: compact single column with bottom navigation & mini player slots
- * - `600–839dp`: collapsed 74dp floating glass side rail
- * - `≥840dp`: expandable 74dp/208dp floating glass side rail (never displaying global Ximalaya account identity) +
- *   optional master-detail dual-pane workspace + bottom static Liquid Glass playback dock
+ * - `≥600dp`: permanently compact 68dp floating Liquid Glass side rail (never displaying global Ximalaya account
+ *   identity) + optional master-detail dual-pane workspace + bottom static Liquid Glass playback dock
  * - Immersive pages (such as `BookReader` or fullscreen player) animate smoothly over the workspace.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -244,7 +238,6 @@ fun SharedWorkspaceScaffold(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     railTopContent: (@Composable () -> Unit)? = null,
-    toggleRailNonce: Int = 0,
     immersiveContent: (@Composable () -> Unit)? = null,
     immersiveKind: SharedImmersiveKind = SharedImmersiveKind.Player,
     wideDock: (@Composable () -> Unit)? = null,
@@ -257,13 +250,6 @@ fun SharedWorkspaceScaffold(
         val animate = rememberPlatformAnimationsEnabled()
         val motion = MaterialTheme.motionScheme
         val slideSpec = rememberSharedPageSlideSpec()
-        var railOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
-        val railExpanded = railOverride ?: windowSpec.expandRailByDefault
-        LaunchedEffect(toggleRailNonce) {
-            if (toggleRailNonce > 0 && windowSpec.canExpandRail) {
-                railOverride = !railExpanded
-            }
-        }
 
         // Keep last non-null overlay composables alive while exit animations run so dismiss glides smoothly.
         var lastImmersive by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -299,15 +285,8 @@ fun SharedWorkspaceScaffold(
             else -> 28.dp
         }
 
-        val effectiveRailExpanded = windowSpec.useSideNav && railExpanded && windowSpec.canExpandRail
-        val railExpandFraction by animateFloatAsState(
-            targetValue = if (effectiveRailExpanded) 1f else 0f,
-            animationSpec = if (animate) motion.defaultSpatialSpec() else snap(),
-            label = "sharedWorkspaceRailFraction",
-        )
-        val railCardWidth = CollapsedRailWidth + (ExpandedRailWidth - CollapsedRailWidth) * railExpandFraction
         val railContentStartPadding = if (windowSpec.useSideNav) {
-            RailOuterStartPadding + railCardWidth + RailContentGap
+            RailOuterStartPadding + FloatingRailWidth + RailContentGap
         } else {
             0.dp
         }
@@ -401,9 +380,6 @@ fun SharedWorkspaceScaffold(
                     destinations = destinations,
                     selectedId = selectedId,
                     onSelect = onSelect,
-                    expanded = railExpanded,
-                    canExpand = windowSpec.canExpandRail,
-                    onToggleExpanded = { railOverride = !railExpanded },
                     topContent = railTopContent,
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
@@ -482,9 +458,6 @@ fun SharedNavigationRail(
     destinations: List<SharedNavItem>,
     selectedId: String,
     onSelect: (String) -> Unit,
-    expanded: Boolean,
-    canExpand: Boolean,
-    onToggleExpanded: () -> Unit,
     modifier: Modifier = Modifier,
     topContent: (@Composable () -> Unit)? = null,
 ) {
@@ -511,21 +484,6 @@ fun SharedNavigationRail(
     }
     val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.98f)
     val sectionDividerColor = colors.outlineVariant.copy(alpha = if (isDark) 0.22f else 0.34f)
-
-    val effectiveExpanded = expanded && canExpand
-    val expandFraction by animateFloatAsState(
-        targetValue = if (effectiveExpanded) 1f else 0f,
-        animationSpec = if (animate) motion.defaultSpatialSpec() else snap(),
-        label = "sharedRailExpandFraction",
-    )
-    val cardWidth = CollapsedRailWidth + (ExpandedRailWidth - CollapsedRailWidth) * expandFraction
-    val showExpandedLayout = expandFraction >= 0.45f
-    val railShape = if (showExpandedLayout) ExpandedFloatingRailShape else CollapsedFloatingRailShape
-    val layoutAlpha = if (showExpandedLayout) {
-        ((expandFraction - 0.45f) / 0.35f).coerceIn(0f, 1f)
-    } else {
-        ((0.45f - expandFraction) / 0.35f).coerceIn(0f, 1f)
-    }
 
     val primaryItems = remember(destinations) { destinations.filter { it.section == SharedNavSection.Primary } }
     val secondaryItems = remember(destinations) { destinations.filter { it.section == SharedNavSection.Secondary } }
@@ -582,7 +540,7 @@ fun SharedNavigationRail(
         modifier = modifier
             .fillMaxHeight()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
-            .width(RailOuterStartPadding + cardWidth + 4.dp),
+            .width(RailOuterStartPadding + FloatingRailWidth + 4.dp),
     ) {
         if (topContent != null) {
             Box(
@@ -606,12 +564,12 @@ fun SharedNavigationRail(
         ) {
             Box(
                 modifier = Modifier
-                    .width(cardWidth)
+                    .width(FloatingRailWidth)
                     .wrapContentHeight()
-                    .xmShadow(XmShadowLevel.Floating, railShape, darkOverride = isDark)
-                    .clip(railShape)
+                    .xmShadow(XmShadowLevel.Floating, FloatingRailShape, darkOverride = isDark)
+                    .clip(FloatingRailShape)
                     .background(glassFill)
-                    .border(0.6.dp, edgeBrush, railShape)
+                    .border(0.6.dp, edgeBrush, FloatingRailShape)
                     .drawWithContent {
                         drawContent()
                         val inset = 18.dp.toPx().coerceAtMost(size.width / 4f)
@@ -628,22 +586,13 @@ fun SharedNavigationRail(
                     modifier = Modifier
                         .fillMaxWidth()
                         .wrapContentHeight()
-                        .padding(
-                            horizontal = if (showExpandedLayout) 10.dp else 7.dp,
-                            vertical = 12.dp,
-                        )
+                        .padding(horizontal = 7.dp, vertical = 12.dp)
                         .selectableGroup(),
-                    horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    SharedRailHeader(
-                        expanded = showExpandedLayout,
-                        canExpand = canExpand,
-                        contentAlpha = layoutAlpha,
-                        isDark = isDark,
-                        onToggleExpanded = onToggleExpanded,
-                    )
+                    SharedRailBrandBadge(isDark = isDark)
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     Box(
                         modifier = Modifier
@@ -661,7 +610,7 @@ fun SharedNavigationRail(
                                 }
                                 .drawBehind {
                                     if (trackRootTopPx.isNaN()) return@drawBehind
-                                    val insetPx = (if (showExpandedLayout) 10.dp else 12.dp).toPx()
+                                    val insetPx = 12.dp.toPx()
                                     val strokePx = 0.5.dp.toPx()
                                     if (!secondaryDividerRootYPx.isNaN()) {
                                         val y = secondaryDividerRootYPx - trackRootTopPx
@@ -691,8 +640,6 @@ fun SharedNavigationRail(
                                 val thumbHeightDp = with(density) { thumbHeightAnim.value.toDp() }
                                 SharedRailSlidingThumb(
                                     heightDp = thumbHeightDp,
-                                    expanded = showExpandedLayout,
-                                    contentAlpha = layoutAlpha,
                                     isDark = isDark,
                                     isOled = isOled,
                                     modifier = Modifier
@@ -710,7 +657,7 @@ fun SharedNavigationRail(
 
                             Column(
                                 modifier = Modifier.fillMaxWidth().wrapContentHeight(),
-                                horizontalAlignment = if (showExpandedLayout) Alignment.Start else Alignment.CenterHorizontally,
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 primaryItems.forEach { destination ->
@@ -718,8 +665,6 @@ fun SharedNavigationRail(
                                         SharedRailDestinationItem(
                                             destination = destination,
                                             active = destination.id == selectedId,
-                                            expanded = showExpandedLayout,
-                                            contentAlpha = layoutAlpha,
                                             isDark = isDark,
                                             onPositioned = { rootTop, height ->
                                                 itemRects[destination.id] = SharedRailItemRect(rootTop, height)
@@ -746,8 +691,6 @@ fun SharedNavigationRail(
                                             SharedRailDestinationItem(
                                                 destination = destination,
                                                 active = destination.id == selectedId,
-                                                expanded = showExpandedLayout,
-                                                contentAlpha = layoutAlpha,
                                                 isDark = isDark,
                                                 onPositioned = { rootTop, height ->
                                                     itemRects[destination.id] = SharedRailItemRect(rootTop, height)
@@ -773,8 +716,6 @@ fun SharedNavigationRail(
                                             SharedRailDestinationItem(
                                                 destination = destination,
                                                 active = destination.id == selectedId,
-                                                expanded = showExpandedLayout,
-                                                contentAlpha = layoutAlpha,
                                                 isDark = isDark,
                                                 onPositioned = { rootTop, height ->
                                                     itemRects[destination.id] = SharedRailItemRect(rootTop, height)
@@ -796,8 +737,6 @@ fun SharedNavigationRail(
 @Composable
 private fun SharedRailSlidingThumb(
     heightDp: androidx.compose.ui.unit.Dp,
-    expanded: Boolean,
-    contentAlpha: Float,
     isDark: Boolean,
     isOled: Boolean,
     modifier: Modifier = Modifier,
@@ -843,79 +782,7 @@ private fun SharedRailSlidingThumb(
                     strokeWidth = 1.dp.toPx(),
                 )
             },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (expanded) {
-            Box(
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .width(3.dp)
-                    .height(16.dp)
-                    .alpha(contentAlpha)
-                    .clip(CircleShape)
-                    .background(colors.primary),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SharedRailHeader(
-    expanded: Boolean,
-    canExpand: Boolean,
-    contentAlpha: Float,
-    isDark: Boolean,
-    onToggleExpanded: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    if (expanded) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .padding(start = 6.dp, end = 2.dp)
-                .alpha(contentAlpha),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            SharedRailBrandBadge(isDark = isDark)
-            Text(
-                text = stringResource(Res.string.app_name),
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (canExpand) {
-                SharedRailToggleButton(
-                    expanded = true,
-                    isDark = isDark,
-                    onClick = onToggleExpanded,
-                )
-            }
-        }
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .alpha(contentAlpha),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (canExpand) {
-                SharedRailToggleButton(
-                    expanded = false,
-                    isDark = isDark,
-                    onClick = onToggleExpanded,
-                )
-            } else {
-                SharedRailBrandBadge(isDark = isDark)
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -923,8 +790,8 @@ private fun SharedRailBrandBadge(isDark: Boolean) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .size(28.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .size(30.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(colors.primary.copy(alpha = if (isDark) 0.18f else 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -932,62 +799,7 @@ private fun SharedRailBrandBadge(isDark: Boolean) {
             imageVector = SharedIcons.BrandMark,
             contentDescription = null,
             tint = colors.primary,
-            modifier = Modifier.size(19.dp),
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SharedRailToggleButton(
-    expanded: Boolean,
-    isDark: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val animated = rememberPlatformAnimationsEnabled()
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && animated) 0.94f else 1f,
-        animationSpec = if (animated) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
-        label = "railToggleScale",
-    )
-    val bg = animateSharedColor(
-        colors.onSurface.copy(alpha = if (hovered) (if (isDark) 0.09f else 0.06f) else 0f),
-        label = "railToggleBg",
-    )
-    val tint = animateSharedColor(
-        if (hovered) colors.onSurface else colors.onSurfaceVariant,
-        label = "railToggleTint",
-    )
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(bg)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .hoverable(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = if (expanded) SharedIcons.Outlined.LeftPanelClose else SharedIcons.Outlined.LeftPanelOpen,
-            contentDescription = stringResource(
-                if (expanded) Res.string.nav_rail_collapse else Res.string.nav_rail_expand,
-            ),
-            tint = tint,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -997,8 +809,6 @@ private fun SharedRailToggleButton(
 private fun SharedRailDestinationItem(
     destination: SharedNavItem,
     active: Boolean,
-    expanded: Boolean,
-    contentAlpha: Float,
     isDark: Boolean,
     onPositioned: (rootTopPx: Float, heightPx: Float) -> Unit,
     onSelect: () -> Unit,
@@ -1043,71 +853,36 @@ private fun SharedRailDestinationItem(
             .pointerHoverIcon(PointerIcon.Hand)
             .hoverable(interaction),
     ) {
-        if (expanded) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .selectable(
-                        selected = active,
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = onSelect,
-                    )
-                    .padding(start = 18.dp, end = 12.dp)
-                    .alpha(contentAlpha),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = if (active) destination.selectedIcon else destination.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = tint,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .selectable(
+                    selected = active,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = onSelect,
                 )
-                Spacer(Modifier.width(11.dp))
-                Text(
-                    text = stringResource(destination.labelRes),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = tint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .selectable(
-                        selected = active,
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = onSelect,
-                    )
-                    .padding(vertical = 6.dp, horizontal = 3.dp)
-                    .alpha(contentAlpha),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-            ) {
-                Icon(
-                    imageVector = if (active) destination.selectedIcon else destination.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(21.dp),
-                    tint = tint,
-                )
-                Text(
-                    text = stringResource(destination.labelRes),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = tint,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                .padding(vertical = 6.dp, horizontal = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        ) {
+            Icon(
+                imageVector = if (active) destination.selectedIcon else destination.icon,
+                contentDescription = null,
+                modifier = Modifier.size(21.dp),
+                tint = tint,
+            )
+            Text(
+                text = stringResource(destination.labelRes),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                color = tint,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

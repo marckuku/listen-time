@@ -16,6 +16,8 @@ import io.github.marckuku.listentime.shared.book.SharedBookGateway
 import io.github.marckuku.listentime.shared.book.createSharedBookGateway
 import io.github.marckuku.listentime.shared.settings.SharedCacheLimitsStore
 import io.github.marckuku.listentime.shared.settings.SharedContentModulesStore
+import io.github.marckuku.listentime.shared.speech.SharedSpeechGateway
+import io.github.marckuku.listentime.shared.speech.createSharedSpeechGateway
 import io.github.marckuku.listentime.core.data.AppDirectories
 import io.github.marckuku.listentime.core.data.KeyValueStoreFactory
 import io.github.marckuku.listentime.core.data.createSecureAccountStore
@@ -218,6 +220,16 @@ class AppGraph(
         )
     }
 
+    val speech: SharedSpeechGateway by lazy {
+        createSharedSpeechGateway(
+            directories = directories,
+            kvFactory = kvFactory,
+            scope = processScope,
+            aiSettings = aiSettings,
+            aiClient = aiClient,
+        )
+    }
+
     val backup: SharedBackupGateway by lazy { createSharedBackupGateway(this) }
 
     /** Recovers persisted accounts, interrupted usage debits, paused downloads, and installed music plugins. */
@@ -241,6 +253,7 @@ class AppGraph(
         runCatching { usage.stopWatch() }
         runCatching { usage.settleForExit() }
         runCatching { listens.flush() }
+        runCatching { speech.shutdown() }
         runCatching { downloads.pauseAll() }
         runCatching { plugins.closeAll() }
         processScope.cancel()

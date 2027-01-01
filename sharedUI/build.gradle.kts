@@ -43,6 +43,7 @@ kotlin {
             api(project(":core:plugin"))
             api(project(":core:ai"))
             api(project(":core:book"))
+            api(project(":core:speech"))
             implementation(libs.cmp.runtime)
             implementation(libs.cmp.foundation)
             implementation(libs.cmp.ui)

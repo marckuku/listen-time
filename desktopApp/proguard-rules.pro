@@ -26,6 +26,7 @@
     *** Companion;
 }
 
-# Keep SQLite bundled JNI & QuickJS JNI entry points.
+# Keep SQLite bundled JNI, QuickJS JNI & Sherpa-ONNX JNI entry points.
 -keep class androidx.sqlite.driver.bundled.** { *; }
 -keep class com.dokar.quickjs.** { *; }
+-keep class com.k2fsa.sherpa.onnx.** { *; }

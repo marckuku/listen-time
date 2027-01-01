@@ -348,7 +348,6 @@ fun WindowScope.DesktopAppRoot(
     searchTriggerNonce: Int,
     musicSearchTriggerNonce: Int,
     librarySearchTriggerNonce: Int = 0,
-    toggleRailNonce: Int,
     focusTracker: SharedTextInputFocusTracker,
     backDispatcher: SharedBackDispatcher,
     clearFocusNonce: Int,
@@ -621,7 +620,6 @@ fun WindowScope.DesktopAppRoot(
                                 } else {
                                     null
                                 },
-                                toggleRailNonce = toggleRailNonce,
                                 immersiveKind = if (activeReaderSession != null) {
                                     SharedImmersiveKind.Book
                                 } else {
@@ -679,6 +677,9 @@ fun WindowScope.DesktopAppRoot(
                                                     }
                                                 },
                                                 onReloadLyrics = playback::reloadLyrics,
+                                                onRequestTranscribe = { reset ->
+                                                    playback.transcribeCurrentEpisode(manual = true, resetExisting = reset)
+                                                },
                                                 onOpenAlbum = { albumId ->
                                                     onSelectTab(DesktopTab.Discover)
                                                     onPushListenRoute(DesktopListenRoute.AlbumDetail(albumId))
