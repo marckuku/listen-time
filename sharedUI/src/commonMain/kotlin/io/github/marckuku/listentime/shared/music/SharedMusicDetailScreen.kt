@@ -233,6 +233,7 @@ fun SharedMusicDetailScreen(
     Box(modifier = modifier.fillMaxSize()) {
         SharedDetailArtworkBackdrop(
             artworkUrl = artwork,
+            fadeStartEdge = LocalWindowSpec.current.useSideNav,
             modifier = Modifier.fillMaxWidth().height(260.dp),
         )
         Column(modifier = Modifier.fillMaxSize()) {

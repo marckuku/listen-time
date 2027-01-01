@@ -204,6 +204,8 @@ import io.github.marckuku.listentime.shared.listen.SharedAnchorDetailScreen
 import io.github.marckuku.listentime.shared.listen.SharedListenDiscoverScreen
 import io.github.marckuku.listentime.shared.listen.SharedListenPlayerOverlay
 import io.github.marckuku.listentime.shared.listen.SharedPlayerCompanionTab
+import io.github.marckuku.listentime.shared.listen.SharedSleepDialog
+import io.github.marckuku.listentime.shared.listen.SharedSpeedDialog
 import io.github.marckuku.listentime.shared.listen.formatSpeedTag
 import io.github.marckuku.listentime.shared.listen.sharedMusicQualityLabel
 import io.github.marckuku.listentime.shared.music.SharedMusicDetailScreen
@@ -847,9 +849,13 @@ fun WindowScope.DesktopAppRoot(
                                             val activeDock = dockState
                                             var showDockVolumeMenu by remember { mutableStateOf(false) }
                                             var showDockQualityMenu by remember { mutableStateOf(false) }
+                                            var showDockSpeedDialog by remember { mutableStateOf(false) }
+                                            var showDockSleepDialog by remember { mutableStateOf(false) }
                                             val activeSongContent = nowPlaying.content as? SharedPlaybackContent.Song
                                             val activeEpisodeContent = nowPlaying.content as? SharedPlaybackContent.Episode
                                             val isPlayingSong = activeSongContent != null
+                                            SharedBackHandler(enabled = showDockSpeedDialog) { showDockSpeedDialog = false }
+                                            SharedBackHandler(enabled = showDockSleepDialog) { showDockSleepDialog = false }
                                             val subtitleJump: (() -> Unit)? = when {
                                                 activeEpisodeContent != null && activeEpisodeContent.album.id.isNotBlank() -> {
                                                     {
@@ -970,7 +976,7 @@ fun WindowScope.DesktopAppRoot(
                                             } else null,
                                             trailingExtra = {
                                                 if (isPlayingSong) {
-                                                    val q = MusicQuality.fromKey(activeSongContent?.qualityKey) ?: graph.musicQuality.play.value
+                                                    val q = MusicQuality.fromKey(activeSongContent.qualityKey) ?: graph.musicQuality.play.value
                                                     Box {
                                                         SharedSettingsPillButton(
                                                             label = sharedMusicQualityLabel(q),
@@ -1004,10 +1010,7 @@ fun WindowScope.DesktopAppRoot(
                                                 } else {
                                                     SharedSettingsPillButton(
                                                         label = stringResource(Res.string.player_speed_value, formatSpeedTag(nowPlaying.speed)),
-                                                        onClick = {
-                                                            playerInitialTab = SharedPlayerCompanionTab.Speed
-                                                            onShowPlayerOverlay(true)
-                                                        },
+                                                        onClick = { showDockSpeedDialog = true },
                                                     )
                                                 }
 
@@ -1022,10 +1025,7 @@ fun WindowScope.DesktopAppRoot(
                                                     icon = if (nowPlaying.sleepTimer.active) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
                                                     contentDescription = stringResource(Res.string.player_sleep),
                                                     tint = if (nowPlaying.sleepTimer.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    onClick = {
-                                                        playerInitialTab = SharedPlayerCompanionTab.Sleep
-                                                        onShowPlayerOverlay(true)
-                                                    },
+                                                    onClick = { showDockSleepDialog = true },
                                                 )
 
                                                 Box {
@@ -1089,6 +1089,29 @@ fun WindowScope.DesktopAppRoot(
                                                 }
                                             },
                                         )
+                                        if (showDockSpeedDialog) {
+                                            SharedSpeedDialog(
+                                                speed = nowPlaying.speed,
+                                                isAlbumScoped = !isPlayingSong,
+                                                onSetSpeed = playback::setSpeed,
+                                                onDismiss = { showDockSpeedDialog = false },
+                                            )
+                                        }
+                                        if (showDockSleepDialog) {
+                                            SharedSleepDialog(
+                                                sleepTimer = nowPlaying.sleepTimer,
+                                                isSong = isPlayingSong,
+                                                initialCustomMinutes = remember { graph.sleepTimerStore.minutes() },
+                                                onStartMinutes = { mins ->
+                                                    graph.sleepTimerStore.setMinutes(mins)
+                                                    playback.sleepTimer.start(mins)
+                                                },
+                                                onExtendFiveMin = { playback.sleepTimer.extend(5) },
+                                                onStopAtItemEnd = playback.sleepTimer::stopAtEpisodeEnd,
+                                                onCancel = playback.sleepTimer::cancel,
+                                                onDismiss = { showDockSleepDialog = false },
+                                            )
+                                        }
                                         }
                                     }
                                     else -> null

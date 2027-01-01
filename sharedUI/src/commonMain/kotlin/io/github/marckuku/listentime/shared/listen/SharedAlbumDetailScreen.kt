@@ -517,6 +517,7 @@ fun SharedAlbumDetailScreen(
     Box(modifier = modifier.fillMaxSize()) {
         SharedDetailArtworkBackdrop(
             artworkUrl = detail?.album?.coverUrl,
+            fadeStartEdge = LocalWindowSpec.current.useSideNav,
             modifier = Modifier.fillMaxWidth().height(260.dp),
         )
         Column(modifier = Modifier.fillMaxSize()) {

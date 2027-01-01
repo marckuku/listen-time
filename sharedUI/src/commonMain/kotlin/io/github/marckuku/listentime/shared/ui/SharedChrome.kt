@@ -522,6 +522,7 @@ fun SharedBrowseChip(
 fun SharedDetailArtworkBackdrop(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
+    fadeStartEdge: Boolean = false,
 ) {
     val surface = MaterialTheme.colorScheme.background
     Box(modifier.clipToBounds()) {
@@ -548,6 +549,19 @@ fun SharedDetailArtworkBackdrop(
                         ),
                     ),
             )
+            if (fadeStartEdge) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to surface,
+                                0.08f to surface.copy(alpha = 0.45f),
+                                0.22f to surface.copy(alpha = 0f),
+                            ),
+                        ),
+                )
+            }
         }
     }
 }

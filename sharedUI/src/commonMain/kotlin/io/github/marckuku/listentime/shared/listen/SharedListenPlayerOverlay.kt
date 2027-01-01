@@ -23,16 +23,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +61,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,15 +69,18 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
@@ -100,6 +107,7 @@ import io.github.marckuku.listentime.shared.formatDockTime
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_manage
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
+import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
@@ -179,7 +187,6 @@ import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
 import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
 import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
-import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSeekBar
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -191,6 +198,7 @@ import io.github.marckuku.listentime.shared.ui.onSecondaryClick
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedQuietSelectable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlin.math.PI
 import kotlin.math.abs
@@ -228,6 +236,7 @@ private fun normalizeCompanionTab(
 ): SharedPlayerCompanionTab {
     val fallback = if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
     val chosen = candidate ?: return fallback
+    if (chosen == SharedPlayerCompanionTab.Speed || chosen == SharedPlayerCompanionTab.Sleep) return fallback
     if (isSong && chosen in setOf(SharedPlayerCompanionTab.Transcript, SharedPlayerCompanionTab.Bookmarks)) return fallback
     if (isSong && chosen == SharedPlayerCompanionTab.Comments && !supportsMusicComments) return fallback
     if (!isSong && chosen == SharedPlayerCompanionTab.Lyrics) return fallback
@@ -317,8 +326,6 @@ fun SharedListenPlayerOverlay(
                 add(SharedPlayerCompanionTab.Lyrics)
                 if (supportsMusicComments) add(SharedPlayerCompanionTab.Comments)
                 add(SharedPlayerCompanionTab.Queue)
-                add(SharedPlayerCompanionTab.Speed)
-                add(SharedPlayerCompanionTab.Sleep)
             }
         } else {
             listOf(
@@ -326,8 +333,6 @@ fun SharedListenPlayerOverlay(
                 SharedPlayerCompanionTab.Comments,
                 SharedPlayerCompanionTab.Bookmarks,
                 SharedPlayerCompanionTab.Queue,
-                SharedPlayerCompanionTab.Speed,
-                SharedPlayerCompanionTab.Sleep,
             )
         }
     }
@@ -358,11 +363,37 @@ fun SharedListenPlayerOverlay(
         pageCount = { compactPages.size },
     )
 
+    var showSpeedDialog by remember { mutableStateOf(initialTab == SharedPlayerCompanionTab.Speed) }
+    var showSleepDialog by remember { mutableStateOf(initialTab == SharedPlayerCompanionTab.Sleep) }
+    var showSkipDialog by remember { mutableStateOf(false) }
+    var showVolumeDialog by remember { mutableStateOf(false) }
+    var addToSheetSongs by remember { mutableStateOf<List<MusicItem>?>(null) }
+    var showQualityDialog by remember { mutableStateOf(false) }
+    var showLyricSearchDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showArtistPicker by remember { mutableStateOf(false) }
+    var confirmClearQueue by remember { mutableStateOf(false) }
+
     // Normalize companion tab & compact modal cleanly whenever initialTab, content kind, or comment capability changes.
     LaunchedEffect(initialTab, isSong, supportsMusicComments) {
+        when (initialTab) {
+            SharedPlayerCompanionTab.Speed -> {
+                showSpeedDialog = true
+                showSleepDialog = false
+            }
+            SharedPlayerCompanionTab.Sleep -> {
+                showSleepDialog = true
+                showSpeedDialog = false
+            }
+            else -> Unit
+        }
         val normalized = normalizeCompanionTab(initialTab, isSong, supportsMusicComments)
         companionTab = normalized
-        if (initialTab != null && !spec.isDualStagePlayer) {
+        if (initialTab != null &&
+            initialTab != SharedPlayerCompanionTab.Speed &&
+            initialTab != SharedPlayerCompanionTab.Sleep &&
+            !spec.isDualStagePlayer
+        ) {
             when (normalized) {
                 SharedPlayerCompanionTab.Lyrics, SharedPlayerCompanionTab.Transcript -> {
                     compactModalTab = null
@@ -379,21 +410,14 @@ fun SharedListenPlayerOverlay(
         }
     }
 
-    var showSkipDialog by remember { mutableStateOf(false) }
-    var showVolumeDialog by remember { mutableStateOf(false) }
-    var addToSheetSongs by remember { mutableStateOf<List<MusicItem>?>(null) }
-    var showQualityDialog by remember { mutableStateOf(false) }
-    var showLyricSearchDialog by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
-    var showArtistPicker by remember { mutableStateOf(false) }
-    var confirmClearQueue by remember { mutableStateOf(false) }
-
     // Layered Esc dismissal contract (`desktop.md` §2.2): close topmost nested dialog/menu/sheet before overlay.
     SharedBackHandler(enabled = !spec.isDualStagePlayer && compactPagerState.currentPage != 0) {
         scope.launch { compactPagerState.animateScrollToPage(0) }
     }
     SharedBackHandler(enabled = compactModalTab != null) { compactModalTab = null }
     SharedBackHandler(enabled = showMoreMenu) { showMoreMenu = false }
+    SharedBackHandler(enabled = showSpeedDialog) { showSpeedDialog = false }
+    SharedBackHandler(enabled = showSleepDialog) { showSleepDialog = false }
     SharedBackHandler(enabled = showSkipDialog) { showSkipDialog = false }
     SharedBackHandler(enabled = showVolumeDialog) { showVolumeDialog = false }
     SharedBackHandler(enabled = addToSheetSongs != null) { addToSheetSongs = null }
@@ -403,6 +427,17 @@ fun SharedListenPlayerOverlay(
     SharedBackHandler(enabled = confirmClearQueue) { confirmClearQueue = false }
 
     fun openCompanion(tab: SharedPlayerCompanionTab) {
+        when (tab) {
+            SharedPlayerCompanionTab.Speed -> {
+                showSpeedDialog = true
+                return
+            }
+            SharedPlayerCompanionTab.Sleep -> {
+                showSleepDialog = true
+                return
+            }
+            else -> Unit
+        }
         val normalized = normalizeCompanionTab(tab, isSong, supportsMusicComments)
         companionTab = normalized
         if (spec.isDualStagePlayer) {
@@ -770,13 +805,6 @@ fun SharedListenPlayerOverlay(
                             tint = if (isCurrentSongLiked) scheme.primary else scheme.onSurface,
                             onClick = onToggleSongLike,
                         )
-                    } else if (episode != null) {
-                        PlayerGlassCircleButton(
-                            icon = SharedIcons.Outlined.BookmarkAdd,
-                            contentDescription = stringResource(Res.string.player_bookmarks),
-                            tint = scheme.onSurface,
-                            onClick = { openCompanion(SharedPlayerCompanionTab.Bookmarks) },
-                        )
                     }
                 }
 
@@ -1090,9 +1118,9 @@ fun SharedListenPlayerOverlay(
                         val speedActive = abs(state.speed - 1f) >= 0.01f
                         PlayerIslandSlot(
                             label = stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed)),
-                            active = speedActive || (spec.isDualStagePlayer && wideShowCompanion && companionTab == SharedPlayerCompanionTab.Speed),
+                            active = speedActive || showSpeedDialog,
                             tabular = true,
-                            onClick = { openCompanion(SharedPlayerCompanionTab.Speed) },
+                            onClick = { showSpeedDialog = true },
                             modifier = Modifier.weight(1f),
                         )
                         val sleepLabel = if (state.sleepTimer.active && !state.sleepTimer.atEpisodeEnd) {
@@ -1103,9 +1131,9 @@ fun SharedListenPlayerOverlay(
                         PlayerIslandSlot(
                             icon = if (state.sleepTimer.active) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
                             label = sleepLabel,
-                            active = state.sleepTimer.active || (spec.isDualStagePlayer && wideShowCompanion && companionTab == SharedPlayerCompanionTab.Sleep),
+                            active = state.sleepTimer.active || showSleepDialog,
                             tabular = state.sleepTimer.active,
-                            onClick = { openCompanion(SharedPlayerCompanionTab.Sleep) },
+                            onClick = { showSleepDialog = true },
                             modifier = Modifier.weight(1f),
                         )
                     } else if (songContent != null) {
@@ -1293,23 +1321,53 @@ fun SharedListenPlayerOverlay(
                         if (wideShowCompanion) {
                             val selectedWideIdx = wideTabs.indexOf(companionTab).coerceAtLeast(0)
                             val wideTabLabels = wideTabs.map { companionTabLabel(it) }
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = palette.cardSurface.copy(alpha = 0.88f),
-                                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                            val isOled = isDark && scheme.background == Color.Black
+                            val companionShape = RoundedCornerShape(26.dp)
+                            val glassFill = remember(isDark, isOled) {
+                                when {
+                                    isOled -> Brush.verticalGradient(listOf(Color(0xE013161C), Color(0xD40D0F14)))
+                                    isDark -> Brush.verticalGradient(listOf(Color(0xE01D2129), Color(0xD4161A21)))
+                                    else -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xDCF6F8FB)))
+                                }
+                            }
+                            val edgeBrush = remember(isDark, scheme.outlineVariant) {
+                                if (isDark) {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color.White, scheme.outlineVariant.copy(alpha = 0.40f)))
+                                }
+                            }
+                            val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+                            Box(
                                 modifier = Modifier
                                     .weight(0.55f)
                                     .fillMaxHeight()
-                                    .padding(top = 4.dp, end = 18.dp, bottom = 18.dp, start = 6.dp),
+                                    .padding(top = 4.dp, end = 20.dp, bottom = 18.dp, start = 6.dp)
+                                    .xmShadow(XmShadowLevel.Floating, companionShape, darkOverride = isDark)
+                                    .clip(companionShape)
+                                    .background(glassFill)
+                                    .border(0.6.dp, edgeBrush, companionShape)
+                                    .drawWithContent {
+                                        drawContent()
+                                        val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                        drawLine(
+                                            color = topRim,
+                                            start = Offset(inset, 0.75.dp.toPx()),
+                                            end = Offset(size.width - inset, 0.75.dp.toPx()),
+                                            strokeWidth = 1.dp.toPx(),
+                                        )
+                                    },
                             ) {
                                 Column(Modifier.fillMaxSize()) {
-                                    SharedScrollingTabs(
+                                    PlayerCompanionTabBar(
                                         labels = wideTabLabels,
                                         selected = selectedWideIdx,
                                         onSelect = { idx ->
                                             wideTabs.getOrNull(idx)?.let { companionTab = it }
                                         },
-                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
                                     )
                                     renderCompanionBody(companionTab, Modifier.weight(1f).fillMaxWidth())
                                 }
@@ -1367,6 +1425,31 @@ fun SharedListenPlayerOverlay(
                     onClick = { compactModalTab = null },
                 )
             },
+        )
+    }
+
+    if (showSpeedDialog) {
+        SharedSpeedDialog(
+            speed = state.speed,
+            isAlbumScoped = !isSong,
+            onSetSpeed = onSetSpeed,
+            onDismiss = { showSpeedDialog = false },
+        )
+    }
+
+    if (showSleepDialog) {
+        SharedSleepDialog(
+            sleepTimer = state.sleepTimer,
+            isSong = isSong,
+            initialCustomMinutes = remember { graph.sleepTimerStore.minutes() },
+            onStartMinutes = { mins ->
+                graph.sleepTimerStore.setMinutes(mins)
+                onStartSleepMinutes(mins)
+            },
+            onExtendFiveMin = onExtendSleepFiveMin,
+            onStopAtItemEnd = onSleepEpisodeEnd,
+            onCancel = onCancelSleep,
+            onDismiss = { showSleepDialog = false },
         )
     }
 
@@ -1711,6 +1794,185 @@ private fun SharedSeekGlyph(
     }
 }
 
+/**
+ * Global Liquid Glass sliding pill tab bar for the wide fullscreen player companion panel:
+ * translucent capsule track with spring-animated raised glass thumb, matching `SharedSlidingSegments`
+ * and `SharedRailSlidingThumb` with zero Material ripple.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlayerCompanionTabBar(
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (labels.isEmpty()) return
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val isOled = isDark && scheme.background == Color.Black
+    val trackColor = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.048f)
+    val trackBorder = if (isDark) Color.White.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.22f)
+    val thumbFill = remember(isDark, isOled) {
+        when {
+            isOled -> Brush.verticalGradient(listOf(Color(0xFF232833), Color(0xFF1A1E27)))
+            isDark -> Brush.verticalGradient(listOf(Color(0xFF2C3240), Color(0xFF222732)))
+            else -> Brush.verticalGradient(listOf(Color.White, Color(0xFFFBFBFD)))
+        }
+    }
+    val thumbBorder = remember(isDark, scheme.outlineVariant) {
+        if (isDark) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)))
+        } else {
+            Brush.verticalGradient(listOf(Color.White, scheme.outlineVariant.copy(alpha = 0.42f)))
+        }
+    }
+    val thumbTopRim = if (isDark) Color.White.copy(alpha = 0.20f) else Color.White
+    val tabHeight = with(LocalDensity.current) {
+        maxOf(36.dp, MaterialTheme.typography.labelLarge.lineHeight.toDp() + 12.dp)
+    }
+    val spec = if (rememberPlatformAnimationsEnabled()) {
+        MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    } else {
+        snap()
+    }
+    val safeSelected = selected.coerceIn(0, labels.lastIndex)
+    val thumbX by animateFloatAsState(safeSelected.toFloat(), spec, label = "playerCompanionTabX")
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(0.5.dp, trackBorder, CircleShape)
+            .padding(4.dp),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val slotWidth = maxWidth / labels.size
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((slotWidth.toPx() * thumbX).roundToInt(), 0) }
+                    .width(slotWidth)
+                    .height(tabHeight)
+                    .xmShadow(XmShadowLevel.Subtle, CircleShape, darkOverride = isDark)
+                    .clip(CircleShape)
+                    .background(thumbFill)
+                    .border(0.55.dp, thumbBorder, CircleShape)
+                    .drawWithContent {
+                        drawContent()
+                        val inset = 14.dp.toPx().coerceAtMost(size.width / 4f)
+                        drawLine(
+                            color = thumbTopRim,
+                            start = Offset(inset, 0.75.dp.toPx()),
+                            end = Offset(size.width - inset, 0.75.dp.toPx()),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    },
+            )
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                labels.forEachIndexed { index, label ->
+                    val fraction = (1f - abs(thumbX - index)).coerceIn(0f, 1f)
+                    val active = index == safeSelected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tabHeight)
+                            .sharedQuietSelectable(
+                                selected = active,
+                                role = Role.Tab,
+                                onClick = { onSelect(index) },
+                            )
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.sharedTabular(),
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = lerp(scheme.onSurfaceVariant, scheme.onSurface, fraction),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Floating speed tuner dialog (`ui.md` §6.2) shared by fullscreen player and wide playback dock. */
+@Composable
+fun SharedSpeedDialog(
+    speed: Float,
+    isAlbumScoped: Boolean,
+    onSetSpeed: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = null,
+        text = {
+            PlayerSpeedPanel(
+                speed = speed,
+                isAlbumScoped = isAlbumScoped,
+                onSetSpeed = onSetSpeed,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+            )
+        },
+        confirmButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_close),
+                neutral = true,
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+/** Floating sleep timer dialog (`ui.md` §6.2) shared by fullscreen player and wide playback dock. */
+@Composable
+fun SharedSleepDialog(
+    sleepTimer: io.github.marckuku.listentime.core.media.SleepTimerState,
+    isSong: Boolean,
+    initialCustomMinutes: Int,
+    onStartMinutes: (Int) -> Unit,
+    onExtendFiveMin: () -> Unit,
+    onStopAtItemEnd: () -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = null,
+        text = {
+            PlayerSleepPanel(
+                sleepTimer = sleepTimer,
+                isSong = isSong,
+                initialCustomMinutes = initialCustomMinutes,
+                onStartMinutes = { mins ->
+                    onStartMinutes(mins)
+                    onDismiss()
+                },
+                onExtendFiveMin = onExtendFiveMin,
+                onStopAtItemEnd = {
+                    onStopAtItemEnd()
+                    onDismiss()
+                },
+                onCancel = onCancel,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+            )
+        },
+        confirmButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_close),
+                neutral = true,
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
 /** 1:1 Speed tuner panel (`ui.md` §6.2 & `PlayerSpeedSheet.kt`): integer hundredths, 34sp tabular readout, 0.5–2× ticks, 2×3 presets. */
 @Composable
 private fun PlayerSpeedPanel(
@@ -1718,6 +1980,7 @@ private fun PlayerSpeedPanel(
     isAlbumScoped: Boolean,
     onSetSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
@@ -1728,9 +1991,8 @@ private fun PlayerSpeedPanel(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -1886,6 +2148,7 @@ private fun PlayerSleepPanel(
     onStopAtItemEnd: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
@@ -1893,9 +2156,8 @@ private fun PlayerSleepPanel(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(

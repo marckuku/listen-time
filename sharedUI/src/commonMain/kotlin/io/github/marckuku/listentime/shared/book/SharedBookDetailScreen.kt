@@ -469,6 +469,7 @@ fun SharedBookDetailScreen(
         Box(Modifier.fillMaxSize()) {
             SharedDetailArtworkBackdrop(
                 artworkUrl = displayBook.displayCoverUrl,
+                fadeStartEdge = spec.useSideNav,
                 modifier = Modifier.fillMaxWidth().height(240.dp),
             )
             Column(
@@ -644,6 +645,7 @@ fun SharedBookDetailScreen(
         Box(modifier.fillMaxSize()) {
             SharedDetailArtworkBackdrop(
                 artworkUrl = displayBook.displayCoverUrl,
+                fadeStartEdge = spec.useSideNav,
                 modifier = Modifier.fillMaxWidth().height(220.dp),
             )
             Column(modifier = Modifier.fillMaxSize()) {
