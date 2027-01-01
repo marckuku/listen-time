@@ -118,6 +118,11 @@ internal class MacAvPlayerEngine(
         }
         prepareJob?.cancel()
         pollJob?.cancel()
+        // Immediately silence any previously playing native item so UI switches never bleed stale audio.
+        runCatching {
+            MacObjC.sendVoid(avPlayer, "pause")
+            MacObjC.sendVoid(avPlayer, "replaceCurrentItemWithPlayerItem:", MemorySegment.NULL)
+        }
         activeSource = source
         attemptedCacheFallback = source.isLocalFile
         mutableSnapshot.update {
@@ -610,6 +615,8 @@ internal class LibmpvAudioEngine(
         }
         prepareJob?.cancel()
         pollJob?.cancel()
+        // Immediately silence the previous item before async cache lookup begins.
+        commandString("stop")
         mutableSnapshot.update {
             it.copy(
                 phase = PlaybackPhase.Preparing,

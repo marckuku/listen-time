@@ -98,6 +98,10 @@ import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
 import io.github.marckuku.listentime.core.model.MusicItem
+import io.github.marckuku.listentime.core.plugin.InstalledPlugin
+import io.github.marckuku.listentime.core.plugin.ResolverConfig
+import io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome
+import io.github.marckuku.listentime.core.plugin.SourceAttemptTrace
 import io.github.marckuku.listentime.core.plugin.splitArtists
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
@@ -113,6 +117,7 @@ import io.github.marckuku.listentime.shared.generated.resources.action_play
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
 import io.github.marckuku.listentime.shared.generated.resources.error_plugin_source
 import io.github.marckuku.listentime.shared.generated.resources.music_add_to_sheet
+import io.github.marckuku.listentime.shared.generated.resources.music_cross_source_value
 import io.github.marckuku.listentime.shared.generated.resources.music_like
 import io.github.marckuku.listentime.shared.generated.resources.music_lyric_empty
 import io.github.marckuku.listentime.shared.generated.resources.music_lyric_search
@@ -128,13 +133,32 @@ import io.github.marckuku.listentime.shared.generated.resources.music_queue_clea
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_move_down
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_move_up
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_remove
+import io.github.marckuku.listentime.shared.generated.resources.music_resolver_failed
+import io.github.marckuku.listentime.shared.generated.resources.music_resolver_switched
+import io.github.marckuku.listentime.shared.generated.resources.music_resolver_value
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_cross
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_cross_named
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_generic
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_source
 import io.github.marckuku.listentime.shared.generated.resources.music_sleep_song_end
 import io.github.marckuku.listentime.shared.generated.resources.music_sleep_status_song_end
 import io.github.marckuku.listentime.shared.generated.resources.music_song_count
+import io.github.marckuku.listentime.shared.generated.resources.music_source_sheet_title
+import io.github.marckuku.listentime.shared.generated.resources.music_source_switch_resolver
+import io.github.marckuku.listentime.shared.generated.resources.music_source_trace_title
+import io.github.marckuku.listentime.shared.generated.resources.music_source_try_cross
 import io.github.marckuku.listentime.shared.generated.resources.music_source_value
+import io.github.marckuku.listentime.shared.generated.resources.music_switch_source
+import io.github.marckuku.listentime.shared.generated.resources.music_trace_cross_search
+import io.github.marckuku.listentime.shared.generated.resources.music_trace_error
+import io.github.marckuku.listentime.shared.generated.resources.music_trace_network
+import io.github.marckuku.listentime.shared.generated.resources.music_trace_no_link
+import io.github.marckuku.listentime.shared.generated.resources.music_trace_success
+import io.github.marckuku.listentime.shared.generated.resources.music_trace_timeout
 import io.github.marckuku.listentime.shared.generated.resources.music_type_lyric
 import io.github.marckuku.listentime.shared.generated.resources.music_view_album
 import io.github.marckuku.listentime.shared.generated.resources.music_view_artist
+import io.github.marckuku.listentime.shared.generated.resources.plugin_resolver_route_own
 import io.github.marckuku.listentime.shared.generated.resources.player_bookmarks
 import io.github.marckuku.listentime.shared.generated.resources.player_companion_toggle
 import io.github.marckuku.listentime.shared.generated.resources.player_download
@@ -200,6 +224,7 @@ import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedQuietSelectable
+import io.github.marckuku.listentime.shared.ui.sharedSplicedItemShape
 import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlin.math.PI
 import kotlin.math.abs
@@ -211,6 +236,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -281,6 +307,7 @@ fun SharedListenPlayerOverlay(
     onMoveQueueItem: (Int, Int) -> Unit,
     onClearQueue: () -> Unit,
     onSwitchSongQuality: (MusicQuality) -> Unit,
+    onSwitchSongResolver: ((String, (Boolean) -> Unit) -> Unit)? = null,
     onReloadLyrics: () -> Unit,
     onRequestTranscribe: ((resetExisting: Boolean) -> Unit)? = null,
     onOpenAlbum: (String) -> Unit,
@@ -305,6 +332,17 @@ fun SharedListenPlayerOverlay(
     val motion = MaterialTheme.motionScheme
     val palette = rememberSharedSettingsPalette()
     val downloadTasks by graph.downloads.list.collectAsState()
+    val installedPlugins by graph.plugins.plugins.collectAsState()
+    val songCatalogName = remember(songContent?.item?.platform, installedPlugins) {
+        val platform = songContent?.item?.platform ?: return@remember ""
+        installedPlugins.orEmpty().firstOrNull { it.platform == platform }?.displayName ?: platform
+    }
+    val availableSongResolvers = remember(songContent?.item?.key, installedPlugins) {
+        songContent?.item?.let { graph.musicSources.availableResolversFor(it) }.orEmpty()
+    }
+    val canSongCrossSource = remember(songContent?.item?.key, installedPlugins) {
+        songContent?.item?.let { graph.musicSources.hasCrossSourceCandidates(it) } == true
+    }
 
     val supportsMusicComments = remember(songContent?.item?.platform) {
         songContent != null && graph.musicLyrics.supportsComments(songContent.item.platform)
@@ -371,6 +409,7 @@ fun SharedListenPlayerOverlay(
     var showVolumeDialog by remember { mutableStateOf(false) }
     var addToSheetSongs by remember { mutableStateOf<List<MusicItem>?>(null) }
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showSourceDialog by remember { mutableStateOf(false) }
     var showLyricSearchDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showArtistPicker by remember { mutableStateOf(false) }
@@ -424,6 +463,7 @@ fun SharedListenPlayerOverlay(
     SharedBackHandler(enabled = showVolumeDialog) { showVolumeDialog = false }
     SharedBackHandler(enabled = addToSheetSongs != null) { addToSheetSongs = null }
     SharedBackHandler(enabled = showQualityDialog) { showQualityDialog = false }
+    SharedBackHandler(enabled = showSourceDialog) { showSourceDialog = false }
     SharedBackHandler(enabled = showLyricSearchDialog) { showLyricSearchDialog = false }
     SharedBackHandler(enabled = showArtistPicker) { showArtistPicker = false }
     SharedBackHandler(enabled = confirmClearQueue) { confirmClearQueue = false }
@@ -757,7 +797,7 @@ fun SharedListenPlayerOverlay(
 
                 Spacer(Modifier.height(if (tightVertical) 14.dp else 20.dp))
 
-                // PlayerMetaHeader (`ui.md` §5): Title + clickable subtitle on left, trailing glass actions on right
+                // PlayerMetaHeader (`ui.md` §5): Title + calm muted subtitle on left, trailing glass actions on right
                 Row(
                     modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -771,31 +811,47 @@ fun SharedListenPlayerOverlay(
                             text = content.title,
                             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
                             fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (content.subtitle.isNotBlank()) {
+                        if (content.subtitle.isNotBlank() && content.subtitle != content.title) {
                             val episodeAlbumId = episode?.album?.id
                             val canClickSub = !episodeAlbumId.isNullOrBlank() || canOpenMusicArtist
-                            Text(
-                                text = content.subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (canClickSub) scheme.primary else scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.sharedQuietClickable(enabled = canClickSub) {
-                                    if (!episodeAlbumId.isNullOrBlank()) {
-                                        onDismiss()
-                                        onOpenAlbum(episodeAlbumId)
-                                    } else if (canOpenMusicArtist) {
-                                        if (songArtists.size > 1) {
-                                            showArtistPicker = true
-                                        } else {
-                                            navigateToMusicArtist(songArtists.first())
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 24.dp)
+                                    .sharedQuietClickable(enabled = canClickSub) {
+                                        if (!episodeAlbumId.isNullOrBlank()) {
+                                            onDismiss()
+                                            onOpenAlbum(episodeAlbumId)
+                                        } else if (canOpenMusicArtist) {
+                                            if (songArtists.size > 1) {
+                                                showArtistPicker = true
+                                            } else {
+                                                navigateToMusicArtist(songArtists.first())
+                                            }
                                         }
-                                    }
-                                },
-                            )
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = content.subtitle,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (canClickSub) {
+                                    Icon(
+                                        imageVector = SharedIcons.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -814,8 +870,13 @@ fun SharedListenPlayerOverlay(
                     }
                 }
 
-                // Single-line plain theme-colored live lyric / timed transcript preview (zero card/border, `ui.md` §5)
-                if (state.hasTimedLyrics) {
+                // Single-line plain theme-colored live lyric / timed transcript preview (zero card/border, `ui.md` §5).
+                // Hidden on dual-stage wide layouts when the companion panel is already displaying Lyrics / Transcript.
+                val companionShowingLiveText = spec.isDualStagePlayer && wideShowCompanion && (
+                    (isSong && companionTab == SharedPlayerCompanionTab.Lyrics) ||
+                        (!isSong && companionTab == SharedPlayerCompanionTab.Transcript)
+                    )
+                if (state.hasTimedLyrics && !companionShowingLiveText) {
                     PlayerLiveLyricPreview(
                         state = state,
                         progressFlow = progressFlow,
@@ -827,7 +888,7 @@ fun SharedListenPlayerOverlay(
                     )
                 }
 
-                if (state.errorCode != null) {
+                if (!isSong && state.errorCode != null) {
                     Spacer(Modifier.height(10.dp))
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -839,13 +900,8 @@ fun SharedListenPlayerOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            val errorRes = if (state.errorCode == "plugin_source") {
-                                Res.string.error_plugin_source
-                            } else {
-                                listenErrorRes(state.errorCode)
-                            }
                             Text(
-                                text = stringResource(errorRes),
+                                text = stringResource(listenErrorRes(state.errorCode)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onErrorContainer,
                                 modifier = Modifier.weight(1f),
@@ -1109,7 +1165,134 @@ fun SharedListenPlayerOverlay(
                     }
                 }
 
-                Spacer(Modifier.height(if (tightVertical) 12.dp else 18.dp))
+                val musicSourceLabel = if (songContent != null) {
+                    when {
+                        songContent.isCrossSource && !songContent.resolverName.isNullOrBlank() ->
+                            stringResource(Res.string.music_cross_source_value, songContent.resolverName)
+                        !songContent.resolverName.isNullOrBlank() ->
+                            stringResource(Res.string.music_resolver_value, songContent.resolverName)
+                        else ->
+                            stringResource(Res.string.music_source_value, songCatalogName)
+                    }
+                } else ""
+
+                // Music resolver live status / current source pill (`MusicPlayerScreen` parity)
+                if (songContent != null) {
+                    Spacer(Modifier.height(if (tightVertical) 8.dp else 12.dp))
+                    val pillBg = if (isDark) Color(0xCC1E2229) else Color(0xD8FFFFFF)
+                    val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.45f)
+                    when (state.phase) {
+                        PlaybackPhase.Preparing -> {
+                            val progress = state.resolveProgress
+                            val resolvingText = when {
+                                progress == null -> stringResource(Res.string.music_resolving_generic)
+                                progress.isCrossSource && progress.sourceName.isNotBlank() ->
+                                    stringResource(Res.string.music_resolving_cross_named, progress.sourceName)
+                                progress.isCrossSource -> stringResource(Res.string.music_resolving_cross)
+                                progress.sourceName.isNotBlank() ->
+                                    stringResource(Res.string.music_resolving_source, progress.sourceName)
+                                else -> stringResource(Res.string.music_resolving_generic)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .border(0.6.dp, pillBorder, CircleShape)
+                                    .sharedQuietClickable(role = Role.Button, onClick = { showSourceDialog = true })
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = scheme.primary,
+                                )
+                                Text(
+                                    text = resolvingText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        PlaybackPhase.Failed -> {
+                            Column(
+                                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val errorRes = if (state.errorCode == "plugin_source" || state.errorCode == null) {
+                                    Res.string.error_plugin_source
+                                } else {
+                                    listenErrorRes(state.errorCode)
+                                }
+                                Text(
+                                    text = stringResource(errorRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.error,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.music_switch_source),
+                                        primary = true,
+                                        onClick = { showSourceDialog = true },
+                                    )
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.action_retry),
+                                        neutral = true,
+                                        onClick = onRetry,
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .border(0.6.dp, pillBorder, CircleShape)
+                                    .sharedPressable(
+                                        hoverShape = CircleShape,
+                                        role = Role.Button,
+                                        onClickLabel = musicSourceLabel,
+                                        onClick = { showSourceDialog = true },
+                                    )
+                                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = SharedIcons.Outlined.Link,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = scheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = musicSourceLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 220.dp),
+                                )
+                                Icon(
+                                    imageVector = SharedIcons.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(if (tightVertical) 10.dp else 14.dp))
 
                 // Bottom Static Liquid Glass Tool Island (`ui.md` §5: Audiobook 3-slot; Music 3-4 slot)
                 PlayerGlassToolIsland(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
@@ -1238,10 +1421,12 @@ fun SharedListenPlayerOverlay(
                                     },
                                 )
                                 SharedMenuItem(
-                                    text = stringResource(Res.string.music_source_value, songContent.item.platform),
-                                    icon = SharedIcons.Outlined.Extension,
-                                    enabled = false,
-                                    onClick = {},
+                                    text = musicSourceLabel,
+                                    icon = SharedIcons.Outlined.Link,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showSourceDialog = true
+                                    },
                                 )
                             }
                         }
@@ -1518,6 +1703,34 @@ fun SharedListenPlayerOverlay(
                 navigateToMusicArtist(name)
             },
             onDismiss = { showArtistPicker = false },
+        )
+    }
+
+    if (showSourceDialog && songContent != null) {
+        val activeResolver = when {
+            songContent.isCrossSource -> ResolverConfig.RouteCrossSource
+            !songContent.resolverPlatform.isNullOrBlank() -> songContent.resolverPlatform
+            else -> ResolverConfig.RouteOwn
+        }
+        SharedMusicSourceResolverDialog(
+            catalogName = songCatalogName,
+            activeResolver = activeResolver,
+            resolvers = availableSongResolvers,
+            canCrossSource = canSongCrossSource,
+            trace = state.resolveTrace,
+            onSelect = if (onSwitchSongResolver != null) {
+                { chosen ->
+                    showSourceDialog = false
+                    onSwitchSongResolver(chosen) { ok ->
+                        scope.launch {
+                            onShowMessage?.invoke(
+                                getString(if (ok) Res.string.music_resolver_switched else Res.string.music_resolver_failed),
+                            )
+                        }
+                    }
+                }
+            } else null,
+            onDismiss = { showSourceDialog = false },
         )
     }
 
@@ -2784,20 +2997,206 @@ private fun PlayerLiveLyricPreview(
         state.activeLyricLine(progressFlow.value.positionMs)
     }
     if (line.isNotBlank()) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = line,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             modifier = Modifier
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .sharedQuietClickable(onClick = onOpen),
         )
     }
+}
+
+/** Music source & resolver switcher dialog with live resolution trace (`MusicSourceResolverSheet` parity). */
+@Composable
+private fun SharedMusicSourceResolverDialog(
+    catalogName: String,
+    activeResolver: String,
+    resolvers: List<InstalledPlugin>,
+    canCrossSource: Boolean,
+    trace: List<SourceAttemptTrace>,
+    onSelect: ((String) -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(Res.string.music_source_sheet_title))
+                Text(
+                    text = stringResource(Res.string.music_source_value, catalogName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (trace.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(Res.string.music_source_trace_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                            trace.forEachIndexed { index, record ->
+                                val name = record.sourceName.ifBlank {
+                                    if (record.isCrossSource) stringResource(Res.string.music_trace_cross_search) else catalogName
+                                }
+                                val (statusLabel, badgeBg, badgeFg) = when (record.outcome) {
+                                    SourceAttemptOutcome.Success -> {
+                                        val q = MusicQuality.fromKey(record.quality)?.let { sharedMusicQualityLabel(it) }
+                                        val label = if (q != null) {
+                                            "${stringResource(Res.string.music_trace_success)} · $q"
+                                        } else {
+                                            stringResource(Res.string.music_trace_success)
+                                        }
+                                        Triple(label, scheme.primaryContainer, scheme.onPrimaryContainer)
+                                    }
+                                    SourceAttemptOutcome.NoLink -> Triple(
+                                        stringResource(Res.string.music_trace_no_link),
+                                        palette.softSurface,
+                                        scheme.onSurfaceVariant,
+                                    )
+                                    SourceAttemptOutcome.Timeout -> Triple(
+                                        stringResource(Res.string.music_trace_timeout),
+                                        scheme.errorContainer,
+                                        scheme.onErrorContainer,
+                                    )
+                                    SourceAttemptOutcome.NetworkError -> Triple(
+                                        stringResource(Res.string.music_trace_network),
+                                        scheme.errorContainer,
+                                        scheme.onErrorContainer,
+                                    )
+                                    SourceAttemptOutcome.Error -> Triple(
+                                        stringResource(Res.string.music_trace_error),
+                                        scheme.errorContainer,
+                                        scheme.onErrorContainer,
+                                    )
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = sharedSplicedItemShape(index, trace.size),
+                                    color = palette.cardSurface,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = name,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = statusLabel,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(badgeBg)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = badgeFg,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val rows = buildList<Pair<String, String>> {
+                    resolvers.forEach { add(it.platform to it.displayName) }
+                    add(ResolverConfig.RouteOwn to stringResource(Res.string.plugin_resolver_route_own))
+                    if (canCrossSource) add(ResolverConfig.RouteCrossSource to stringResource(Res.string.music_source_try_cross))
+                }
+                if (rows.size > 1 && onSelect != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(Res.string.music_source_switch_resolver),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                            rows.forEachIndexed { index, (id, label) ->
+                                val selected = id == activeResolver
+                                val selectedBg = scheme.primary
+                                    .copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+                                    .compositeOver(scheme.background)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = sharedSplicedItemShape(index, rows.size),
+                                    color = if (selected) selectedBg else palette.cardSurface,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .sharedQuietClickable(role = Role.RadioButton) { onSelect(id) }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) scheme.primary else scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = SharedIcons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = scheme.primary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_close),
+                neutral = true,
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

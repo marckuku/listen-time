@@ -676,6 +676,9 @@ fun WindowScope.DesktopAppRoot(
                                                         }
                                                     }
                                                 },
+                                                onSwitchSongResolver = { chosen, onResult ->
+                                                    playback.switchSongResolver(chosen, onResult)
+                                                },
                                                 onReloadLyrics = playback::reloadLyrics,
                                                 onRequestTranscribe = { reset ->
                                                     playback.transcribeCurrentEpisode(manual = true, resetExisting = reset)

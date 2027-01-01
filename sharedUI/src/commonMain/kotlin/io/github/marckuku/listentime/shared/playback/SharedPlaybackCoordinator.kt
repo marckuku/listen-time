@@ -21,6 +21,8 @@ import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.core.plugin.LyricLine
 import io.github.marckuku.listentime.core.plugin.MediaSource
 import io.github.marckuku.listentime.core.plugin.ResolverConfig
+import io.github.marckuku.listentime.core.plugin.SourceAttemptTrace
+import io.github.marckuku.listentime.core.plugin.SourceResolveProgress
 import io.github.marckuku.listentime.core.plugin.parseLrc
 import io.github.marckuku.listentime.core.protocol.PlaybackAuthorization
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
@@ -67,6 +69,8 @@ sealed interface SharedPlaybackContent {
         val index: Int,
         val qualityKey: String? = null,
         val resolverPlatform: String? = null,
+        val resolverName: String? = null,
+        val isCrossSource: Boolean = false,
     ) : SharedPlaybackContent {
         override val title: String get() = item.title
         override val subtitle: String get() = item.artist
@@ -118,6 +122,8 @@ data class SharedNowPlayingState(
     val lyrics: List<LyricLine> = emptyList(),
     val translations: List<LyricLine> = emptyList(),
     val lyricsLoading: Boolean = false,
+    val resolveProgress: SourceResolveProgress? = null,
+    val resolveTrace: List<SourceAttemptTrace> = emptyList(),
     val errorCode: String? = null,
 ) {
     val isActive: Boolean get() = content != null
@@ -279,7 +285,13 @@ class SharedPlaybackCoordinator(
                     durationMs = effectiveDuration,
                 )
                 mutableState.update { cur ->
-                    val nextPhase = if (cur.content == null && snap.phase == PlaybackPhase.Idle) PlaybackPhase.Idle else snap.phase
+                    val resolvingInFlight = playJob?.isActive == true
+                    val nextPhase = when {
+                        cur.content == null && snap.phase == PlaybackPhase.Idle -> PlaybackPhase.Idle
+                        resolvingInFlight && cur.phase == PlaybackPhase.Preparing && snap.phase == PlaybackPhase.Idle && engineError == null ->
+                            PlaybackPhase.Preparing
+                        else -> snap.phase
+                    }
                     val nextError = when {
                         engineError != null -> engineError.code
                         nextPhase == PlaybackPhase.Playing || nextPhase == PlaybackPhase.Preparing || nextPhase == PlaybackPhase.Buffering -> null
@@ -420,6 +432,8 @@ class SharedPlaybackCoordinator(
         playbackRevision++
         playJob?.cancel()
         lyricJob?.cancel()
+        // Immediately stop any previous audio so track switching never bleeds stale playback during async resolve.
+        engine.stop()
         dropMusicPrefetch()
         plannedNextSongIndex = null
         activeSongResolved = null
@@ -470,6 +484,8 @@ class SharedPlaybackCoordinator(
                 lyrics = emptyList(),
                 translations = emptyList(),
                 lyricsLoading = false,
+                resolveProgress = null,
+                resolveTrace = emptyList(),
                 errorCode = null,
             )
         }
@@ -564,9 +580,11 @@ class SharedPlaybackCoordinator(
     ) {
         val normalizedQueue = if (queue.any { it.isSame(song) }) queue else listOf(song) + queue
         val idx = normalizedQueue.indexOfFirst { it.isSame(song) }.coerceAtLeast(0)
-        playbackRevision++
+        val rev = ++playbackRevision
         playJob?.cancel()
         lyricJob?.cancel()
+        // Immediately stop any previous audio so song switching never bleeds stale playback while resolving.
+        engine.stop()
         dropEpisodePrefetch()
         plannedNextSongIndex = null
         activeSongResolved = null
@@ -600,6 +618,8 @@ class SharedPlaybackCoordinator(
                 lyrics = emptyList(),
                 translations = emptyList(),
                 lyricsLoading = true,
+                resolveProgress = null,
+                resolveTrace = emptyList(),
                 errorCode = null,
             )
         }
@@ -626,12 +646,16 @@ class SharedPlaybackCoordinator(
 
                 val matchedQuality: String
                 val resolverPlatform: String?
+                val resolverName: String?
+                val isCrossSource: Boolean
                 val sourceSpec: AudioSourceSpec
 
                 if (downloadedPath != null) {
                     dropMusicPrefetch()
                     matchedQuality = quality.key
                     resolverPlatform = null
+                    resolverName = null
+                    isCrossSource = false
                     activeSongConfirmed = true
                     sourceSpec = AudioSourceSpec(
                         uri = downloadedPath,
@@ -643,6 +667,8 @@ class SharedPlaybackCoordinator(
                     dropMusicPrefetch()
                     matchedQuality = cachedHit.first
                     resolverPlatform = expectedScope.takeUnless { it == ResolverConfig.RouteOwn }
+                    resolverName = graph.musicSources.resolverDisplayName(expectedScope)
+                    isCrossSource = false
                     activeSongConfirmed = true
                     sourceSpec = AudioSourceSpec(
                         uri = cachedHit.second,
@@ -655,21 +681,48 @@ class SharedPlaybackCoordinator(
                             currentTimeMillis() - it.createdAtMs <= MusicPrefetchTtlMs &&
                             (preferredQuality == null || it.qualityKey == preferredQuality.key)
                     }
+                    val traceBuffer = mutableListOf<SourceAttemptTrace>()
                     val resolved = if (freshPrefetch != null) {
                         prefetchedSong = null
                         freshPrefetch.qualityKey to freshPrefetch.source
                     } else {
                         dropMusicPrefetch()
-                        graph.musicSources.mediaSourceAcrossQualities(song, qualityKeys)
+                        graph.musicSources.resolveAttempt(
+                            song = song,
+                            qualities = qualityKeys,
+                            commitImmediately = false,
+                            onProgress = { progress ->
+                                if (rev == playbackRevision) {
+                                    mutableState.update { it.copy(resolveProgress = progress) }
+                                }
+                            },
+                            onAttempt = { trace ->
+                                traceBuffer += trace
+                                if (rev == playbackRevision) {
+                                    mutableState.update { it.copy(resolveTrace = traceBuffer.toList()) }
+                                }
+                            },
+                        )
                     }
+                    if (rev != playbackRevision) return@launch
                     if (resolved == null) {
                         engine.stop()
-                        mutableState.update { it.copy(phase = PlaybackPhase.Failed, errorCode = "plugin_source") }
+                        mutableState.update {
+                            it.copy(
+                                phase = PlaybackPhase.Failed,
+                                resolveProgress = null,
+                                resolveTrace = traceBuffer.toList(),
+                                errorCode = "plugin_source",
+                            )
+                        }
                         return@launch
                     }
                     matchedQuality = resolved.first
                     val mediaSource = resolved.second
                     resolverPlatform = mediaSource.resolverPlatform
+                    resolverName = mediaSource.resolverName
+                        ?: mediaSource.resolverPlatform?.let(graph.musicSources::resolverDisplayName)
+                    isCrossSource = mediaSource.isCrossSource
                     val scopeId = mediaSource.resolverPlatform ?: ResolverConfig.RouteOwn
                     val cacheKey = musicCacheKey(song, matchedQuality, scopeId)
                     val localPath = mediaSource.localPath
@@ -702,7 +755,10 @@ class SharedPlaybackCoordinator(
                             content = currentSong.copy(
                                 qualityKey = matchedQuality,
                                 resolverPlatform = resolverPlatform,
+                                resolverName = resolverName,
+                                isCrossSource = isCrossSource,
                             ),
+                            resolveProgress = null,
                         )
                     } else cur
                 }
@@ -1032,7 +1088,14 @@ class SharedPlaybackCoordinator(
                 mutableState.update { cur ->
                     val active = cur.content as? SharedPlaybackContent.Song
                     if (active != null && active.item.isSame(current.item)) {
-                        cur.copy(content = active.copy(qualityKey = quality.key, resolverPlatform = resolverPlatform))
+                        cur.copy(
+                            content = active.copy(
+                                qualityKey = quality.key,
+                                resolverPlatform = resolverPlatform,
+                                resolverName = graph.musicSources.resolverDisplayName(expectedScope),
+                                isCrossSource = false,
+                            ),
+                        )
                     } else cur
                 }
                 engine.prepare(AudioSourceSpec(uri = cachedPath, isLocalFile = true, startPositionMs = pos), autoPlay = wasPlaying)
@@ -1075,11 +1138,97 @@ class SharedPlaybackCoordinator(
                         content = active.copy(
                             qualityKey = matchedQuality,
                             resolverPlatform = mediaSource.resolverPlatform,
+                            resolverName = mediaSource.resolverName
+                                ?: mediaSource.resolverPlatform?.let(graph.musicSources::resolverDisplayName),
+                            isCrossSource = mediaSource.isCrossSource,
                         ),
                     )
                 } else cur
             }
             engine.prepare(sourceSpec, autoPlay = wasPlaying)
+            onResult?.invoke(true)
+        }
+    }
+
+    /**
+     * Switches the active song to a user-chosen resolver without dropping current playback if the new resolver fails,
+     * matching Android `MusicPlayback.reloadCurrentSource`.
+     */
+    fun switchSongResolver(chosenResolver: String, onResult: ((Boolean) -> Unit)? = null) {
+        val current = mutableState.value.content as? SharedPlaybackContent.Song ?: return
+        val previousOverride = graph.musicSources.songResolverOverride(current.item.key)
+        graph.musicSources.setSongResolverOverride(current.item.key, chosenResolver)
+        val wasPlaying = mutableState.value.isPlaying || mutableState.value.phase == PlaybackPhase.Failed
+        val startPos = mutableProgress.value.positionMs.coerceAtLeast(0L)
+        val rev = playbackRevision
+        scope.launch(Dispatchers.Default) {
+            val quality = MusicQuality.fromKey(current.qualityKey) ?: graph.musicQuality.play.value
+            val qualityKeys = graph.musicQuality.order(quality).map { it.key }
+            val traceBuffer = mutableListOf<SourceAttemptTrace>()
+            val resolved = runCatching {
+                graph.musicSources.resolveAttempt(
+                    song = current.item,
+                    qualities = qualityKeys,
+                    commitImmediately = false,
+                    onProgress = { progress ->
+                        if (rev == playbackRevision) {
+                            mutableState.update { it.copy(resolveProgress = progress) }
+                        }
+                    },
+                    onAttempt = { trace ->
+                        traceBuffer += trace
+                        if (rev == playbackRevision) {
+                            mutableState.update { it.copy(resolveTrace = traceBuffer.toList()) }
+                        }
+                    },
+                )
+            }.getOrNull()
+            if (rev != playbackRevision) return@launch
+            if (resolved == null) {
+                graph.musicSources.setSongResolverOverride(current.item.key, previousOverride)
+                mutableState.update { it.copy(resolveProgress = null) }
+                onResult?.invoke(false)
+                return@launch
+            }
+            val (matchedQuality, mediaSource) = resolved
+            val scopeId = mediaSource.resolverPlatform ?: ResolverConfig.RouteOwn
+            val cacheKey = musicCacheKey(current.item, matchedQuality, scopeId)
+            val localPath = mediaSource.localPath
+                ?.takeIf { it.isNotBlank() }
+                ?: runCatching { graph.musicStreamCache.cachedFilePath(cacheKey) }.getOrNull()
+            activeSongResolved = Triple(current.item, matchedQuality, mediaSource)
+            activeSongConfirmed = false
+            val sourceSpec = if (!localPath.isNullOrBlank()) {
+                AudioSourceSpec(uri = localPath, isLocalFile = true, startPositionMs = startPos)
+            } else {
+                AudioSourceSpec(
+                    uri = mediaSource.url,
+                    isLocalFile = false,
+                    headers = mediaSource.headers,
+                    cacheKey = cacheKey,
+                    cacheBucket = AudioCacheBucket.Music,
+                    startPositionMs = startPos,
+                )
+            }
+            mutableState.update { cur ->
+                val active = cur.content as? SharedPlaybackContent.Song
+                if (active != null && active.item.isSame(current.item)) {
+                    cur.copy(
+                        content = active.copy(
+                            qualityKey = matchedQuality,
+                            resolverPlatform = mediaSource.resolverPlatform,
+                            resolverName = mediaSource.resolverName
+                                ?: mediaSource.resolverPlatform?.let(graph.musicSources::resolverDisplayName),
+                            isCrossSource = mediaSource.isCrossSource,
+                        ),
+                        resolveProgress = null,
+                        resolveTrace = traceBuffer.toList(),
+                        errorCode = null,
+                    )
+                } else cur
+            }
+            engine.prepare(sourceSpec, autoPlay = wasPlaying)
+            loadLyricsForSong(current.item, mediaSource.resolverPlatform)
             onResult?.invoke(true)
         }
     }
@@ -1190,6 +1339,8 @@ class SharedPlaybackCoordinator(
                 durationMs = 0L,
                 lyrics = emptyList(),
                 translations = emptyList(),
+                resolveProgress = null,
+                resolveTrace = emptyList(),
                 errorCode = null,
             )
         }
