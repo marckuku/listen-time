@@ -60,9 +60,28 @@ data class DesktopLyricsState(
     val visible: Boolean = false,
     val locked: Boolean = false,
     val fontSizeSp: Int = 20,
+    val showTranslation: Boolean = true,
     val x: Int? = null,
     val y: Int? = null,
 )
+
+/** Clamps saved floating lyrics coordinates against connected monitors so unplugging an external display never hides it. */
+fun clampLyricsPosition(
+    x: Int?,
+    y: Int?,
+    width: Int = 660,
+    height: Int = 140,
+    screens: List<ScreenRect> = queryConnectedScreens(),
+): Pair<Int?, Int?> {
+    if (x == null || y == null) return null to null
+    if (screens.isEmpty()) return x to y
+    val visibleOnAny = screens.any { screen ->
+        val overlapW = minOf(x + width, screen.right) - maxOf(x, screen.x)
+        val overlapH = minOf(y + height, screen.bottom) - maxOf(y, screen.y)
+        overlapW >= 80 && overlapH >= 40
+    }
+    return if (visibleOnAny) x to y else null to null
+}
 
 /**
  * Clamps saved window coordinates so disconnecting an external monitor never leaves the window off-screen.
@@ -199,18 +218,25 @@ class DesktopWindowStore(private val store: KeyValueStore) {
             putBoolean(KeyLyricsVisible, next.visible)
             putBoolean(KeyLyricsLocked, next.locked)
             putInt(KeyLyricsFontSize, next.fontSizeSp)
-            next.x?.let { putInt(KeyLyricsX, it) }
-            next.y?.let { putInt(KeyLyricsY, it) }
+            putBoolean(KeyLyricsShowTranslation, next.showTranslation)
+            if (next.x == null) remove(KeyLyricsX) else putInt(KeyLyricsX, next.x)
+            if (next.y == null) remove(KeyLyricsY) else putInt(KeyLyricsY, next.y)
         }
     }
 
-    private fun loadLyricsState(): DesktopLyricsState = DesktopLyricsState(
-        visible = store.getBoolean(KeyLyricsVisible, false),
-        locked = store.getBoolean(KeyLyricsLocked, false),
-        fontSizeSp = store.getInt(KeyLyricsFontSize, 20).coerceIn(14, 34),
-        x = if (store.contains(KeyLyricsX)) store.getInt(KeyLyricsX, 0) else null,
-        y = if (store.contains(KeyLyricsY)) store.getInt(KeyLyricsY, 0) else null,
-    )
+    private fun loadLyricsState(): DesktopLyricsState {
+        val rawX = if (store.contains(KeyLyricsX)) store.getInt(KeyLyricsX, 0) else null
+        val rawY = if (store.contains(KeyLyricsY)) store.getInt(KeyLyricsY, 0) else null
+        val (clampedX, clampedY) = clampLyricsPosition(rawX, rawY)
+        return DesktopLyricsState(
+            visible = store.getBoolean(KeyLyricsVisible, false),
+            locked = store.getBoolean(KeyLyricsLocked, false),
+            fontSizeSp = store.getInt(KeyLyricsFontSize, 20).coerceIn(14, 34),
+            showTranslation = store.getBoolean(KeyLyricsShowTranslation, true),
+            x = clampedX,
+            y = clampedY,
+        )
+    }
 
     private companion object {
         const val KeyWinX = "win_x"
@@ -226,6 +252,7 @@ class DesktopWindowStore(private val store: KeyValueStore) {
         const val KeyLyricsVisible = "lyrics_visible"
         const val KeyLyricsLocked = "lyrics_locked"
         const val KeyLyricsFontSize = "lyrics_font_sp"
+        const val KeyLyricsShowTranslation = "lyrics_show_translation"
         const val KeyLyricsX = "lyrics_x"
         const val KeyLyricsY = "lyrics_y"
     }

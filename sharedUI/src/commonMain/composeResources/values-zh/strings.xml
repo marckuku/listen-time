@@ -1682,7 +1682,7 @@
     <string name="desktop_lyrics_title">桌面歌词</string>
     <string name="desktop_lyrics_summary">置顶悬浮显示双行歌词与听书实时文稿</string>
     <string name="desktop_lyrics_empty">暂无同步歌词或文稿</string>
-    <string name="desktop_lyrics_lock_hint">已锁定 · 鼠标穿透中</string>
+    <string name="desktop_lyrics_lock_hint">已锁定 · 可在托盘、桌面设置或按 Cmd/Ctrl+Shift+U 解锁</string>
     <string name="desktop_lyrics_font_smaller">缩小歌词字号</string>
     <string name="desktop_lyrics_font_larger">增大歌词字号</string>
     <string name="desktop_drop_hint">拖入插件、书源、本地书籍或备份包即可导入</string>
@@ -1692,7 +1692,7 @@
     <string name="desktop_drop_backup_ready">已识别备份包：%1$s</string>
     <string name="desktop_drop_unsupported">暂不支持的文件：%1$s</string>
     <string name="desktop_shortcuts_title">快捷键</string>
-    <string name="desktop_shortcuts_summary">空格 播放/暂停 · Cmd/Ctrl+方向键 切曲 · Cmd/Ctrl+F 搜索 · Cmd/Ctrl+, 设置</string>
+    <string name="desktop_shortcuts_summary">空格 播放/暂停 · Cmd/Ctrl+方向键 切曲 · Cmd/Ctrl+F 搜索 · Cmd/Ctrl+Shift+L 桌面歌词 · Cmd/Ctrl+Shift+U 锁定歌词 · Cmd/Ctrl+, 设置</string>
     <string name="desktop_engine_status">音频内核</string>
     <string name="desktop_engine_mac_avplayer">macOS AVPlayer</string>
     <string name="desktop_engine_libmpv">libmpv 原生音频</string>
@@ -1767,4 +1767,26 @@
     <string name="downloads_open_folder">打开目录</string>
     <string name="downloads_reveal_file">在文件夹中显示</string>
     <string name="library_sheet_songs_empty">歌单里还没有歌曲</string>
+    <string name="desktop_lyrics_locked_title">锁定桌面歌词（鼠标穿透）</string>
+    <string name="desktop_lyrics_locked_summary">开启后鼠标点击直接穿透歌词窗口，不影响下方操作</string>
+    <string name="desktop_lyrics_font_size_title">歌词字号</string>
+    <string name="desktop_lyrics_show_translation">显示译文</string>
+    <string name="desktop_lyrics_show_translation_summary">有歌词译文时在副行同步显示</string>
+    <string name="desktop_lyrics_reset_position">重置歌词位置</string>
+    <string name="desktop_lyrics_reset_position_done">已重置桌面歌词位置</string>
+    <string name="action_load_more">加载更多</string>
+    <string name="player_music_mute">静音</string>
+    <string name="player_volume_decrease">降低音量</string>
+    <string name="player_volume_increase">提高音量</string>
+    <string name="player_skip_decrease">减少秒数</string>
+    <string name="player_skip_increase">增加秒数</string>
+    <string name="player_speed_decrease">降低倍速</string>
+    <string name="player_speed_increase">提高倍速</string>
+    <string name="player_sleep_custom_decrease">减少分钟</string>
+    <string name="player_sleep_custom_increase">增加分钟</string>
+    <string name="player_companion_toggle">切换侧栏面板</string>
+    <string name="player_lyric_back_to_current">回到当前</string>
+    <string name="music_comment_copy">复制评论</string>
+    <string name="music_sheet_already_added">歌单中已有这首歌</string>
+    <string name="music_quality_switch_failed">该音质暂不可用，已保持当前音质</string>
 </resources>

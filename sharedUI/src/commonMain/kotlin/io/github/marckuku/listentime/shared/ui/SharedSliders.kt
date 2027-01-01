@@ -54,6 +54,7 @@ fun SharedSeekBar(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null,
+    onValueChangeCancelled: (() -> Unit)? = null,
     enabled: Boolean = true,
     compact: Boolean = false,
     activeColor: Color = MaterialTheme.colorScheme.primary,
@@ -66,6 +67,7 @@ fun SharedSeekBar(
     var barWidth by remember { mutableIntStateOf(0) }
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val latestOnCancelled by rememberUpdatedState(onValueChangeCancelled)
     val animated = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
 
@@ -120,7 +122,7 @@ fun SharedSeekBar(
                     },
                     onDragCancel = {
                         dragging = false
-                        latestOnFinished?.invoke()
+                        latestOnCancelled?.invoke()
                     },
                 ) { change, _ ->
                     change.consume()
@@ -197,6 +199,7 @@ fun SharedThinSlider(
     steps: Int = 0,
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
+    onValueChangeCancelled: (() -> Unit)? = null,
     tint: Color = MaterialTheme.colorScheme.primary,
     inactiveTint: Color = tint.copy(alpha = 0.16f),
     label: String = "",
@@ -209,6 +212,7 @@ fun SharedThinSlider(
     var barWidth by remember { mutableIntStateOf(0) }
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val latestOnCancelled by rememberUpdatedState(onValueChangeCancelled)
     val latestRange by rememberUpdatedState(valueRange)
     val latestSteps by rememberUpdatedState(steps)
     val animated = rememberPlatformAnimationsEnabled()
@@ -266,7 +270,7 @@ fun SharedThinSlider(
                     },
                     onDragCancel = {
                         dragging = false
-                        latestOnFinished?.invoke()
+                        latestOnCancelled?.invoke()
                     },
                 ) { change, _ ->
                     change.consume()

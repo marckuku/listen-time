@@ -1,12 +1,19 @@
 package io.github.marckuku.listentime.shared.listen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,23 +30,23 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import io.github.marckuku.listentime.shared.ui.SharedSeekBar
-import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,25 +54,47 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.download.DownloadRequest
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicQuality
+import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
 import io.github.marckuku.listentime.core.model.MusicItem
+import io.github.marckuku.listentime.core.plugin.splitArtists
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
+import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.formatDockTime
 import io.github.marckuku.listentime.shared.generated.resources.Res
@@ -79,6 +109,9 @@ import io.github.marckuku.listentime.shared.generated.resources.music_like
 import io.github.marckuku.listentime.shared.generated.resources.music_lyric_empty
 import io.github.marckuku.listentime.shared.generated.resources.music_lyric_search
 import io.github.marckuku.listentime.shared.generated.resources.music_lyric_translation
+import io.github.marckuku.listentime.shared.generated.resources.music_mode_queue
+import io.github.marckuku.listentime.shared.generated.resources.music_mode_shuffle
+import io.github.marckuku.listentime.shared.generated.resources.music_mode_single
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
 import io.github.marckuku.listentime.shared.generated.resources.music_quality
@@ -87,13 +120,18 @@ import io.github.marckuku.listentime.shared.generated.resources.music_queue_clea
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_move_down
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_move_up
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_remove
+import io.github.marckuku.listentime.shared.generated.resources.music_sleep_song_end
+import io.github.marckuku.listentime.shared.generated.resources.music_sleep_status_song_end
+import io.github.marckuku.listentime.shared.generated.resources.music_song_count
 import io.github.marckuku.listentime.shared.generated.resources.music_source_value
 import io.github.marckuku.listentime.shared.generated.resources.music_type_lyric
 import io.github.marckuku.listentime.shared.generated.resources.music_view_album
 import io.github.marckuku.listentime.shared.generated.resources.music_view_artist
 import io.github.marckuku.listentime.shared.generated.resources.player_bookmarks
+import io.github.marckuku.listentime.shared.generated.resources.player_companion_toggle
 import io.github.marckuku.listentime.shared.generated.resources.player_download
 import io.github.marckuku.listentime.shared.generated.resources.player_go_to_start
+import io.github.marckuku.listentime.shared.generated.resources.player_lyric_back_to_current
 import io.github.marckuku.listentime.shared.generated.resources.player_minimize
 import io.github.marckuku.listentime.shared.generated.resources.player_more
 import io.github.marckuku.listentime.shared.generated.resources.player_page_comments
@@ -101,38 +139,70 @@ import io.github.marckuku.listentime.shared.generated.resources.player_page_play
 import io.github.marckuku.listentime.shared.generated.resources.player_page_transcript
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
 import io.github.marckuku.listentime.shared.generated.resources.player_queue_locate
+import io.github.marckuku.listentime.shared.generated.resources.player_seek_back
+import io.github.marckuku.listentime.shared.generated.resources.player_seek_forward
 import io.github.marckuku.listentime.shared.generated.resources.player_skip_title
 import io.github.marckuku.listentime.shared.generated.resources.player_sleep
 import io.github.marckuku.listentime.shared.generated.resources.player_sleep_add_five
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_episode_end_short
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_minutes
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_auto_pause
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_custom
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_custom_decrease
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_custom_increase
 import io.github.marckuku.listentime.shared.generated.resources.player_sleep_off_short
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_preset_episode_end
 import io.github.marckuku.listentime.shared.generated.resources.player_sleep_remaining
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_start_short
 import io.github.marckuku.listentime.shared.generated.resources.player_sleep_status_episode_end
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_unit_minutes
 import io.github.marckuku.listentime.shared.generated.resources.player_speed
+import io.github.marckuku.listentime.shared.generated.resources.player_speed_decrease
+import io.github.marckuku.listentime.shared.generated.resources.player_speed_increase
 import io.github.marckuku.listentime.shared.generated.resources.player_speed_reset
 import io.github.marckuku.listentime.shared.generated.resources.player_speed_scope_tag
 import io.github.marckuku.listentime.shared.generated.resources.player_speed_step_down
 import io.github.marckuku.listentime.shared.generated.resources.player_speed_step_up
 import io.github.marckuku.listentime.shared.generated.resources.player_speed_value
 import io.github.marckuku.listentime.shared.generated.resources.player_view_album
+import io.github.marckuku.listentime.shared.generated.resources.player_view_anchor
 import io.github.marckuku.listentime.shared.generated.resources.player_volume
-import io.github.marckuku.listentime.shared.music.SharedSongRow
 import io.github.marckuku.listentime.shared.playback.SharedNowPlayingState
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
 import io.github.marckuku.listentime.shared.playback.findActiveLyricIndex
+import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
 import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
+import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
+import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
+import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
+import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
+import io.github.marckuku.listentime.shared.ui.SharedSeekBar
+import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
+import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmSwap
+import io.github.marckuku.listentime.shared.ui.animateSharedColor
+import io.github.marckuku.listentime.shared.ui.onSecondaryClick
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedTabular
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 enum class SharedPlayerCompanionTab {
@@ -145,12 +215,34 @@ enum class SharedPlayerCompanionTab {
     Sleep,
 }
 
+private enum class CompactPlayerPage {
+    Playing,
+    Secondary, // Transcript for audiobook, Lyrics for music
+    Comments,
+}
+
+private fun normalizeCompanionTab(
+    candidate: SharedPlayerCompanionTab?,
+    isSong: Boolean,
+    supportsMusicComments: Boolean,
+): SharedPlayerCompanionTab {
+    val fallback = if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
+    val chosen = candidate ?: return fallback
+    if (isSong && chosen in setOf(SharedPlayerCompanionTab.Transcript, SharedPlayerCompanionTab.Bookmarks)) return fallback
+    if (isSong && chosen == SharedPlayerCompanionTab.Comments && !supportsMusicComments) return fallback
+    if (!isSong && chosen == SharedPlayerCompanionTab.Lyrics) return fallback
+    return chosen
+}
+
 /**
  * 1:1 Unified fullscreen / dual-stage cross-platform player overlay (`ui.md` §5 & `desktop.md` §5.2):
- * - Audiobook (`Episode`): `-15s/+15s`, album speed, album volume & mute, intro/outro skip, bookmarks, download,
- *   manuscript transcript, comments, editable queue, and Ximalaya auth recovery.
- * - Music (`Song`): PlayMode, like, online quality switch, add to playlist, download, synced LRC lyrics with
- *   translation toggle & online lyric search, conditional comments, editable queue, speed, and sleep timer.
+ * - Compact (`<840dp`): `PlayerTopBar` (minimize + centered `SharedModeSwitch` + contextual action) synced with
+ *   a 2–3 page `HorizontalPager` + pull-down dismiss + modal tool panels for Queue/Speed/Sleep/Bookmarks.
+ * - Wide (`≥840dp`): `0.45:0.55` dual-stage layout with responsive scrollable stage (never clips at 840×480)
+ *   and right companion card with `SharedScrollingTabs` + optional focus-mode collapse toggle.
+ * - Strictly separates Audiobook (`SeekGlyph -15s/+15s`, album speed/volume/skip, bookmarks, transcript,
+ *   Ximalaya auth recovery) from Music (`PlayMode`, quality pill + like, synced lyrics, conditional comments,
+ *   playlist & download — zero listening-time / account coupling).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -182,8 +274,10 @@ fun SharedListenPlayerOverlay(
     onReloadLyrics: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenAccounts: () -> Unit,
+    onOpenAnchor: ((String) -> Unit)? = null,
     onOpenMusicArtist: ((MusicArtist) -> Unit)? = null,
     onOpenMusicAlbum: ((MusicAlbum) -> Unit)? = null,
+    onShowMessage: ((String) -> Unit)? = null,
     isCurrentSongLiked: Boolean = false,
     onToggleSongLike: () -> Unit = {},
     onCyclePlayMode: () -> Unit = {},
@@ -198,51 +292,187 @@ fun SharedListenPlayerOverlay(
     val scope = rememberCoroutineScope()
     val animate = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
+    val palette = rememberSharedSettingsPalette()
     val downloadTasks by graph.downloads.list.collectAsState()
 
     val supportsMusicComments = remember(songContent?.item?.platform) {
         songContent != null && graph.musicLyrics.supportsComments(songContent.item.platform)
     }
 
-    val defaultTab = initialTab ?: if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
-    var companionTab by rememberSaveable(isSong) { mutableStateOf(defaultTab) }
-    var compactShowCompanion by rememberSaveable(isSong) { mutableStateOf(false) }
+    val songArtists = remember(songContent?.item?.key) {
+        songContent?.item?.artist?.let(::splitArtists).orEmpty()
+    }
+    val canOpenMusicArtist = songContent != null &&
+        onOpenMusicArtist != null &&
+        songArtists.isNotEmpty() &&
+        graph.musicCatalog.canFindArtist(songContent.item.platform)
+    val canOpenMusicAlbum = songContent != null &&
+        onOpenMusicAlbum != null &&
+        songContent.item.album.isNotBlank() &&
+        graph.musicCatalog.canFindAlbum(songContent.item.platform)
+
+    val wideTabs = remember(isSong, supportsMusicComments) {
+        if (isSong) {
+            buildList {
+                add(SharedPlayerCompanionTab.Lyrics)
+                if (supportsMusicComments) add(SharedPlayerCompanionTab.Comments)
+                add(SharedPlayerCompanionTab.Queue)
+                add(SharedPlayerCompanionTab.Speed)
+                add(SharedPlayerCompanionTab.Sleep)
+            }
+        } else {
+            listOf(
+                SharedPlayerCompanionTab.Transcript,
+                SharedPlayerCompanionTab.Comments,
+                SharedPlayerCompanionTab.Bookmarks,
+                SharedPlayerCompanionTab.Queue,
+                SharedPlayerCompanionTab.Speed,
+                SharedPlayerCompanionTab.Sleep,
+            )
+        }
+    }
+
+    val compactPages = remember(isSong, supportsMusicComments) {
+        buildList {
+            add(CompactPlayerPage.Playing)
+            add(CompactPlayerPage.Secondary)
+            if (!isSong || supportsMusicComments) add(CompactPlayerPage.Comments)
+        }
+    }
+
+    var companionTab by rememberSaveable(isSong) {
+        mutableStateOf(normalizeCompanionTab(initialTab, isSong, supportsMusicComments))
+    }
+    var wideShowCompanion by rememberSaveable { mutableStateOf(true) }
+    var compactModalTab by remember { mutableStateOf<SharedPlayerCompanionTab?>(null) }
     var showTranslations by rememberSaveable { mutableStateOf(true) }
 
-    LaunchedEffect(initialTab, isSong) {
-        companionTab = initialTab ?: if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript
+    val compactPagerState = rememberPagerState(
+        initialPage = when (normalizeCompanionTab(initialTab, isSong, supportsMusicComments)) {
+            SharedPlayerCompanionTab.Lyrics, SharedPlayerCompanionTab.Transcript ->
+                if (initialTab != null) 1 else 0
+            SharedPlayerCompanionTab.Comments ->
+                if (initialTab != null && compactPages.size > 2) 2 else 0
+            else -> 0
+        },
+        pageCount = { compactPages.size },
+    )
+
+    // Normalize companion tab & compact modal cleanly whenever initialTab, content kind, or comment capability changes.
+    LaunchedEffect(initialTab, isSong, supportsMusicComments) {
+        val normalized = normalizeCompanionTab(initialTab, isSong, supportsMusicComments)
+        companionTab = normalized
+        if (initialTab != null && !spec.isDualStagePlayer) {
+            when (normalized) {
+                SharedPlayerCompanionTab.Lyrics, SharedPlayerCompanionTab.Transcript -> {
+                    compactModalTab = null
+                    compactPagerState.scrollToPage(1.coerceAtMost(compactPages.lastIndex))
+                }
+                SharedPlayerCompanionTab.Comments -> {
+                    compactModalTab = null
+                    compactPagerState.scrollToPage(2.coerceAtMost(compactPages.lastIndex))
+                }
+                else -> compactModalTab = normalized
+            }
+        } else if (compactPagerState.currentPage >= compactPages.size) {
+            compactPagerState.scrollToPage(0)
+        }
     }
 
     var showSkipDialog by remember { mutableStateOf(false) }
     var showVolumeDialog by remember { mutableStateOf(false) }
-    var showAddToSheetDialog by remember { mutableStateOf(false) }
+    var addToSheetSongs by remember { mutableStateOf<List<MusicItem>?>(null) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showLyricSearchDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showArtistPicker by remember { mutableStateOf(false) }
     var confirmClearQueue by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isSong, supportsMusicComments) {
-        if (isSong && companionTab in setOf(SharedPlayerCompanionTab.Transcript, SharedPlayerCompanionTab.Bookmarks)) {
-            companionTab = SharedPlayerCompanionTab.Lyrics
-        }
-        if (isSong && companionTab == SharedPlayerCompanionTab.Comments && !supportsMusicComments) {
-            companionTab = SharedPlayerCompanionTab.Lyrics
-        }
-        if (!isSong && companionTab == SharedPlayerCompanionTab.Lyrics) {
-            companionTab = SharedPlayerCompanionTab.Transcript
+    // Layered Esc dismissal contract (`desktop.md` §2.2): close topmost nested dialog/menu/sheet before overlay.
+    SharedBackHandler(enabled = !spec.isDualStagePlayer && compactPagerState.currentPage != 0) {
+        scope.launch { compactPagerState.animateScrollToPage(0) }
+    }
+    SharedBackHandler(enabled = compactModalTab != null) { compactModalTab = null }
+    SharedBackHandler(enabled = showMoreMenu) { showMoreMenu = false }
+    SharedBackHandler(enabled = showSkipDialog) { showSkipDialog = false }
+    SharedBackHandler(enabled = showVolumeDialog) { showVolumeDialog = false }
+    SharedBackHandler(enabled = addToSheetSongs != null) { addToSheetSongs = null }
+    SharedBackHandler(enabled = showQualityDialog) { showQualityDialog = false }
+    SharedBackHandler(enabled = showLyricSearchDialog) { showLyricSearchDialog = false }
+    SharedBackHandler(enabled = showArtistPicker) { showArtistPicker = false }
+    SharedBackHandler(enabled = confirmClearQueue) { confirmClearQueue = false }
+
+    fun openCompanion(tab: SharedPlayerCompanionTab) {
+        val normalized = normalizeCompanionTab(tab, isSong, supportsMusicComments)
+        companionTab = normalized
+        if (spec.isDualStagePlayer) {
+            wideShowCompanion = true
+        } else {
+            when (normalized) {
+                SharedPlayerCompanionTab.Lyrics, SharedPlayerCompanionTab.Transcript -> {
+                    compactModalTab = null
+                    scope.launch { compactPagerState.animateScrollToPage(1.coerceAtMost(compactPages.lastIndex)) }
+                }
+                SharedPlayerCompanionTab.Comments -> {
+                    compactModalTab = null
+                    scope.launch { compactPagerState.animateScrollToPage(2.coerceAtMost(compactPages.lastIndex)) }
+                }
+                else -> compactModalTab = normalized
+            }
         }
     }
 
-    val currentDownloadState = remember(downloadTasks, episode?.track?.id, songContent?.item?.key) {
+    fun navigateToMusicArtist(name: String) {
+        val song = songContent?.item ?: return
+        val callback = onOpenMusicArtist ?: return
+        scope.launch {
+            val resolved = runCatching { graph.musicCatalog.findArtist(song, name) }.getOrNull()
+                ?: MusicArtist(
+                    platform = song.platform,
+                    id = name,
+                    name = name,
+                    avatar = song.artwork,
+                    fans = null,
+                    description = "",
+                    worksNum = null,
+                    raw = song.raw,
+                )
+            onDismiss()
+            callback(resolved)
+        }
+    }
+
+    fun navigateToMusicAlbum() {
+        val song = songContent?.item ?: return
+        val callback = onOpenMusicAlbum ?: return
+        scope.launch {
+            val resolved = runCatching { graph.musicCatalog.findAlbum(song) }.getOrNull()
+                ?: MusicAlbum(
+                    platform = song.platform,
+                    id = song.album,
+                    title = song.album,
+                    artist = song.artist,
+                    artwork = song.artwork,
+                    date = "",
+                    description = "",
+                    worksNum = null,
+                    raw = song.raw,
+                )
+            onDismiss()
+            callback(resolved)
+        }
+    }
+
+    val currentDownloadTask = remember(downloadTasks, episode?.track?.id, songContent?.item?.key) {
         when {
-            episode != null -> downloadTasks.firstOrNull { it.trackId == episode.track.id }?.state
-            songContent != null -> downloadTasks.firstOrNull { it.trackId == songContent.item.key }?.state
+            episode != null -> downloadTasks.firstOrNull { it.trackId == episode.track.id }
+            songContent != null -> downloadTasks.firstOrNull { it.trackId == songContent.item.key }
             else -> null
         }
     }
+    val currentDownloadState = currentDownloadTask?.state
 
-    val authRecoverable = !isSong && state.errorCode in setOf("login_required", "login_expired", "insufficient_quota")
-    val palette = rememberSharedSettingsPalette()
+    val authRecoverable = !isSong && isAccountRecoverableError(state.errorCode)
 
     val coverScale by animateFloatAsState(
         targetValue = if (state.isPlaying) 1f else 0.94f,
@@ -250,9 +480,746 @@ fun SharedListenPlayerOverlay(
         label = "playerCoverScale",
     )
 
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+
+    @Composable
+    fun companionTabLabel(tab: SharedPlayerCompanionTab): String = when (tab) {
+        SharedPlayerCompanionTab.Lyrics -> stringResource(Res.string.music_type_lyric)
+        SharedPlayerCompanionTab.Transcript -> stringResource(Res.string.player_page_transcript)
+        SharedPlayerCompanionTab.Comments -> stringResource(Res.string.player_page_comments)
+        SharedPlayerCompanionTab.Bookmarks -> stringResource(Res.string.player_bookmarks)
+        SharedPlayerCompanionTab.Queue -> stringResource(Res.string.player_queue)
+        SharedPlayerCompanionTab.Speed -> stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed))
+        SharedPlayerCompanionTab.Sleep -> if (state.sleepTimer.active && !state.sleepTimer.atEpisodeEnd) {
+            formatDockTime(state.sleepTimer.remainingMs ?: 0L)
+        } else {
+            stringResource(Res.string.player_sleep)
+        }
+    }
+
+    val renderCompanionBody: @Composable (SharedPlayerCompanionTab, Modifier) -> Unit = { activeTab, bodyModifier ->
+        when (activeTab) {
+            SharedPlayerCompanionTab.Lyrics -> {
+                Column(bodyModifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.music_type_lyric),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.translations.isNotEmpty()) {
+                            SharedBrowseChip(
+                                label = stringResource(Res.string.music_lyric_translation),
+                                selected = showTranslations,
+                                onClick = { showTranslations = !showTranslations },
+                            )
+                        }
+                        if (songContent != null) {
+                            SharedSettingsPillButton(
+                                label = stringResource(Res.string.music_lyric_search),
+                                onClick = { showLyricSearchDialog = true },
+                            )
+                        }
+                    }
+
+                    when {
+                        state.lyricsLoading -> {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = scheme.primary,
+                                )
+                            }
+                        }
+                        state.lyrics.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.music_lyric_empty),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.action_retry),
+                                        neutral = true,
+                                        onClick = onReloadLyrics,
+                                    )
+                                    if (songContent != null) {
+                                        SharedSettingsPillButton(
+                                            label = stringResource(Res.string.music_lyric_search),
+                                            primary = true,
+                                            onClick = { showLyricSearchDialog = true },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            PlayerLyricsList(
+                                state = state,
+                                progressFlow = progressFlow,
+                                showTranslations = showTranslations,
+                                onSeekTo = onSeekTo,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            SharedPlayerCompanionTab.Transcript -> {
+                if (episode != null) {
+                    SharedTranscriptPanel(
+                        trackId = episode.track.id,
+                        graph = graph,
+                        modifier = bodyModifier,
+                    )
+                }
+            }
+
+            SharedPlayerCompanionTab.Comments -> {
+                when {
+                    episode != null -> SharedEpisodeCommentsPanel(
+                        trackId = episode.track.id,
+                        graph = graph,
+                        onOpenAccounts = { onDismiss(); onOpenAccounts() },
+                        onShowMessage = onShowMessage,
+                        modifier = bodyModifier,
+                    )
+                    songContent != null -> SharedMusicCommentsPanel(
+                        song = songContent.item,
+                        graph = graph,
+                        onShowMessage = onShowMessage,
+                        modifier = bodyModifier,
+                    )
+                }
+            }
+
+            SharedPlayerCompanionTab.Bookmarks -> {
+                if (episode != null) {
+                    SharedBookmarksPanel(
+                        episode = episode,
+                        getPositionMs = { progressFlow.value.positionMs },
+                        canSeek = state.durationMs > 0L,
+                        graph = graph,
+                        onJumpToMs = onSeekTo,
+                        modifier = bodyModifier,
+                    )
+                }
+            }
+
+            SharedPlayerCompanionTab.Queue -> {
+                PlayerQueuePanel(
+                    content = content,
+                    playMode = state.playMode,
+                    onCyclePlayMode = onCyclePlayMode,
+                    onSelectQueueIndex = onSelectQueueIndex,
+                    onRemoveQueueIndex = onRemoveQueueIndex,
+                    onMoveQueueItem = onMoveQueueItem,
+                    onAddSongToSheet = { song -> addToSheetSongs = listOf(song) },
+                    onRequestClearQueue = { confirmClearQueue = true },
+                    modifier = bodyModifier,
+                )
+            }
+
+            SharedPlayerCompanionTab.Speed -> {
+                PlayerSpeedPanel(
+                    speed = state.speed,
+                    isAlbumScoped = !isSong,
+                    onSetSpeed = onSetSpeed,
+                    modifier = bodyModifier,
+                )
+            }
+
+            SharedPlayerCompanionTab.Sleep -> {
+                PlayerSleepPanel(
+                    sleepTimer = state.sleepTimer,
+                    isSong = isSong,
+                    initialCustomMinutes = remember { graph.sleepTimerStore.minutes() },
+                    onStartMinutes = { mins ->
+                        graph.sleepTimerStore.setMinutes(mins)
+                        onStartSleepMinutes(mins)
+                    },
+                    onExtendFiveMin = onExtendSleepFiveMin,
+                    onStopAtItemEnd = onSleepEpisodeEnd,
+                    onCancel = onCancelSleep,
+                    modifier = bodyModifier,
+                )
+            }
+        }
+    }
+
+    val stagePane: @Composable (Modifier) -> Unit = { paneModifier ->
+        BoxWithConstraints(
+            modifier = paneModifier.then(
+                if (!spec.isDualStagePlayer) {
+                    Modifier.pointerInput(onDismiss) {
+                        var draggedY = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { draggedY = 0f },
+                            onDragEnd = {
+                                if (draggedY > 110f) onDismiss()
+                                draggedY = 0f
+                            },
+                            onDragCancel = { draggedY = 0f },
+                        ) { _, dragAmount ->
+                            if (dragAmount > 0f) draggedY += dragAmount
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+        ) {
+            val coverSize = (minOf(maxWidth - 64.dp, maxHeight * 0.42f))
+                .coerceIn(164.dp, if (spec.isDualStagePlayer) 264.dp else 256.dp)
+            val tightVertical = maxHeight < 560.dp
+            val scrollState = rememberScrollState()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp, vertical = if (tightVertical) 6.dp else 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val coverShape = RoundedCornerShape(24.dp)
+                SharedArtworkImage(
+                    url = content.artworkUrl,
+                    shape = coverShape,
+                    fallbackIcon = if (isSong) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
+                    fallbackIconSize = 54.dp,
+                    modifier = Modifier
+                        .size(coverSize)
+                        .graphicsLayer {
+                            scaleX = coverScale
+                            scaleY = coverScale
+                        }
+                        .xmShadow(XmShadowLevel.Hero, coverShape, darkOverride = isDark),
+                )
+
+                Spacer(Modifier.height(if (tightVertical) 14.dp else 20.dp))
+
+                // PlayerMetaHeader (`ui.md` §5): Title + clickable subtitle on left, trailing glass actions on right
+                Row(
+                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = content.title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (content.subtitle.isNotBlank()) {
+                            val episodeAlbumId = episode?.album?.id
+                            val canClickSub = !episodeAlbumId.isNullOrBlank() || canOpenMusicArtist
+                            Text(
+                                text = content.subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (canClickSub) scheme.primary else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.sharedQuietClickable(enabled = canClickSub) {
+                                    if (!episodeAlbumId.isNullOrBlank()) {
+                                        onDismiss()
+                                        onOpenAlbum(episodeAlbumId)
+                                    } else if (canOpenMusicArtist) {
+                                        if (songArtists.size > 1) {
+                                            showArtistPicker = true
+                                        } else {
+                                            navigateToMusicArtist(songArtists.first())
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    if (songContent != null) {
+                        val activeQuality = MusicQuality.fromKey(songContent.qualityKey) ?: graph.musicQuality.play.value
+                        PlayerGlassPillButton(
+                            label = sharedMusicQualityLabel(activeQuality),
+                            onClick = { showQualityDialog = true },
+                        )
+                        PlayerGlassCircleButton(
+                            icon = if (isCurrentSongLiked) SharedIcons.Filled.Favorite else SharedIcons.Outlined.FavoriteBorder,
+                            contentDescription = stringResource(Res.string.music_like),
+                            tint = if (isCurrentSongLiked) scheme.primary else scheme.onSurface,
+                            onClick = onToggleSongLike,
+                        )
+                    } else if (episode != null) {
+                        PlayerGlassCircleButton(
+                            icon = SharedIcons.Outlined.BookmarkAdd,
+                            contentDescription = stringResource(Res.string.player_bookmarks),
+                            tint = scheme.onSurface,
+                            onClick = { openCompanion(SharedPlayerCompanionTab.Bookmarks) },
+                        )
+                    }
+                }
+
+                // Single-line plain theme-colored live lyric / timed transcript preview (zero card/border, `ui.md` §5)
+                if (state.hasTimedLyrics) {
+                    PlayerLiveLyricPreview(
+                        state = state,
+                        progressFlow = progressFlow,
+                        onOpen = {
+                            openCompanion(
+                                if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript,
+                            )
+                        },
+                    )
+                }
+
+                if (state.errorCode != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scheme.errorContainer,
+                        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val errorRes = if (state.errorCode == "plugin_source") {
+                                Res.string.error_plugin_source
+                            } else {
+                                listenErrorRes(state.errorCode)
+                            }
+                            Text(
+                                text = stringResource(errorRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (authRecoverable) {
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.account_manage),
+                                    primary = true,
+                                    onClick = { onDismiss(); onOpenAccounts() },
+                                )
+                            } else {
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.action_retry),
+                                    primary = true,
+                                    onClick = onRetry,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Audiobook direct 4-action row above progress (`ui.md` §5: Bookmarks, Download, Album Volume, More)
+                if (episode != null) {
+                    Spacer(Modifier.height(if (tightVertical) 8.dp else 12.dp))
+                    Row(
+                        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlayerStageIconAction(
+                            icon = SharedIcons.Outlined.BookmarkBorder,
+                            contentDescription = stringResource(Res.string.player_bookmarks),
+                            onClick = { openCompanion(SharedPlayerCompanionTab.Bookmarks) },
+                        )
+                        val dlIcon = when (currentDownloadState) {
+                            DownloadState.Completed -> SharedIcons.Outlined.DownloadDone
+                            DownloadState.Running, DownloadState.Queued -> SharedIcons.Outlined.Downloading
+                            else -> SharedIcons.Outlined.Download
+                        }
+                        PlayerStageIconAction(
+                            icon = dlIcon,
+                            contentDescription = stringResource(Res.string.player_download),
+                            tint = if (currentDownloadState == DownloadState.Completed) scheme.primary else scheme.onSurfaceVariant,
+                            onClick = {
+                                scope.launch {
+                                    when (currentDownloadState) {
+                                        DownloadState.Running, DownloadState.Queued ->
+                                            graph.downloads.pause(episode.track.id)
+                                        DownloadState.Paused, DownloadState.Failed ->
+                                            graph.downloads.resume(episode.track.id)
+                                        DownloadState.Completed -> Unit
+                                        null -> graph.downloads.enqueue(
+                                            albumId = episode.album.id,
+                                            albumTitle = episode.album.title,
+                                            coverUrl = episode.artworkUrl,
+                                            albumTotal = episode.queue.size,
+                                            requests = listOf(DownloadRequest(episode.track, confirmedSeconds = null)),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                        PlayerStageIconAction(
+                            icon = if (state.muted || state.volume <= 0.001f) SharedIcons.Outlined.VolumeOff else SharedIcons.Outlined.VolumeUp,
+                            contentDescription = stringResource(Res.string.player_volume),
+                            tint = if (state.muted) scheme.error else scheme.onSurfaceVariant,
+                            onClick = { showVolumeDialog = true },
+                        )
+                        Box {
+                            PlayerStageIconAction(
+                                icon = SharedIcons.Outlined.MoreHoriz,
+                                contentDescription = stringResource(Res.string.player_more),
+                                onClick = { showMoreMenu = true },
+                            )
+                            AudiobookMoreMenu(
+                                expanded = showMoreMenu,
+                                episode = episode,
+                                canGoToStart = state.durationMs > 0L && progressFlow.value.positionMs > 0L,
+                                onDismissMenu = { showMoreMenu = false },
+                                onOpenAlbum = {
+                                    showMoreMenu = false
+                                    onDismiss()
+                                    onOpenAlbum(episode.album.id)
+                                },
+                                onOpenAnchor = episode.album.anchorUid?.takeIf { it.isNotBlank() && onOpenAnchor != null }?.let { uid ->
+                                    {
+                                        showMoreMenu = false
+                                        onDismiss()
+                                        onOpenAnchor?.invoke(uid)
+                                    }
+                                },
+                                onOpenSkip = {
+                                    showMoreMenu = false
+                                    showSkipDialog = true
+                                },
+                                onGoToStart = {
+                                    showMoreMenu = false
+                                    onSeekTo(0L)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(if (tightVertical) 8.dp else 12.dp))
+                PlayerProgressSection(
+                    fallbackDurationMs = state.durationMs,
+                    progressFlow = progressFlow,
+                    onSeekTo = onSeekTo,
+                )
+
+                Spacer(Modifier.height(if (tightVertical) 10.dp else 14.dp))
+
+                // Main transport row (`ui.md` §5):
+                // Audiobook: SeekGlyph(-15) · Prev · 68dp Play · Next · SeekGlyph(+15)
+                // Music: PlayMode · Prev · 68dp Play · Next · Queue
+                Row(
+                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    if (isSong) {
+                        val modeIcon = when (state.playMode) {
+                            MusicPlayMode.Queue -> SharedIcons.Outlined.Repeat
+                            MusicPlayMode.Shuffle -> SharedIcons.Outlined.Shuffle
+                            MusicPlayMode.Single -> SharedIcons.Outlined.RepeatOne
+                        }
+                        val modeDesc = stringResource(
+                            when (state.playMode) {
+                                MusicPlayMode.Queue -> Res.string.music_mode_queue
+                                MusicPlayMode.Shuffle -> Res.string.music_mode_shuffle
+                                MusicPlayMode.Single -> Res.string.music_mode_single
+                            },
+                        )
+                        PlayerStageIconAction(
+                            icon = modeIcon,
+                            contentDescription = modeDesc,
+                            tint = scheme.onSurfaceVariant,
+                            iconSize = 23.dp,
+                            onClick = onCyclePlayMode,
+                        )
+                    } else {
+                        val seekEnabled = state.durationMs > 0L
+                        val backDesc = stringResource(Res.string.player_seek_back, PlaybackSkipSeconds)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .sharedPressable(
+                                    enabled = seekEnabled,
+                                    hoverShape = CircleShape,
+                                    role = Role.Button,
+                                    onClickLabel = backDesc,
+                                    onClick = onSeekBack15s,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SharedSeekGlyph(
+                                seconds = PlaybackSkipSeconds,
+                                forward = false,
+                                color = if (seekEnabled) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                            )
+                        }
+                    }
+
+                    PlayerStageIconAction(
+                        icon = SharedIcons.Filled.SkipPrevious,
+                        contentDescription = stringResource(Res.string.music_previous),
+                        enabled = state.canPrevious,
+                        tint = if (state.canPrevious) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        buttonSize = 48.dp,
+                        iconSize = 30.dp,
+                        onClick = onPrevious,
+                    )
+
+                    // 68dp primary play/pause/retry button with Floating elevation (`ui.md` §5)
+                    val isFailed = state.phase == PlaybackPhase.Failed
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.primary,
+                        modifier = Modifier
+                            .size(68.dp)
+                            .xmShadow(XmShadowLevel.Floating, CircleShape, darkOverride = isDark)
+                            .sharedPressable(onClick = if (isFailed) onRetry else onTogglePlay),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (state.isBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    color = scheme.onPrimary,
+                                    strokeWidth = 2.5.dp,
+                                )
+                            } else {
+                                val iconKey = when {
+                                    isFailed -> 2
+                                    state.isPlaying -> 1
+                                    else -> 0
+                                }
+                                SharedXmSwap(target = iconKey) { key ->
+                                    Icon(
+                                        imageVector = when (key) {
+                                            2 -> SharedIcons.Outlined.Refresh
+                                            1 -> SharedIcons.Filled.Pause
+                                            else -> SharedIcons.Filled.PlayArrow
+                                        },
+                                        contentDescription = stringResource(
+                                            when (key) {
+                                                2 -> Res.string.action_retry
+                                                1 -> Res.string.action_pause
+                                                else -> Res.string.action_play
+                                            },
+                                        ),
+                                        tint = scheme.onPrimary,
+                                        modifier = Modifier.size(34.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    PlayerStageIconAction(
+                        icon = SharedIcons.Filled.SkipNext,
+                        contentDescription = stringResource(Res.string.music_next),
+                        enabled = state.canNext,
+                        tint = if (state.canNext) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        buttonSize = 48.dp,
+                        iconSize = 30.dp,
+                        onClick = onNext,
+                    )
+
+                    if (isSong) {
+                        PlayerStageIconAction(
+                            icon = SharedIcons.Outlined.QueueMusic,
+                            contentDescription = stringResource(Res.string.player_queue),
+                            tint = scheme.onSurfaceVariant,
+                            iconSize = 24.dp,
+                            onClick = { openCompanion(SharedPlayerCompanionTab.Queue) },
+                        )
+                    } else {
+                        val seekEnabled = state.durationMs > 0L
+                        val fwdDesc = stringResource(Res.string.player_seek_forward, PlaybackSkipSeconds)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .sharedPressable(
+                                    enabled = seekEnabled,
+                                    hoverShape = CircleShape,
+                                    role = Role.Button,
+                                    onClickLabel = fwdDesc,
+                                    onClick = onSeekForward15s,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SharedSeekGlyph(
+                                seconds = PlaybackSkipSeconds,
+                                forward = true,
+                                color = if (seekEnabled) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(if (tightVertical) 12.dp else 18.dp))
+
+                // Bottom Static Liquid Glass Tool Island (`ui.md` §5: Audiobook 3-slot; Music 3-4 slot)
+                PlayerGlassToolIsland(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
+                    if (episode != null) {
+                        PlayerIslandSlot(
+                            icon = SharedIcons.Outlined.QueueMusic,
+                            label = stringResource(Res.string.player_queue),
+                            active = spec.isDualStagePlayer && wideShowCompanion && companionTab == SharedPlayerCompanionTab.Queue,
+                            onClick = { openCompanion(SharedPlayerCompanionTab.Queue) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        val speedActive = abs(state.speed - 1f) >= 0.01f
+                        PlayerIslandSlot(
+                            label = stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed)),
+                            active = speedActive || (spec.isDualStagePlayer && wideShowCompanion && companionTab == SharedPlayerCompanionTab.Speed),
+                            tabular = true,
+                            onClick = { openCompanion(SharedPlayerCompanionTab.Speed) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        val sleepLabel = if (state.sleepTimer.active && !state.sleepTimer.atEpisodeEnd) {
+                            formatDockTime(state.sleepTimer.remainingMs ?: 0L)
+                        } else {
+                            stringResource(Res.string.player_sleep)
+                        }
+                        PlayerIslandSlot(
+                            icon = if (state.sleepTimer.active) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
+                            label = sleepLabel,
+                            active = state.sleepTimer.active || (spec.isDualStagePlayer && wideShowCompanion && companionTab == SharedPlayerCompanionTab.Sleep),
+                            tabular = state.sleepTimer.active,
+                            onClick = { openCompanion(SharedPlayerCompanionTab.Sleep) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else if (songContent != null) {
+                        PlayerIslandSlot(
+                            icon = SharedIcons.Outlined.PlaylistAdd,
+                            label = stringResource(Res.string.music_add_to_sheet),
+                            onClick = { addToSheetSongs = listOf(songContent.item) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        val dlIcon = when (currentDownloadState) {
+                            DownloadState.Completed -> SharedIcons.Outlined.DownloadDone
+                            DownloadState.Running, DownloadState.Queued -> SharedIcons.Outlined.Downloading
+                            else -> SharedIcons.Outlined.Download
+                        }
+                        PlayerIslandSlot(
+                            icon = dlIcon,
+                            label = stringResource(Res.string.player_download),
+                            active = currentDownloadState == DownloadState.Completed,
+                            onClick = {
+                                scope.launch {
+                                    when (currentDownloadState) {
+                                        DownloadState.Running, DownloadState.Queued ->
+                                            graph.downloads.pause(songContent.item.key)
+                                        DownloadState.Paused, DownloadState.Failed ->
+                                            graph.downloads.resume(songContent.item.key)
+                                        DownloadState.Completed -> Unit
+                                        null -> graph.downloads.enqueueSong(songContent.item)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (supportsMusicComments) {
+                            PlayerIslandSlot(
+                                icon = SharedIcons.Outlined.ChatBubbleOutline,
+                                label = stringResource(Res.string.player_page_comments),
+                                active = spec.isDualStagePlayer && wideShowCompanion && companionTab == SharedPlayerCompanionTab.Comments,
+                                onClick = { openCompanion(SharedPlayerCompanionTab.Comments) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            PlayerIslandSlot(
+                                icon = SharedIcons.Outlined.MoreHoriz,
+                                label = stringResource(Res.string.player_more),
+                                onClick = { showMoreMenu = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SharedMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                if (canOpenMusicArtist) {
+                                    SharedMenuItem(
+                                        text = stringResource(Res.string.music_view_artist),
+                                        icon = SharedIcons.Outlined.Person,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            if (songArtists.size > 1) {
+                                                showArtistPicker = true
+                                            } else {
+                                                navigateToMusicArtist(songArtists.first())
+                                            }
+                                        },
+                                    )
+                                }
+                                if (canOpenMusicAlbum) {
+                                    SharedMenuItem(
+                                        text = stringResource(Res.string.music_view_album),
+                                        icon = SharedIcons.Outlined.Album,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            navigateToMusicAlbum()
+                                        },
+                                    )
+                                }
+                                SharedMenuItem(
+                                    text = stringResource(Res.string.music_quality),
+                                    icon = SharedIcons.Outlined.GraphicEq,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showQualityDialog = true
+                                    },
+                                )
+                                SharedMenuItem(
+                                    text = stringResource(Res.string.player_sleep),
+                                    icon = if (state.sleepTimer.active) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        openCompanion(SharedPlayerCompanionTab.Sleep)
+                                    },
+                                )
+                                SharedMenuItem(
+                                    text = stringResource(Res.string.player_speed),
+                                    icon = SharedIcons.Outlined.Tune,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        openCompanion(SharedPlayerCompanionTab.Speed)
+                                    },
+                                )
+                                SharedMenuItem(
+                                    text = stringResource(Res.string.music_source_value, songContent.item.platform),
+                                    icon = SharedIcons.Outlined.Extension,
+                                    enabled = false,
+                                    onClick = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = scheme.background,
     ) {
         Box(Modifier.fillMaxSize()) {
             SharedDetailArtworkBackdrop(
@@ -260,7 +1227,8 @@ fun SharedListenPlayerOverlay(
                 modifier = Modifier.fillMaxSize(),
             )
             Column(Modifier.fillMaxSize()) {
-                // Top dismiss & companion switcher bar
+                // Top Player Bar: compact uses centered borderless ModeSwitch synced with HorizontalPager (`ui.md` §5);
+                // wide uses clean minimize + focus-mode side panel toggle.
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -270,896 +1238,136 @@ fun SharedListenPlayerOverlay(
                         contentDescription = stringResource(Res.string.player_minimize),
                         onClick = onDismiss,
                     )
-                    Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!spec.isDualStagePlayer) {
-                            SharedBrowseChip(
-                                label = stringResource(Res.string.player_page_playing),
-                                selected = !compactShowCompanion,
-                                onClick = { compactShowCompanion = false },
+                    if (!spec.isDualStagePlayer) {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val activeCompactPage = compactPages.getOrElse(compactPagerState.currentPage) { CompactPlayerPage.Playing }
+                            SharedModeSwitch(
+                                items = compactPages,
+                                selected = activeCompactPage,
+                                label = { page ->
+                                    when (page) {
+                                        CompactPlayerPage.Playing -> stringResource(Res.string.player_page_playing)
+                                        CompactPlayerPage.Secondary -> stringResource(
+                                            if (isSong) Res.string.music_type_lyric else Res.string.player_page_transcript,
+                                        )
+                                        CompactPlayerPage.Comments -> stringResource(Res.string.player_page_comments)
+                                    }
+                                },
+                                onSelect = { page ->
+                                    val idx = compactPages.indexOf(page).coerceAtLeast(0)
+                                    scope.launch { compactPagerState.animateScrollToPage(idx) }
+                                },
+                                textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
                             )
                         }
-                        if (isSong) {
-                            SharedBrowseChip(
-                                label = stringResource(Res.string.music_type_lyric),
-                                selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Lyrics,
-                                onClick = {
-                                    companionTab = SharedPlayerCompanionTab.Lyrics
-                                    compactShowCompanion = true
-                                },
+                        // Symmetric trailing slot: quick lyric search on Lyrics page, else balanced spacer
+                        if (isSong && compactPagerState.currentPage == 1) {
+                            SharedTopGlassIconButton(
+                                icon = SharedIcons.Outlined.Search,
+                                contentDescription = stringResource(Res.string.music_lyric_search),
+                                onClick = { showLyricSearchDialog = true },
                             )
-                            if (supportsMusicComments) {
-                                SharedBrowseChip(
-                                    label = stringResource(Res.string.player_page_comments),
-                                    selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Comments,
-                                    onClick = {
-                                        companionTab = SharedPlayerCompanionTab.Comments
-                                        compactShowCompanion = true
-                                    },
-                                )
-                            }
                         } else {
-                            SharedBrowseChip(
-                                label = stringResource(Res.string.player_page_transcript),
-                                selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Transcript,
-                                onClick = {
-                                    companionTab = SharedPlayerCompanionTab.Transcript
-                                    compactShowCompanion = true
-                                },
-                            )
-                            SharedBrowseChip(
-                                label = stringResource(Res.string.player_page_comments),
-                                selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Comments,
-                                onClick = {
-                                    companionTab = SharedPlayerCompanionTab.Comments
-                                    compactShowCompanion = true
-                                },
-                            )
-                            SharedBrowseChip(
-                                label = stringResource(Res.string.player_bookmarks),
-                                selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Bookmarks,
-                                onClick = {
-                                    companionTab = SharedPlayerCompanionTab.Bookmarks
-                                    compactShowCompanion = true
-                                },
-                            )
+                            Spacer(Modifier.size(40.dp))
                         }
-                        SharedBrowseChip(
-                            label = stringResource(Res.string.player_queue),
-                            selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Queue,
-                            onClick = {
-                                companionTab = SharedPlayerCompanionTab.Queue
-                                compactShowCompanion = true
-                            },
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                        SharedTopGlassIconButton(
+                            icon = if (wideShowCompanion) SharedIcons.Outlined.LeftPanelClose else SharedIcons.Outlined.LeftPanelOpen,
+                            contentDescription = stringResource(Res.string.player_companion_toggle),
+                            onClick = { wideShowCompanion = !wideShowCompanion },
                         )
-                        SharedBrowseChip(
-                            label = stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed)),
-                            selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Speed,
-                            onClick = {
-                                companionTab = SharedPlayerCompanionTab.Speed
-                                compactShowCompanion = true
-                            },
-                        )
-                        SharedBrowseChip(
-                            label = stringResource(Res.string.player_sleep),
-                            selected = (spec.isDualStagePlayer || compactShowCompanion) && companionTab == SharedPlayerCompanionTab.Sleep,
-                            onClick = {
-                                companionTab = SharedPlayerCompanionTab.Sleep
-                                compactShowCompanion = true
-                            },
-                        )
-                    }
-                }
-
-                val stagePane: @Composable (Modifier) -> Unit = { paneModifier ->
-                    Column(
-                        modifier = paneModifier.padding(horizontal = 28.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        SharedArtworkImage(
-                            url = content.artworkUrl,
-                            shape = RoundedCornerShape(24.dp),
-                            fallbackIcon = if (isSong) SharedIcons.Outlined.MusicNote else SharedIcons.Outlined.Headphones,
-                            fallbackIconSize = 54.dp,
-                            modifier = Modifier
-                                .size(if (spec.isDualStagePlayer) 256.dp else 216.dp)
-                                .graphicsLayer {
-                                    scaleX = coverScale
-                                    scaleY = coverScale
-                                },
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Text(
-                            text = content.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (content.subtitle.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            val episodeAlbumId = episode?.album?.id
-                            Text(
-                                text = content.subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    enabled = !episodeAlbumId.isNullOrBlank() || (songContent != null && onOpenMusicArtist != null),
-                                ) {
-                                    if (!episodeAlbumId.isNullOrBlank()) {
-                                        onDismiss()
-                                        onOpenAlbum(episodeAlbumId)
-                                    } else if (songContent != null && onOpenMusicArtist != null) {
-                                        onDismiss()
-                                        onOpenMusicArtist(
-                                            MusicArtist(
-                                                platform = songContent.item.platform,
-                                                id = songContent.item.artist,
-                                                name = songContent.item.artist,
-                                                avatar = songContent.item.artwork,
-                                                fans = null,
-                                                description = "",
-                                                worksNum = null,
-                                                raw = songContent.item.raw,
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
-                        }
-
-                        // Single-line live lyric preview beneath title/artist on music playback (ui.md §5)
-                        if (isSong && state.lyrics.isNotEmpty()) {
-                            PlayerLiveLyricPreview(
-                                state = state,
-                                progressFlow = progressFlow,
-                                onOpenLyrics = {
-                                    companionTab = SharedPlayerCompanionTab.Lyrics
-                                    compactShowCompanion = true
-                                },
-                            )
-                        }
-
-                        Spacer(Modifier.height(14.dp))
-
-                        // Content-specific quick action strip (ui.md §5)
-                        Row(
-                            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (episode != null) {
-                                IconButton(
-                                    onClick = {
-                                        companionTab = SharedPlayerCompanionTab.Bookmarks
-                                        compactShowCompanion = true
-                                    },
-                                ) {
-                                    Icon(
-                                        SharedIcons.Outlined.BookmarkAdd,
-                                        contentDescription = stringResource(Res.string.player_bookmarks),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            graph.downloads.enqueue(
-                                                albumId = episode.album.id,
-                                                albumTitle = episode.album.title,
-                                                coverUrl = episode.artworkUrl,
-                                                albumTotal = episode.queue.size,
-                                                requests = listOf(DownloadRequest(episode.track, confirmedSeconds = null)),
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    val dlIcon = when (currentDownloadState) {
-                                        DownloadState.Completed -> SharedIcons.Outlined.DownloadDone
-                                        DownloadState.Running, DownloadState.Queued -> SharedIcons.Outlined.Downloading
-                                        else -> SharedIcons.Outlined.Download
-                                    }
-                                    Icon(
-                                        dlIcon,
-                                        contentDescription = stringResource(Res.string.player_download),
-                                        tint = if (currentDownloadState == DownloadState.Completed) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                                IconButton(onClick = { showVolumeDialog = true }) {
-                                    Icon(
-                                        if (state.muted) SharedIcons.Outlined.VolumeOff else SharedIcons.Outlined.VolumeUp,
-                                        contentDescription = stringResource(Res.string.player_volume),
-                                        tint = if (state.muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(onClick = { showSkipDialog = true }) {
-                                    Icon(
-                                        SharedIcons.Outlined.Tune,
-                                        contentDescription = stringResource(Res.string.player_skip_title),
-                                        tint = if (!state.albumSkip.isOff) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                            } else if (songContent != null) {
-                                val activeQuality = MusicQuality.fromKey(songContent.qualityKey) ?: graph.musicQuality.play.value
-                                SharedSettingsPillButton(
-                                    label = sharedMusicQualityLabel(activeQuality),
-                                    onClick = { showQualityDialog = true },
-                                )
-                                IconButton(onClick = { showAddToSheetDialog = true }) {
-                                    Icon(
-                                        SharedIcons.Outlined.PlaylistAdd,
-                                        contentDescription = stringResource(Res.string.music_add_to_sheet),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            graph.downloads.enqueueSong(songContent.item)
-                                        }
-                                    },
-                                ) {
-                                    val dlIcon = when (currentDownloadState) {
-                                        DownloadState.Completed -> SharedIcons.Outlined.DownloadDone
-                                        DownloadState.Running, DownloadState.Queued -> SharedIcons.Outlined.Downloading
-                                        else -> SharedIcons.Outlined.Download
-                                    }
-                                    Icon(
-                                        dlIcon,
-                                        contentDescription = stringResource(Res.string.player_download),
-                                        tint = if (currentDownloadState == DownloadState.Completed) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                                IconButton(onClick = { showVolumeDialog = true }) {
-                                    Icon(
-                                        if (state.muted) SharedIcons.Outlined.VolumeOff else SharedIcons.Outlined.VolumeUp,
-                                        contentDescription = stringResource(Res.string.player_volume),
-                                        tint = if (state.muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
-                            Box {
-                                IconButton(onClick = { showMoreMenu = true }) {
-                                    Icon(
-                                        SharedIcons.Outlined.MoreHoriz,
-                                        contentDescription = stringResource(Res.string.player_more),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                SharedMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                                    if (episode != null) {
-                                        SharedMenuItem(
-                                            text = stringResource(Res.string.player_view_album),
-                                            icon = SharedIcons.Outlined.Album,
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onDismiss()
-                                                onOpenAlbum(episode.album.id)
-                                            },
-                                        )
-                                        SharedMenuItem(
-                                            text = stringResource(Res.string.player_skip_title),
-                                            icon = SharedIcons.Outlined.Tune,
-                                            onClick = {
-                                                showMoreMenu = false
-                                                showSkipDialog = true
-                                            },
-                                        )
-                                        SharedMenuItem(
-                                            text = stringResource(Res.string.player_go_to_start),
-                                            icon = SharedIcons.Filled.Replay,
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onSeekTo(0L)
-                                            },
-                                        )
-                                    } else if (songContent != null) {
-                                        SharedMenuItem(
-                                            text = stringResource(Res.string.music_quality),
-                                            icon = SharedIcons.Outlined.GraphicEq,
-                                            onClick = {
-                                                showMoreMenu = false
-                                                showQualityDialog = true
-                                            },
-                                        )
-                                        if (onOpenMusicArtist != null && songContent.item.artist.isNotBlank()) {
-                                            SharedMenuItem(
-                                                text = stringResource(Res.string.music_view_artist),
-                                                icon = SharedIcons.Outlined.Person,
-                                                onClick = {
-                                                    showMoreMenu = false
-                                                    onDismiss()
-                                                    onOpenMusicArtist(
-                                                        MusicArtist(
-                                                            platform = songContent.item.platform,
-                                                            id = songContent.item.artist,
-                                                            name = songContent.item.artist,
-                                                            avatar = songContent.item.artwork,
-                                                            fans = null,
-                                                            description = "",
-                                                            worksNum = null,
-                                                            raw = songContent.item.raw,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        if (onOpenMusicAlbum != null && songContent.item.album.isNotBlank()) {
-                                            SharedMenuItem(
-                                                text = stringResource(Res.string.music_view_album),
-                                                icon = SharedIcons.Outlined.Album,
-                                                onClick = {
-                                                    showMoreMenu = false
-                                                    onDismiss()
-                                                    onOpenMusicAlbum(
-                                                        MusicAlbum(
-                                                            platform = songContent.item.platform,
-                                                            id = songContent.item.album,
-                                                            title = songContent.item.album,
-                                                            artist = songContent.item.artist,
-                                                            artwork = songContent.item.artwork,
-                                                            date = "",
-                                                            description = "",
-                                                            worksNum = null,
-                                                            raw = songContent.item.raw,
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        SharedMenuItem(
-                                            text = stringResource(Res.string.music_source_value, songContent.item.platform),
-                                            icon = SharedIcons.Outlined.Extension,
-                                            enabled = false,
-                                            onClick = {},
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (state.errorCode != null) {
-                            Spacer(Modifier.height(10.dp))
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    val errorRes = if (state.errorCode == "plugin_source") {
-                                        Res.string.error_plugin_source
-                                    } else {
-                                        listenErrorRes(state.errorCode)
-                                    }
-                                    Text(
-                                        text = stringResource(errorRes),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (authRecoverable) {
-                                        TextButton(onClick = { onDismiss(); onOpenAccounts() }) {
-                                            Text(stringResource(Res.string.account_manage))
-                                        }
-                                    } else {
-                                        TextButton(onClick = onRetry) {
-                                            Text(stringResource(Res.string.action_retry))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        PlayerProgressSection(
-                            fallbackDurationMs = state.durationMs,
-                            progressFlow = progressFlow,
-                            onSeekTo = onSeekTo,
-                        )
-
-                        Spacer(Modifier.height(14.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            if (isSong) {
-                                IconButton(onClick = onCyclePlayMode) {
-                                    val modeIcon = when (state.playMode) {
-                                        MusicPlayMode.Queue -> SharedIcons.Outlined.Repeat
-                                        MusicPlayMode.Shuffle -> SharedIcons.Outlined.Shuffle
-                                        MusicPlayMode.Single -> SharedIcons.Outlined.RepeatOne
-                                    }
-                                    Icon(modeIcon, contentDescription = null, modifier = Modifier.size(22.dp))
-                                }
-                            } else {
-                                TextButton(onClick = onSeekBack15s) {
-                                    Text(
-                                        text = "-${PlaybackSkipSeconds}s", // ui-text: data
-                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                    )
-                                }
-                            }
-
-                            IconButton(onClick = onPrevious, enabled = state.canPrevious) {
-                                Icon(
-                                    SharedIcons.Filled.SkipPrevious,
-                                    contentDescription = stringResource(Res.string.music_previous),
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .sharedPressable(onClick = onTogglePlay),
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    if (state.isBusy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(26.dp),
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            strokeWidth = 2.5.dp,
-                                        )
-                                    } else {
-                                        SharedXmSwap(target = state.isPlaying) { playing ->
-                                            Icon(
-                                                imageVector = if (playing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                                contentDescription = stringResource(
-                                                    if (playing) Res.string.action_pause else Res.string.action_play,
-                                                ),
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(32.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            IconButton(onClick = onNext, enabled = state.canNext) {
-                                Icon(
-                                    SharedIcons.Filled.SkipNext,
-                                    contentDescription = stringResource(Res.string.music_next),
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-
-                            if (isSong) {
-                                IconButton(onClick = onToggleSongLike) {
-                                    Icon(
-                                        imageVector = if (isCurrentSongLiked) SharedIcons.Filled.Favorite else SharedIcons.Outlined.FavoriteBorder,
-                                        contentDescription = stringResource(Res.string.music_like),
-                                        tint = if (isCurrentSongLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            } else {
-                                TextButton(onClick = onSeekForward15s) {
-                                    Text(
-                                        text = "+${PlaybackSkipSeconds}s", // ui-text: data
-                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val companionPane: @Composable (Modifier) -> Unit = { paneModifier ->
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = palette.cardSurface.copy(alpha = 0.88f),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        modifier = paneModifier.padding(18.dp),
-                    ) {
-                        when (companionTab) {
-                            SharedPlayerCompanionTab.Lyrics -> {
-                                Column(Modifier.fillMaxSize()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.music_type_lyric),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (state.translations.isNotEmpty()) {
-                                            SharedBrowseChip(
-                                                label = stringResource(Res.string.music_lyric_translation),
-                                                selected = showTranslations,
-                                                onClick = { showTranslations = !showTranslations },
-                                            )
-                                        }
-                                        if (songContent != null) {
-                                            SharedSettingsPillButton(
-                                                label = stringResource(Res.string.music_lyric_search),
-                                                onClick = { showLyricSearchDialog = true },
-                                            )
-                                        }
-                                    }
-
-                                    if (state.lyrics.isEmpty()) {
-                                        Column(
-                                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                                        ) {
-                                            Text(
-                                                text = stringResource(Res.string.music_lyric_empty),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            if (songContent != null) {
-                                                OutlinedButton(onClick = { showLyricSearchDialog = true }) {
-                                                    Text(stringResource(Res.string.music_lyric_search))
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        PlayerLyricsList(
-                                            state = state,
-                                            progressFlow = progressFlow,
-                                            showTranslations = showTranslations,
-                                            onSeekTo = onSeekTo,
-                                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                            }
-
-                            SharedPlayerCompanionTab.Transcript -> {
-                                if (episode != null) {
-                                    SharedTranscriptPanel(trackId = episode.track.id, graph = graph)
-                                }
-                            }
-
-                            SharedPlayerCompanionTab.Comments -> {
-                                when {
-                                    episode != null -> SharedEpisodeCommentsPanel(
-                                        trackId = episode.track.id,
-                                        graph = graph,
-                                        onOpenAccounts = { onDismiss(); onOpenAccounts() },
-                                    )
-                                    songContent != null -> SharedMusicCommentsPanel(
-                                        song = songContent.item,
-                                        graph = graph,
-                                    )
-                                }
-                            }
-
-                            SharedPlayerCompanionTab.Bookmarks -> {
-                                if (episode != null) {
-                                    PlayerBookmarksHost(
-                                        episode = episode,
-                                        progressFlow = progressFlow,
-                                        graph = graph,
-                                        onJumpToMs = onSeekTo,
-                                    )
-                                }
-                            }
-
-                            SharedPlayerCompanionTab.Queue -> {
-                                val queueListState = rememberLazyListState()
-                                val queueSize = when (content) {
-                                    is SharedPlaybackContent.Episode -> content.queue.size
-                                    is SharedPlaybackContent.Song -> content.queue.size
-                                }
-                                val currentIdx = when (content) {
-                                    is SharedPlaybackContent.Episode -> content.index
-                                    is SharedPlaybackContent.Song -> content.index
-                                }
-                                Column(Modifier.fillMaxSize()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.player_queue),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            text = queueSize.toString(),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                scope.launch {
-                                                    if (currentIdx >= 0) queueListState.animateScrollToItem(currentIdx)
-                                                }
-                                            },
-                                            modifier = Modifier.size(34.dp),
-                                        ) {
-                                            Icon(
-                                                SharedIcons.Outlined.MyLocation,
-                                                contentDescription = stringResource(Res.string.player_queue_locate),
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        TextButton(onClick = { confirmClearQueue = true }) {
-                                            Text(
-                                                text = stringResource(Res.string.music_queue_clear),
-                                                color = MaterialTheme.colorScheme.error,
-                                            )
-                                        }
-                                    }
-
-                                    when (content) {
-                                        is SharedPlaybackContent.Episode -> LazyColumn(
-                                            state = queueListState,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                                        ) {
-                                            itemsIndexed(content.queue, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Box(Modifier.weight(1f)) {
-                                                        SharedEpisodeRow(
-                                                            track = track,
-                                                            indexLabel = (track.orderNo ?: track.episode ?: (idx + 1)).toString(),
-                                                            isCurrent = idx == content.index,
-                                                            onClick = { onSelectQueueIndex(idx) },
-                                                        )
-                                                    }
-                                                    QueueRowControls(
-                                                        canMoveUp = idx > 0,
-                                                        canMoveDown = idx < content.queue.lastIndex,
-                                                        onMoveUp = { onMoveQueueItem(idx, idx - 1) },
-                                                        onMoveDown = { onMoveQueueItem(idx, idx + 1) },
-                                                        onRemove = { onRemoveQueueIndex(idx) },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        is SharedPlaybackContent.Song -> LazyColumn(
-                                            state = queueListState,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                                        ) {
-                                            itemsIndexed(content.queue, key = { idx, s -> "${s.key}-$idx" }) { idx, song ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Box(Modifier.weight(1f)) {
-                                                        SharedSongRow(
-                                                            song = song,
-                                                            indexLabel = (idx + 1).toString(),
-                                                            isCurrent = idx == content.index,
-                                                            isLiked = idx == content.index && isCurrentSongLiked,
-                                                            onToggleLike = { if (idx == content.index) onToggleSongLike() },
-                                                            onClick = { onSelectQueueIndex(idx) },
-                                                        )
-                                                    }
-                                                    QueueRowControls(
-                                                        canMoveUp = idx > 0,
-                                                        canMoveDown = idx < content.queue.lastIndex,
-                                                        onMoveUp = { onMoveQueueItem(idx, idx - 1) },
-                                                        onMoveDown = { onMoveQueueItem(idx, idx + 1) },
-                                                        onRemove = { onRemoveQueueIndex(idx) },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            SharedPlayerCompanionTab.Speed -> {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = stringResource(Res.string.player_speed),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        if (!isSong) {
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = MaterialTheme.colorScheme.surface,
-                                            ) {
-                                                Text(
-                                                    text = stringResource(Res.string.player_speed_scope_tag),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.weight(1f))
-                                        if (state.speed != 1f) {
-                                            TextButton(onClick = { onSetSpeed(1f) }) {
-                                                Text(stringResource(Res.string.player_speed_reset))
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        OutlinedButton(onClick = { onSetSpeed((state.speed - 0.05f).coerceAtLeast(0.5f)) }) {
-                                            Text(stringResource(Res.string.player_speed_step_down, "0.05"))
-                                        }
-                                        Text(
-                                            text = stringResource(Res.string.player_speed_value, formatSpeedTag(state.speed)),
-                                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        OutlinedButton(onClick = { onSetSpeed((state.speed + 0.05f).coerceAtMost(3.0f)) }) {
-                                            Text(stringResource(Res.string.player_speed_step_up, "0.05"))
-                                        }
-                                    }
-
-                                    SharedThinSlider(
-                                        value = state.speed.coerceIn(0.5f, 2.0f),
-                                        valueRange = 0.5f..2.0f,
-                                        onValueChange = { raw ->
-                                            val snapped = ((raw * 20f).toInt() / 20f).coerceIn(0.5f, 2.0f)
-                                            onSetSpeed(snapped)
-                                        },
-                                    )
-
-                                    val presets = listOf(0.8f, 1.0f, 1.2f, 1.25f, 1.5f, 2.0f)
-                                    presets.chunked(3).forEach { row ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            for (preset in row) {
-                                                SharedModePill(
-                                                    label = stringResource(Res.string.player_speed_value, formatSpeedTag(preset)),
-                                                    selected = kotlin.math.abs(state.speed - preset) < 0.01f,
-                                                    onClick = { onSetSpeed(preset) },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            SharedPlayerCompanionTab.Sleep -> {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(Res.string.player_sleep),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    if (state.sleepTimer.active) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                val label = if (state.sleepTimer.atEpisodeEnd) {
-                                                    stringResource(Res.string.player_sleep_status_episode_end)
-                                                } else {
-                                                    stringResource(
-                                                        Res.string.player_sleep_remaining,
-                                                        formatDockTime(state.sleepTimer.remainingMs ?: 0L),
-                                                    )
-                                                }
-                                                Text(
-                                                    text = label,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                if (!state.sleepTimer.atEpisodeEnd) {
-                                                    TextButton(onClick = onExtendSleepFiveMin) {
-                                                        Text(stringResource(Res.string.player_sleep_add_five))
-                                                    }
-                                                }
-                                                TextButton(onClick = onCancelSleep) {
-                                                    Text(
-                                                        text = stringResource(Res.string.player_sleep_off_short),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    val presets = listOf(15, 30, 45, 60, 90)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        for (min in presets.take(3)) {
-                                            SharedModePill(
-                                                label = stringResource(Res.string.player_sleep_minutes, min),
-                                                selected = false,
-                                                onClick = { onStartSleepMinutes(min) },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        for (min in presets.drop(3)) {
-                                            SharedModePill(
-                                                label = stringResource(Res.string.player_sleep_minutes, min),
-                                                selected = false,
-                                                onClick = { onStartSleepMinutes(min) },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                        SharedModePill(
-                                            label = stringResource(Res.string.player_sleep_episode_end_short),
-                                            selected = state.sleepTimer.atEpisodeEnd,
-                                            onClick = onSleepEpisodeEnd,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
                 if (spec.isDualStagePlayer) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
-                        stagePane(Modifier.weight(1f).fillMaxHeight())
-                        companionPane(Modifier.weight(1f).fillMaxHeight())
+                        stagePane(
+                            Modifier
+                                .weight(if (wideShowCompanion) 0.45f else 1f)
+                                .fillMaxHeight(),
+                        )
+                        if (wideShowCompanion) {
+                            val selectedWideIdx = wideTabs.indexOf(companionTab).coerceAtLeast(0)
+                            val wideTabLabels = wideTabs.map { companionTabLabel(it) }
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = palette.cardSurface.copy(alpha = 0.88f),
+                                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .weight(0.55f)
+                                    .fillMaxHeight()
+                                    .padding(top = 4.dp, end = 18.dp, bottom = 18.dp, start = 6.dp),
+                            ) {
+                                Column(Modifier.fillMaxSize()) {
+                                    SharedScrollingTabs(
+                                        labels = wideTabLabels,
+                                        selected = selectedWideIdx,
+                                        onSelect = { idx ->
+                                            wideTabs.getOrNull(idx)?.let { companionTab = it }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                    )
+                                    renderCompanionBody(companionTab, Modifier.weight(1f).fillMaxWidth())
+                                }
+                            }
+                        }
                     }
                 } else {
-                    if (compactShowCompanion) {
-                        companionPane(Modifier.weight(1f).fillMaxWidth())
-                    } else {
-                        stagePane(Modifier.weight(1f).fillMaxWidth())
+                    HorizontalPager(
+                        state = compactPagerState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) { pageIdx ->
+                        when (compactPages.getOrElse(pageIdx) { CompactPlayerPage.Playing }) {
+                            CompactPlayerPage.Playing -> stagePane(Modifier.fillMaxSize())
+                            CompactPlayerPage.Secondary -> Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = palette.cardSurface.copy(alpha = 0.90f),
+                                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                renderCompanionBody(
+                                    if (isSong) SharedPlayerCompanionTab.Lyrics else SharedPlayerCompanionTab.Transcript,
+                                    Modifier.fillMaxSize(),
+                                )
+                            }
+                            CompactPlayerPage.Comments -> Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = palette.cardSurface.copy(alpha = 0.90f),
+                                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                renderCompanionBody(SharedPlayerCompanionTab.Comments, Modifier.fillMaxSize())
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Compact modal dialog for Queue / Speed / Sleep / Bookmarks
+    val activeCompactModal = compactModalTab
+    if (!spec.isDualStagePlayer && activeCompactModal != null) {
+        XmAlertDialog(
+            onDismissRequest = { compactModalTab = null },
+            title = null,
+            text = {
+                Box(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 460.dp)) {
+                    renderCompanionBody(activeCompactModal, Modifier.fillMaxSize())
+                }
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    neutral = true,
+                    onClick = { compactModalTab = null },
+                )
+            },
+        )
     }
 
     if (showSkipDialog && episode != null) {
@@ -1173,22 +1381,24 @@ fun SharedListenPlayerOverlay(
         )
     }
 
-    if (showVolumeDialog) {
+    if (showVolumeDialog && episode != null) {
         SharedVolumeDialog(
             volume = state.volume,
             muted = state.muted,
-            isAlbumScoped = episode != null,
+            isAlbumScoped = true,
             onSetVolume = onSetVolume,
             onSetMuted = onSetMuted,
             onDismiss = { showVolumeDialog = false },
         )
     }
 
-    if (showAddToSheetDialog && songContent != null) {
+    val pendingSheetSongs = addToSheetSongs
+    if (pendingSheetSongs != null) {
         SharedAddToSheetDialog(
-            songs = listOf(songContent.item),
+            songs = pendingSheetSongs,
             graph = graph,
-            onDismiss = { showAddToSheetDialog = false },
+            onShowMessage = onShowMessage,
+            onDismiss = { addToSheetSongs = null },
         )
     }
 
@@ -1209,27 +1419,998 @@ fun SharedListenPlayerOverlay(
         )
     }
 
+    if (showArtistPicker && songArtists.size > 1) {
+        SharedSettingsChoiceDialog(
+            title = stringResource(Res.string.music_view_artist),
+            options = songArtists.map { name -> SharedChoiceOption(value = name, label = name) },
+            selected = "",
+            onSelect = { name ->
+                showArtistPicker = false
+                navigateToMusicArtist(name)
+            },
+            onDismiss = { showArtistPicker = false },
+        )
+    }
+
     if (confirmClearQueue) {
         XmAlertDialog(
             onDismissRequest = { confirmClearQueue = false },
             title = { Text(stringResource(Res.string.music_queue_clear_title)) },
             confirmButton = {
-                TextButton(
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.music_queue_clear),
+                    danger = true,
                     onClick = {
                         confirmClearQueue = false
                         onClearQueue()
                         onDismiss()
                     },
-                ) {
-                    Text(stringResource(Res.string.music_queue_clear), color = MaterialTheme.colorScheme.error)
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearQueue = false }) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    neutral = true,
+                    onClick = { confirmClearQueue = false },
+                )
             },
         )
+    }
+}
+
+@Composable
+private fun AudiobookMoreMenu(
+    expanded: Boolean,
+    episode: SharedPlaybackContent.Episode,
+    canGoToStart: Boolean,
+    onDismissMenu: () -> Unit,
+    onOpenAlbum: () -> Unit,
+    onOpenAnchor: (() -> Unit)?,
+    onOpenSkip: () -> Unit,
+    onGoToStart: () -> Unit,
+) {
+    SharedMenu(expanded = expanded, onDismissRequest = onDismissMenu) {
+        SharedMenuItem(
+            text = stringResource(Res.string.player_view_album),
+            icon = SharedIcons.Outlined.Album,
+            onClick = onOpenAlbum,
+        )
+        if (onOpenAnchor != null) {
+            SharedMenuItem(
+                text = stringResource(Res.string.player_view_anchor),
+                icon = SharedIcons.Outlined.Person,
+                onClick = onOpenAnchor,
+            )
+        }
+        SharedMenuItem(
+            text = stringResource(Res.string.player_skip_title),
+            icon = SharedIcons.Outlined.ContentCut,
+            onClick = onOpenSkip,
+        )
+        SharedMenuItem(
+            text = stringResource(Res.string.player_go_to_start),
+            icon = SharedIcons.Filled.Replay,
+            enabled = canGoToStart,
+            onClick = onGoToStart,
+        )
+    }
+}
+
+/** Static Liquid Glass pill container for bottom player tool islands (`ui.md` §2.2 & §5). */
+@Composable
+private fun PlayerGlassToolIsland(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val shape = CircleShape
+    val container = if (isDark) Color(0xCC1E2229) else Color(0xD8FFFFFF)
+    val border = if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.45f)
+    val topRim = if (isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.96f)
+    Row(
+        modifier = modifier
+            .height(50.dp)
+            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = isDark)
+            .clip(shape)
+            .background(container)
+            .border(0.5.dp, border, shape)
+            .drawWithContent {
+                drawContent()
+                val inset = 20.dp.toPx().coerceAtMost(size.width / 4f)
+                drawLine(
+                    color = topRim,
+                    start = Offset(inset, 0.75.dp.toPx()),
+                    end = Offset(size.width - inset, 0.75.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun PlayerIslandSlot(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    active: Boolean = false,
+    tabular: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val activeBg = scheme.primary
+        .copy(alpha = if (isDark) 0.22f else 0.12f)
+        .compositeOver(if (isDark) Color(0xFF1E2229) else Color.White)
+    val bg = animateSharedColor(
+        if (active) activeBg else activeBg.copy(alpha = 0f),
+        label = "playerIslandBg",
+    )
+    val fg = animateSharedColor(
+        if (active) scheme.primary else scheme.onSurfaceVariant,
+        label = "playerIslandFg",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(CircleShape)
+            .background(bg)
+            .sharedPressable(hoverShape = CircleShape, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        }
+        Text(
+            text = label,
+            style = if (tabular) MaterialTheme.typography.labelMedium.sharedTabular() else MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlayerGlassCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val bg = if (isDark) Color(0xB820242C) else Color(0xCCFFFFFF)
+    val border = if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.45f)
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(0.5.dp, border, CircleShape)
+            .sharedPressable(hoverShape = CircleShape, role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun PlayerGlassPillButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val bg = if (isDark) Color(0xB820242C) else Color(0xCCFFFFFF)
+    val border = if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.45f)
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(0.5.dp, border, CircleShape)
+            .sharedPressable(hoverShape = CircleShape, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PlayerStageIconAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    buttonSize: Dp = 42.dp,
+    iconSize: Dp = 22.dp,
+) {
+    Box(
+        modifier = Modifier
+            .size(buttonSize)
+            .clip(CircleShape)
+            .sharedPressable(
+                enabled = enabled,
+                hoverShape = CircleShape,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}
+
+/** Circular arc-arrow + real seconds glyph synced 1:1 with Android `PlayerScreen.SeekGlyph` (`ui.md` §3). */
+@Composable
+private fun SharedSeekGlyph(
+    seconds: Int,
+    forward: Boolean,
+    color: Color,
+) {
+    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val mirror = if (forward) -1f else 1f
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val radius = size.width * 0.36f
+            fun ring(deg: Float): Offset {
+                val rad = deg.toDouble() * PI / 180.0
+                return Offset(cx + mirror * radius * cos(rad).toFloat(), cy + radius * sin(rad).toFloat())
+            }
+            val startDeg = 150f
+            val sweepDeg = -300f
+            val steps = 48
+            val arc = Path()
+            for (i in 0..steps) {
+                val p = ring(startDeg + sweepDeg * i / steps)
+                if (i == 0) arc.moveTo(p.x, p.y) else arc.lineTo(p.x, p.y)
+            }
+            drawPath(arc, color, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+            val endRad = (startDeg + sweepDeg).toDouble() * PI / 180.0
+            val tip = ring(startDeg + sweepDeg)
+            val dir = Offset(mirror * sin(endRad).toFloat(), -cos(endRad).toFloat())
+            val across = Offset(-dir.y, dir.x)
+            val length = 4.dp.toPx()
+            val half = 3.dp.toPx()
+            val head = Path().apply {
+                moveTo(tip.x + dir.x * length, tip.y + dir.y * length)
+                lineTo(tip.x + across.x * half, tip.y + across.y * half)
+                lineTo(tip.x - across.x * half, tip.y - across.y * half)
+                close()
+            }
+            drawPath(head, color)
+        }
+        Text(
+            text = seconds.toString(), // ui-text: data
+            modifier = Modifier.clearAndSetSemantics {},
+            color = color,
+            style = MaterialTheme.typography.labelMedium.sharedTabular(),
+            fontSize = 10.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+/** 1:1 Speed tuner panel (`ui.md` §6.2 & `PlayerSpeedSheet.kt`): integer hundredths, 34sp tabular readout, 0.5–2× ticks, 2×3 presets. */
+@Composable
+private fun PlayerSpeedPanel(
+    speed: Float,
+    isAlbumScoped: Boolean,
+    onSetSpeed: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val hundredths = (speed * 100f).roundToInt().coerceIn(50, 300)
+    fun commitHundredths(next: Int) {
+        onSetSpeed(next.coerceIn(50, 300) / 100f)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.player_speed),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (isAlbumScoped) {
+                Surface(
+                    shape = CircleShape,
+                    color = palette.softSurface,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.player_speed_scope_tag),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (hundredths != 100) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.player_speed_reset),
+                    neutral = true,
+                    trailingIcon = SharedIcons.Outlined.RestartAlt,
+                    onClick = { commitHundredths(100) },
+                )
+            }
+        }
+
+        // Raised inner tuner card (`ui.md` §6.2)
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = palette.raisedSurface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TactileStepPill(
+                        label = stringResource(Res.string.player_speed_step_down, "0.05"),
+                        contentDescription = stringResource(Res.string.player_speed_decrease),
+                        enabled = hundredths > 50,
+                        onClick = { commitHundredths(hundredths - 5) },
+                    )
+                    Text(
+                        text = stringResource(Res.string.player_speed_value, formatSpeedTag(hundredths / 100f)),
+                        fontSize = 34.sp,
+                        lineHeight = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.primary,
+                        style = MaterialTheme.typography.headlineLarge.sharedTabular(),
+                    )
+                    TactileStepPill(
+                        label = stringResource(Res.string.player_speed_step_up, "0.05"),
+                        contentDescription = stringResource(Res.string.player_speed_increase),
+                        enabled = hundredths < 300,
+                        onClick = { commitHundredths(hundredths + 5) },
+                    )
+                }
+
+                SharedThinSlider(
+                    value = (hundredths.coerceIn(50, 200)) / 100f,
+                    valueRange = 0.5f..2.0f,
+                    steps = 29,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 20f).roundToInt() * 5).coerceIn(50, 200)
+                        commitHundredths(snapped)
+                    },
+                    label = stringResource(Res.string.player_speed),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    listOf("0.5×", "1.0×", "1.5×", "2.0×").forEach { tick ->
+                        Text(
+                            text = tick, // ui-text: data
+                            style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2×3 preset grid (`ui.md` §6.2)
+        val presets = listOf(80, 100, 120, 125, 150, 200)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { preset ->
+                        val selected = hundredths == preset
+                        val bg = animateSharedColor(
+                            if (selected) scheme.primaryContainer else palette.raisedSurface,
+                            label = "speedPresetBg",
+                        )
+                        val fg = animateSharedColor(
+                            if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                            label = "speedPresetFg",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(bg)
+                                .sharedPressable(
+                                    hoverShape = RoundedCornerShape(15.dp),
+                                    role = Role.RadioButton,
+                                    onClick = { commitHundredths(preset) },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.player_speed_value, formatSpeedTag(preset / 100f)),
+                                style = MaterialTheme.typography.labelLarge.sharedTabular(),
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = fg,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 1:1 Sleep timer panel (`ui.md` §6.2 & `PlayerSleepSheet.kt`): active banner, 2×3 cards, 1–120 min custom bar. */
+@Composable
+private fun PlayerSleepPanel(
+    sleepTimer: io.github.marckuku.listentime.core.media.SleepTimerState,
+    isSong: Boolean,
+    initialCustomMinutes: Int,
+    onStartMinutes: (Int) -> Unit,
+    onExtendFiveMin: () -> Unit,
+    onStopAtItemEnd: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    var customMinutes by rememberSaveable { mutableIntStateOf(initialCustomMinutes.coerceIn(1, 120)) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.player_sleep),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+
+        if (sleepTimer.active) {
+            val bannerBg = scheme.primaryContainer.copy(alpha = 0.55f).compositeOver(palette.cardSurface)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = bannerBg,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        SharedIcons.Filled.Timer,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val statusLabel = if (sleepTimer.atEpisodeEnd) {
+                            stringResource(
+                                if (isSong) Res.string.music_sleep_status_song_end else Res.string.player_sleep_status_episode_end,
+                            )
+                        } else {
+                            stringResource(
+                                Res.string.player_sleep_remaining,
+                                formatDockTime(sleepTimer.remainingMs ?: 0L),
+                            )
+                        }
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.bodyMedium.sharedTabular(),
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(Res.string.player_sleep_auto_pause),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!sleepTimer.atEpisodeEnd) {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.player_sleep_add_five),
+                            neutral = true,
+                            onClick = onExtendFiveMin,
+                        )
+                    }
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.player_sleep_off_short),
+                        danger = true,
+                        onClick = onCancel,
+                    )
+                }
+            }
+        }
+
+        // 2×3 preset cards (`ui.md` §6.2)
+        val presets = listOf(15, 30, 45, 60, 90)
+        val unitLabel = stringResource(Res.string.player_sleep_unit_minutes)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.take(3).forEach { mins ->
+                    SleepPresetCard(
+                        number = mins.toString(),
+                        unit = unitLabel,
+                        onClick = { onStartMinutes(mins) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.drop(3).forEach { mins ->
+                    SleepPresetCard(
+                        number = mins.toString(),
+                        unit = unitLabel,
+                        onClick = { onStartMinutes(mins) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                val endSelected = sleepTimer.active && sleepTimer.atEpisodeEnd
+                val endBg = animateSharedColor(
+                    if (endSelected) scheme.primaryContainer else palette.raisedSurface,
+                    label = "sleepEndBg",
+                )
+                val endFg = animateSharedColor(
+                    if (endSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                    label = "sleepEndFg",
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 66.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(endBg)
+                        .sharedPressable(
+                            hoverShape = RoundedCornerShape(16.dp),
+                            role = Role.Button,
+                            onClick = onStopAtItemEnd,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(SharedIcons.Outlined.Bedtime, contentDescription = null, tint = endFg, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = stringResource(
+                            if (isSong) Res.string.music_sleep_song_end else Res.string.player_sleep_preset_episode_end,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = endFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Custom 1–120 min stepper + Start bar (`ui.md` §6.2)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = palette.raisedSurface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.player_sleep_custom),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                TactileIconStepButton(
+                    icon = SharedIcons.Filled.Remove,
+                    contentDescription = stringResource(Res.string.player_sleep_custom_decrease),
+                    enabled = customMinutes > 1,
+                    onClick = { customMinutes = (customMinutes - 5).coerceAtLeast(1) },
+                )
+                Text(
+                    text = "$customMinutes $unitLabel", // ui-text: data
+                    style = MaterialTheme.typography.labelLarge.sharedTabular(),
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    modifier = Modifier.widthIn(min = 52.dp),
+                    textAlign = TextAlign.Center,
+                )
+                TactileIconStepButton(
+                    icon = SharedIcons.Outlined.Add,
+                    contentDescription = stringResource(Res.string.player_sleep_custom_increase),
+                    enabled = customMinutes < 120,
+                    onClick = { customMinutes = (customMinutes + 5).coerceAtMost(120) },
+                )
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.player_sleep_start_short),
+                    primary = true,
+                    onClick = { onStartMinutes(customMinutes) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepPresetCard(
+    number: String,
+    unit: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    Column(
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.raisedSurface)
+            .sharedPressable(hoverShape = RoundedCornerShape(16.dp), role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = number, // ui-text: data
+            fontSize = 20.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge.sharedTabular(),
+            color = scheme.onSurface,
+        )
+        Text(
+            text = unit,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun TactileStepPill(
+    label: String,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    Box(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.42f)
+            .clip(CircleShape)
+            .background(palette.softSurface)
+            .sharedPressable(
+                enabled = enabled,
+                hoverShape = CircleShape,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            )
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.sharedTabular(),
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun TactileIconStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .alpha(if (enabled) 1f else 0.38f)
+            .clip(CircleShape)
+            .background(palette.softSurface)
+            .sharedPressable(
+                enabled = enabled,
+                hoverShape = CircleShape,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** 1:1 Audiobook & Music Queue panel (`ui.md` §6.2): opens directly at current item, separates album vs song queues. */
+@Composable
+private fun PlayerQueuePanel(
+    content: SharedPlaybackContent,
+    playMode: MusicPlayMode,
+    onCyclePlayMode: () -> Unit,
+    onSelectQueueIndex: (Int) -> Unit,
+    onRemoveQueueIndex: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onAddSongToSheet: (MusicItem) -> Unit,
+    onRequestClearQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val queueSize = when (content) {
+        is SharedPlaybackContent.Episode -> content.queue.size
+        is SharedPlaybackContent.Song -> content.queue.size
+    }
+    val currentIdx = when (content) {
+        is SharedPlaybackContent.Episode -> content.index
+        is SharedPlaybackContent.Song -> content.index
+    }
+    val queueListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (currentIdx - 1).coerceAtLeast(0),
+    )
+
+    Column(modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (content is SharedPlaybackContent.Song) {
+                val modeIcon = when (playMode) {
+                    MusicPlayMode.Queue -> SharedIcons.Outlined.Repeat
+                    MusicPlayMode.Shuffle -> SharedIcons.Outlined.Shuffle
+                    MusicPlayMode.Single -> SharedIcons.Outlined.RepeatOne
+                }
+                val modeLabel = stringResource(
+                    when (playMode) {
+                        MusicPlayMode.Queue -> Res.string.music_mode_queue
+                        MusicPlayMode.Shuffle -> Res.string.music_mode_shuffle
+                        MusicPlayMode.Single -> Res.string.music_mode_single
+                    },
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .sharedPressable(hoverShape = CircleShape, role = Role.Button, onClick = onCyclePlayMode)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(modeIcon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = modeLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = pluralStringResource(Res.plurals.music_song_count, queueSize, queueSize),
+                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Text(
+                    text = stringResource(Res.string.player_queue),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = queueSize.toString(), // ui-text: data
+                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            PlayerStageIconAction(
+                icon = SharedIcons.Outlined.MyLocation,
+                contentDescription = stringResource(Res.string.player_queue_locate),
+                enabled = currentIdx >= 0,
+                tint = if (currentIdx >= 0) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                buttonSize = 34.dp,
+                iconSize = 18.dp,
+                onClick = {
+                    if (currentIdx >= 0) {
+                        scope.launch {
+                            queueListState.animateScrollToItem((currentIdx - 1).coerceAtLeast(0))
+                        }
+                    }
+                },
+            )
+            if (content is SharedPlaybackContent.Song) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.music_queue_clear),
+                    danger = true,
+                    enabled = queueSize > 0,
+                    onClick = onRequestClearQueue,
+                )
+            }
+        }
+
+        when (content) {
+            is SharedPlaybackContent.Episode -> LazyColumn(
+                state = queueListState,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                itemsIndexed(content.queue, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                    SharedEpisodeRow(
+                        track = track,
+                        indexLabel = (track.orderNo ?: track.episode ?: (idx + 1)).toString(),
+                        isCurrent = idx == content.index,
+                        onClick = { onSelectQueueIndex(idx) },
+                    )
+                }
+            }
+            is SharedPlaybackContent.Song -> LazyColumn(
+                state = queueListState,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                itemsIndexed(content.queue, key = { idx, s -> "${s.key}-$idx" }) { idx, song ->
+                    SharedMusicQueueRow(
+                        song = song,
+                        index = idx,
+                        isCurrent = idx == content.index,
+                        canMoveUp = idx > 0,
+                        canMoveDown = idx < content.queue.lastIndex,
+                        onClick = { onSelectQueueIndex(idx) },
+                        onMoveUp = { onMoveQueueItem(idx, idx - 1) },
+                        onMoveDown = { onMoveQueueItem(idx, idx + 1) },
+                        onRemove = { onRemoveQueueIndex(idx) },
+                        onAddToSheet = { onAddSongToSheet(song) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Dedicated Music Queue row (`ui.md` §6.2 & `MusicQueueSheet.kt`): 38dp square cover, `SharedPlayingBars`, right-click Add to playlist. */
+@Composable
+private fun SharedMusicQueueRow(
+    song: MusicItem,
+    index: Int,
+    isCurrent: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onClick: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
+    onAddToSheet: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var contextMenuOpen by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth()) {
+        Box {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSecondaryClick { contextMenuOpen = true }
+                    .sharedQuietClickable(
+                        hoverShape = RoundedCornerShape(12.dp),
+                        onLongClick = { contextMenuOpen = true },
+                        onClick = onClick,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(modifier = Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                    if (isCurrent) {
+                        SharedPlayingBars(modifier = Modifier.size(SharedPlayingMarkSize))
+                    } else {
+                        Text(
+                            text = (index + 1).toString(), // ui-text: data
+                            style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                SharedArtworkImage(
+                    url = song.artwork,
+                    shape = RoundedCornerShape(9.dp),
+                    fallbackIcon = SharedIcons.Outlined.MusicNote,
+                    modifier = Modifier.size(38.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isCurrent) scheme.primary else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (song.artist.isNotBlank()) {
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                QueueRowControls(
+                    canMoveUp = canMoveUp,
+                    canMoveDown = canMoveDown,
+                    onMoveUp = onMoveUp,
+                    onMoveDown = onMoveDown,
+                    onRemove = onRemove,
+                )
+            }
+            SharedMenu(expanded = contextMenuOpen, onDismissRequest = { contextMenuOpen = false }) {
+                SharedMenuItem(
+                    text = stringResource(Res.string.music_add_to_sheet),
+                    icon = SharedIcons.Outlined.PlaylistAdd,
+                    onClick = {
+                        contextMenuOpen = false
+                        onAddToSheet()
+                    },
+                )
+                SharedMenuItem(
+                    text = stringResource(Res.string.music_queue_remove),
+                    icon = SharedIcons.Outlined.Close,
+                    destructive = true,
+                    onClick = {
+                        contextMenuOpen = false
+                        onRemove()
+                    },
+                )
+            }
+        }
+        SharedMediaHairlineDivider(startIndent = 82.dp)
     }
 }
 
@@ -1241,28 +2422,34 @@ private fun QueueRowControls(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(28.dp)) {
-            Icon(
-                SharedIcons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(Res.string.music_queue_move_up),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(28.dp)) {
-            Icon(
-                SharedIcons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(Res.string.music_queue_move_down),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
-            Icon(
-                SharedIcons.Outlined.Close,
-                contentDescription = stringResource(Res.string.music_queue_remove),
-                modifier = Modifier.size(15.dp),
-            )
-        }
+        PlayerStageIconAction(
+            icon = SharedIcons.Filled.KeyboardArrowUp,
+            contentDescription = stringResource(Res.string.music_queue_move_up),
+            enabled = canMoveUp,
+            tint = if (canMoveUp) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.28f),
+            buttonSize = 28.dp,
+            iconSize = 16.dp,
+            onClick = onMoveUp,
+        )
+        PlayerStageIconAction(
+            icon = SharedIcons.Filled.KeyboardArrowDown,
+            contentDescription = stringResource(Res.string.music_queue_move_down),
+            enabled = canMoveDown,
+            tint = if (canMoveDown) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.28f),
+            buttonSize = 28.dp,
+            iconSize = 16.dp,
+            onClick = onMoveDown,
+        )
+        PlayerStageIconAction(
+            icon = SharedIcons.Outlined.Close,
+            contentDescription = stringResource(Res.string.music_queue_remove),
+            tint = scheme.onSurfaceVariant,
+            buttonSize = 28.dp,
+            iconSize = 15.dp,
+            onClick = onRemove,
+        )
     }
 }
 
@@ -1272,19 +2459,23 @@ private fun PlayerProgressSection(
     progressFlow: StateFlow<SharedPlaybackProgress>,
     onSeekTo: (Long) -> Unit,
 ) {
-    val live by progressFlow.collectAsState()
+    val renderingPaused = LocalSharedRenderingPaused.current
+    val live = if (!renderingPaused) progressFlow.collectAsState().value else progressFlow.value
     var draggingRatio by remember { mutableStateOf<Float?>(null) }
     val durationMs = live.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
     val ratio = draggingRatio ?: if (durationMs > 0L) {
         (live.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
     val previewMs = (ratio * durationMs).toLong()
+    val posLabel = formatDockTime(previewMs)
+    val durLabel = formatDockTime(durationMs)
 
     Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
         SharedSeekBar(
             value = ratio,
             enabled = durationMs > 0L,
             compact = false,
+            stateDescriptionText = "$posLabel / $durLabel",
             onValueChange = { draggingRatio = it },
             onValueChangeFinished = {
                 draggingRatio?.let { targetRatio ->
@@ -1292,16 +2483,17 @@ private fun PlayerProgressSection(
                 }
                 draggingRatio = null
             },
+            onValueChangeCancelled = { draggingRatio = null },
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                text = formatDockTime(previewMs),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                text = posLabel,
+                style = MaterialTheme.typography.labelSmall.sharedTabular(),
                 color = if (draggingRatio != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = formatDockTime(durationMs),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                text = durLabel,
+                style = MaterialTheme.typography.labelSmall.sharedTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1312,10 +2504,17 @@ private fun PlayerProgressSection(
 private fun PlayerLiveLyricPreview(
     state: SharedNowPlayingState,
     progressFlow: StateFlow<SharedPlaybackProgress>,
-    onOpenLyrics: () -> Unit,
+    onOpen: () -> Unit,
 ) {
-    val live by progressFlow.collectAsState()
-    val line = state.activeLyricLine(live.positionMs)
+    val renderingPaused = LocalSharedRenderingPaused.current
+    val lineFlow = remember(state) {
+        progressFlow.map { state.activeLyricLine(it.positionMs) }.distinctUntilChanged()
+    }
+    val line = if (!renderingPaused) {
+        lineFlow.collectAsState(initial = state.activeLyricLine(progressFlow.value.positionMs)).value
+    } else {
+        state.activeLyricLine(progressFlow.value.positionMs)
+    }
     if (line.isNotBlank()) {
         Spacer(Modifier.height(8.dp))
         Text(
@@ -1326,16 +2525,14 @@ private fun PlayerLiveLyricPreview(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .widthIn(max = 420.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onOpenLyrics,
-                ),
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .sharedQuietClickable(onClick = onOpen),
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlayerLyricsList(
     state: SharedNowPlayingState,
@@ -1344,77 +2541,127 @@ private fun PlayerLyricsList(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val live by progressFlow.collectAsState()
+    val renderingPaused = LocalSharedRenderingPaused.current
+    val animated = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val activeIndex = state.activeLyricIndex(live.positionMs)
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0) {
-            val target = (activeIndex - 3).coerceAtLeast(0)
-            listState.animateScrollToItem(target)
+    val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    var userHoldAutoScroll by remember { mutableStateOf(false) }
+
+    val activeIndexFlow = remember(state) {
+        progressFlow.map { state.activeLyricIndex(it.positionMs) }.distinctUntilChanged()
+    }
+    val activeIndex = if (!renderingPaused) {
+        activeIndexFlow.collectAsState(initial = state.activeLyricIndex(progressFlow.value.positionMs)).value
+    } else {
+        state.activeLyricIndex(progressFlow.value.positionMs)
+    }
+
+    LaunchedEffect(isDragged) {
+        if (isDragged) {
+            userHoldAutoScroll = true
+        } else if (userHoldAutoScroll) {
+            delay(3200)
+            userHoldAutoScroll = false
         }
     }
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier,
-    ) {
-        itemsIndexed(state.lyrics) { idx, line ->
-            val isCurrentLine = idx == activeIndex
-            val transText = if (showTranslations && state.translations.isNotEmpty()) {
-                val tIdx = findActiveLyricIndex(state.translations, line.timeMs)
-                tIdx.takeIf {
-                    it in state.translations.indices &&
-                        kotlin.math.abs(state.translations[it].timeMs - line.timeMs) <= 800L
-                }?.let { state.translations[it].text }
-            } else null
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onSeekTo(line.timeMs) }
-                    .padding(vertical = 2.dp),
-            ) {
-                Text(
-                    text = line.text,
-                    style = if (isCurrentLine) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isCurrentLine) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isCurrentLine) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-                    },
-                )
-                if (!transText.isNullOrBlank()) {
-                    Text(
-                        text = transText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isCurrentLine) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
-                        },
-                    )
-                }
+
+    LaunchedEffect(activeIndex, userHoldAutoScroll, renderingPaused) {
+        if (!renderingPaused && !userHoldAutoScroll && activeIndex >= 0) {
+            val target = (activeIndex - 3).coerceAtLeast(0)
+            if (animated) {
+                listState.animateScrollToItem(target)
+            } else {
+                listState.scrollToItem(target)
             }
         }
     }
-}
 
-@Composable
-private fun PlayerBookmarksHost(
-    episode: SharedPlaybackContent.Episode,
-    progressFlow: StateFlow<SharedPlaybackProgress>,
-    graph: AppGraph,
-    onJumpToMs: (Long) -> Unit,
-) {
-    val live by progressFlow.collectAsState()
-    SharedBookmarksPanel(
-        episode = episode,
-        positionMs = live.positionMs,
-        graph = graph,
-        onJumpToMs = onJumpToMs,
-    )
+    Box(modifier = modifier) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(state.lyrics, key = { idx, line -> "${line.timeMs}-$idx" }) { idx, line ->
+                val isCurrentLine = state.hasTimedLyrics && idx == activeIndex
+                val distance = if (activeIndex >= 0 && state.hasTimedLyrics) abs(idx - activeIndex) else 0
+                val lineAlpha = when {
+                    isCurrentLine -> 1f
+                    !state.hasTimedLyrics -> 0.88f
+                    distance == 1 -> 0.72f
+                    distance == 2 -> 0.56f
+                    else -> 0.42f
+                }
+                val transText = if (showTranslations && state.translations.isNotEmpty()) {
+                    val tIdx = findActiveLyricIndex(state.translations, line.timeMs)
+                    tIdx.takeIf {
+                        it in state.translations.indices &&
+                            abs(state.translations[it].timeMs - line.timeMs) <= 800L
+                    }?.let { state.translations[it].text }
+                } else null
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .sharedQuietClickable(
+                            enabled = state.hasTimedLyrics,
+                            hoverShape = RoundedCornerShape(10.dp),
+                        ) {
+                            userHoldAutoScroll = false
+                            onSeekTo(line.timeMs)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = line.text,
+                        style = if (isCurrentLine) {
+                            MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 27.sp)
+                        } else {
+                            MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp)
+                        },
+                        fontWeight = if (isCurrentLine) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isCurrentLine) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = lineAlpha)
+                        },
+                    )
+                    if (!transText.isNullOrBlank()) {
+                        Text(
+                            text = transText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isCurrentLine) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = (lineAlpha * 0.85f).coerceAtLeast(0.32f))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = userHoldAutoScroll && activeIndex >= 0 && state.hasTimedLyrics,
+            enter = if (animated) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
+            exit = if (animated) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        ) {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.player_lyric_back_to_current),
+                primary = true,
+                onClick = {
+                    userHoldAutoScroll = false
+                    scope.launch {
+                        val target = (activeIndex - 3).coerceAtLeast(0)
+                        if (animated) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+                    }
+                },
+            )
+        }
+    }
 }

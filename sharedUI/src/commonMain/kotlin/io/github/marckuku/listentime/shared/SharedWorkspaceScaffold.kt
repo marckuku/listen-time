@@ -12,6 +12,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -77,11 +80,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -110,6 +115,7 @@ import io.github.marckuku.listentime.shared.generated.resources.nav_rail_expand
 import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
+import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.SharedXmSwap
 import kotlinx.coroutines.flow.StateFlow
 import io.github.marckuku.listentime.shared.ui.animateSharedColor
@@ -141,6 +147,7 @@ data class SharedNavItem(
 
 /** Snapshot rendered by [SharedWidePlaybackDock] on `≥840dp` tablet and desktop windows. */
 data class WideDockState(
+    val trackId: String = "",
     val title: String,
     val subtitle: String,
     val isPlaying: Boolean,
@@ -1168,7 +1175,11 @@ fun SharedFloatingBottomBar(
     }
 }
 
-/** Static Liquid Glass floating compact mini player bar for `<840dp` windows. */
+/**
+ * Static Liquid Glass floating compact mini player bar for `<840dp` windows (`ui.md` §4.1 & §5):
+ * 58dp height, 24dp radius, 42dp artwork, 2.2dp circular progress ring on the play button (hidden when duration is 0),
+ * swipe-up to expand fullscreen player, and horizontal swipe to switch track/episode.
+ */
 @Composable
 fun SharedCompactMiniPlayer(
     state: WideDockState,
@@ -1178,31 +1189,70 @@ fun SharedCompactMiniPlayer(
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     progressFlow: StateFlow<SharedPlaybackProgress>? = null,
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+    trailingIcon: ImageVector = SharedIcons.Outlined.QueueMusic,
+    trailingContentDescription: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(24.dp)
     val container = if (isDark) Color(0xEC1B1F25) else Color(0xF2FFFFFF)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.55f)
     val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+    val resolvedTrailingDesc = trailingContentDescription ?: stringResource(Res.string.player_queue)
+
+    val swipeModifier = Modifier
+        .pointerInput(onOpenPlayer) {
+            var draggedY = 0f
+            detectVerticalDragGestures(
+                onDragStart = { draggedY = 0f },
+                onDragEnd = {
+                    if (draggedY < -48f) onOpenPlayer()
+                    draggedY = 0f
+                },
+                onDragCancel = { draggedY = 0f },
+            ) { _, dragAmount ->
+                draggedY += dragAmount
+            }
+        }
+        .pointerInput(onPrevious, onNext, state.canPrevious, state.canNext) {
+            if (onPrevious == null && onNext == null) return@pointerInput
+            var draggedX = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { draggedX = 0f },
+                onDragEnd = {
+                    if (draggedX < -56f && state.canNext) {
+                        onNext?.invoke()
+                    } else if (draggedX > 56f && state.canPrevious) {
+                        onPrevious?.invoke()
+                    }
+                    draggedX = 0f
+                },
+                onDragCancel = { draggedX = 0f },
+            ) { _, dragAmount ->
+                draggedX += dragAmount
+            }
+        }
 
     Surface(
         modifier = modifier
             .widthIn(max = 520.dp)
             .fillMaxWidth()
-            .height(54.dp)
-            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = isDark),
+            .height(58.dp)
+            .xmShadow(XmShadowLevel.Floating, shape, darkOverride = isDark)
+            .then(swipeModifier),
         shape = shape,
         color = container,
         shadowElevation = 0.dp,
         border = BorderStroke(0.5.dp, borderColor),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {
                     drawContent()
-                    val inset = 20.dp.toPx().coerceAtMost(size.width / 4f)
+                    val inset = 22.dp.toPx().coerceAtMost(size.width / 4f)
                     val y = 0.75.dp.toPx()
                     drawLine(
                         color = topRim,
@@ -1210,94 +1260,137 @@ fun SharedCompactMiniPlayer(
                         end = Offset(size.width - inset, y),
                         strokeWidth = 1.dp.toPx(),
                     )
-                },
+                }
+                .sharedPressable(onClick = onOpenPlayer)
+                .padding(start = 9.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .sharedPressable(onClick = onOpenPlayer)
-                    .padding(start = 8.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                artwork()
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            artwork()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = state.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.subtitle.isNotBlank()) {
                     Text(
-                        text = state.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
+                        text = state.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (state.subtitle.isNotBlank()) {
-                        Text(
-                            text = state.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
-                    if (state.isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.primary,
-                        )
-                    } else {
-                        SharedXmSwap(target = state.isPlaying) { playing ->
-                            Icon(
-                                imageVector = if (playing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (playing) Res.string.action_pause else Res.string.action_play,
-                                ),
-                                modifier = Modifier.size(22.dp),
-                                tint = colors.primary,
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = SharedIcons.Outlined.QueueMusic,
-                        contentDescription = stringResource(Res.string.player_queue),
-                        modifier = Modifier.size(20.dp),
-                        tint = colors.onSurfaceVariant,
-                    )
                 }
             }
-            CompactMiniProgressBar(
+            CompactMiniPlayButton(
+                isPlaying = state.isPlaying,
+                isBusy = state.isBusy,
                 fallbackProgress = state.progress,
+                fallbackDurationMs = state.durationMs,
                 progressFlow = progressFlow,
+                onClick = onTogglePlay,
             )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .sharedPressable(
+                        hoverShape = CircleShape,
+                        role = Role.Button,
+                        onClickLabel = resolvedTrailingDesc,
+                        onClick = onOpenQueue,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = resolvedTrailingDesc,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun CompactMiniProgressBar(
+private fun CompactMiniPlayButton(
+    isPlaying: Boolean,
+    isBusy: Boolean,
     fallbackProgress: Float,
+    fallbackDurationMs: Long,
     progressFlow: StateFlow<SharedPlaybackProgress>?,
+    onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val liveProgress = progressFlow?.collectAsState()?.value
-    val ratio = (liveProgress?.ratio ?: fallbackProgress).coerceIn(0f, 1f)
-    LinearProgressIndicator(
-        progress = { ratio },
-        modifier = Modifier.fillMaxWidth().height(2.dp),
-        color = colors.primary,
-        trackColor = colors.outlineVariant.copy(alpha = 0.25f),
-        drawStopIndicator = {},
-    )
+    val renderingPaused = LocalSharedRenderingPaused.current
+    val live = if (!renderingPaused) progressFlow?.collectAsState()?.value else progressFlow?.value
+    val durationMs = live?.durationMs?.takeIf { it > 0L } ?: fallbackDurationMs
+    val hasProgress = durationMs > 0L || (progressFlow == null && fallbackProgress > 0f)
+    val ratio = (live?.ratio ?: fallbackProgress).coerceIn(0f, 1f)
+    val playDesc = stringResource(if (isPlaying) Res.string.action_pause else Res.string.action_play)
+
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .sharedPressable(
+                hoverShape = CircleShape,
+                role = Role.Button,
+                onClickLabel = playDesc,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (hasProgress && !isBusy) {
+            val trackColor = colors.outlineVariant.copy(alpha = 0.32f)
+            val activeColor = colors.primary
+            Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                drawArc(
+                    color = trackColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = stroke,
+                )
+                if (ratio > 0.001f) {
+                    drawArc(
+                        color = activeColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * ratio,
+                        useCenter = false,
+                        style = stroke,
+                    )
+                }
+            }
+        }
+        if (isBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = colors.primary,
+            )
+        } else {
+            SharedXmSwap(target = isPlaying) { playing ->
+                Icon(
+                    imageVector = if (playing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                    contentDescription = playDesc,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.primary,
+                )
+            }
+        }
+    }
 }
 
 /**
- * Three-zone static Liquid Glass bottom playback dock for `≥840dp` tablet and desktop windows:
- * left artwork + title/subtitle, center previous/play-pause/next + slim progress & tabular time,
+ * Three-zone static Liquid Glass bottom playback dock for `≥840dp` tablet and desktop windows (`desktop.md` §5.1):
+ * left artwork + title/clickable subtitle, center previous/play-pause/next + slim progress & tabular time,
  * right queue + expand fullscreen trigger. Strictly static surface + 1px top specular rim (no real-time blur).
  */
 @Composable
@@ -1312,6 +1405,7 @@ fun SharedWidePlaybackDock(
     modifier: Modifier = Modifier,
     progressFlow: StateFlow<SharedPlaybackProgress>? = null,
     onSeekTo: ((Long) -> Unit)? = null,
+    onOpenSubtitle: (() -> Unit)? = null,
     leadingExtra: (@Composable () -> Unit)? = null,
     centerLeftAction: (@Composable () -> Unit)? = null,
     centerRightAction: (@Composable () -> Unit)? = null,
@@ -1326,9 +1420,9 @@ fun SharedWidePlaybackDock(
 
     Surface(
         modifier = modifier
-            .widthIn(max = 980.dp)
+            .widthIn(max = 940.dp)
             .fillMaxWidth()
-            .heightIn(min = 70.dp)
+            .heightIn(min = 72.dp)
             .xmShadow(XmShadowLevel.Floating, WideDockShape, darkOverride = isDark),
         shape = WideDockShape,
         color = container,
@@ -1363,36 +1457,46 @@ fun SharedWidePlaybackDock(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .sharedPressable(
-                                onClick = onOpenPlayer,
-                                hoverShape = RoundedCornerShape(14.dp),
-                            )
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .clip(RoundedCornerShape(13.dp))
+                            .sharedPressable(onClick = onOpenPlayer, hoverShape = RoundedCornerShape(13.dp)),
                     ) {
                         artwork()
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = state.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .sharedPressable(onClick = onOpenPlayer, hoverShape = RoundedCornerShape(6.dp))
+                                .padding(horizontal = 2.dp),
+                        )
+                        if (state.subtitle.isNotBlank()) {
+                            val subHover = remember { MutableInteractionSource() }
+                            val subHovered by subHover.collectIsHoveredAsState()
+                            val subColor = animateSharedColor(
+                                if (subHovered && onOpenSubtitle != null) colors.primary else colors.onSurfaceVariant,
+                                label = "dockSubColor",
+                            )
                             Text(
-                                text = state.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface,
+                                text = state.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .then(if (onOpenSubtitle != null) Modifier.hoverable(subHover) else Modifier)
+                                    .sharedPressable(
+                                        onClick = onOpenSubtitle ?: onOpenPlayer,
+                                        hoverShape = RoundedCornerShape(6.dp),
+                                    )
+                                    .padding(horizontal = 2.dp),
                             )
-                            if (state.subtitle.isNotBlank()) {
-                                Text(
-                                    text = state.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
                     leadingExtra?.invoke()
@@ -1408,14 +1512,15 @@ fun SharedWidePlaybackDock(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         centerLeftAction?.invoke()
-                        IconButton(onClick = onPrevious, enabled = state.canPrevious, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                imageVector = SharedIcons.Filled.SkipPrevious,
-                                contentDescription = stringResource(Res.string.music_previous),
-                                modifier = Modifier.size(20.dp),
-                                tint = if (state.canPrevious) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
-                            )
-                        }
+                        DockQuietIconButton(
+                            icon = SharedIcons.Filled.SkipPrevious,
+                            contentDescription = stringResource(Res.string.music_previous),
+                            enabled = state.canPrevious,
+                            tint = if (state.canPrevious) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                            size = 34.dp,
+                            iconSize = 20.dp,
+                            onClick = onPrevious,
+                        )
                         Surface(
                             shape = CircleShape,
                             color = colors.primary,
@@ -1444,19 +1549,20 @@ fun SharedWidePlaybackDock(
                                 }
                             }
                         }
-                        IconButton(onClick = onNext, enabled = state.canNext, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                imageVector = SharedIcons.Filled.SkipNext,
-                                contentDescription = stringResource(Res.string.music_next),
-                                modifier = Modifier.size(20.dp),
-                                tint = if (state.canNext) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
-                            )
-                        }
+                        DockQuietIconButton(
+                            icon = SharedIcons.Filled.SkipNext,
+                            contentDescription = stringResource(Res.string.music_next),
+                            enabled = state.canNext,
+                            tint = if (state.canNext) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                            size = 34.dp,
+                            iconSize = 20.dp,
+                            onClick = onNext,
+                        )
                         centerRightAction?.invoke()
                     }
 
                     WideDockProgressRow(
-                        trackKey = state.title,
+                        trackKey = state.trackId.ifBlank { state.title },
                         fallbackPositionMs = state.positionMs,
                         fallbackDurationMs = state.durationMs,
                         fallbackProgress = state.progress,
@@ -1474,26 +1580,58 @@ fun SharedWidePlaybackDock(
                 ) {
                     trailingExtra?.invoke()
                     if (showQueueButton) {
-                        IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = SharedIcons.Outlined.QueueMusic,
-                                contentDescription = stringResource(Res.string.player_queue),
-                                modifier = Modifier.size(20.dp),
-                                tint = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    IconButton(onClick = onOpenPlayer, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = SharedIcons.Filled.KeyboardArrowUp,
-                            contentDescription = stringResource(Res.string.player_open),
-                            modifier = Modifier.size(22.dp),
+                        DockQuietIconButton(
+                            icon = SharedIcons.Outlined.QueueMusic,
+                            contentDescription = stringResource(Res.string.player_queue),
                             tint = colors.onSurfaceVariant,
+                            size = 36.dp,
+                            iconSize = 20.dp,
+                            onClick = onOpenQueue,
                         )
                     }
+                    DockQuietIconButton(
+                        icon = SharedIcons.Filled.KeyboardArrowUp,
+                        contentDescription = stringResource(Res.string.player_open),
+                        tint = colors.onSurfaceVariant,
+                        size = 36.dp,
+                        iconSize = 22.dp,
+                        onClick = onOpenPlayer,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DockQuietIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    size: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .sharedPressable(
+                enabled = enabled,
+                hoverShape = CircleShape,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(iconSize),
+            tint = tint,
+        )
     }
 }
 
@@ -1521,13 +1659,20 @@ private fun WideDockProgressRow(
     onSeekTo: ((Long) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
+    val renderingPaused = LocalSharedRenderingPaused.current
     var draggingRatio by remember(trackKey) { mutableStateOf<Float?>(null) }
-    val live = progressFlow?.collectAsState()?.value
+    val live = if (!renderingPaused) progressFlow?.collectAsState()?.value else progressFlow?.value
     val durationMs = live?.durationMs?.takeIf { it > 0L } ?: fallbackDurationMs
     val positionMs = live?.positionMs ?: fallbackPositionMs
     val liveRatio = live?.ratio ?: fallbackProgress
     val shownRatio = draggingRatio ?: liveRatio.coerceIn(0f, 1f)
     val shownPosMs = draggingRatio?.let { (it * durationMs).toLong() } ?: positionMs
+    val posLabel = leadingTextOverride ?: formatDockTime(shownPosMs)
+    val durLabel = trailingTextOverride ?: formatDockTime(durationMs)
+    val posColor = animateSharedColor(
+        if (draggingRatio != null) colors.primary else colors.onSurfaceVariant,
+        label = "wideDockPosColor",
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1535,9 +1680,9 @@ private fun WideDockProgressRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = leadingTextOverride ?: formatDockTime(shownPosMs),
+            text = posLabel,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = colors.onSurfaceVariant,
+            color = posColor,
             maxLines = 1,
         )
         if (onSeekTo != null) {
@@ -1545,6 +1690,7 @@ private fun WideDockProgressRow(
                 value = shownRatio,
                 enabled = durationMs > 0L,
                 compact = true,
+                stateDescriptionText = "$posLabel / $durLabel",
                 onValueChange = { draggingRatio = it },
                 onValueChangeFinished = {
                     draggingRatio?.let { target ->
@@ -1552,6 +1698,7 @@ private fun WideDockProgressRow(
                     }
                     draggingRatio = null
                 },
+                onValueChangeCancelled = { draggingRatio = null },
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -1567,7 +1714,7 @@ private fun WideDockProgressRow(
             )
         }
         Text(
-            text = trailingTextOverride ?: formatDockTime(durationMs),
+            text = durLabel,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = colors.onSurfaceVariant,
             maxLines = 1,

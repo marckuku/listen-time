@@ -1722,7 +1722,7 @@
     <string name="desktop_lyrics_title">Desktop lyrics</string>
     <string name="desktop_lyrics_summary">Floating always-on-top lyrics and live transcript</string>
     <string name="desktop_lyrics_empty">No active lyrics or transcript</string>
-    <string name="desktop_lyrics_lock_hint">Locked · Click-through active</string>
+    <string name="desktop_lyrics_lock_hint">Locked · Unlock from tray, Desktop settings, or Cmd/Ctrl+Shift+U</string>
     <string name="desktop_lyrics_font_smaller">Smaller lyrics</string>
     <string name="desktop_lyrics_font_larger">Larger lyrics</string>
     <string name="desktop_drop_hint">Drop plugins, book sources, local books, or backups to import</string>
@@ -1732,7 +1732,7 @@
     <string name="desktop_drop_backup_ready">Ready to preview backup: %1$s</string>
     <string name="desktop_drop_unsupported">Unsupported file: %1$s</string>
     <string name="desktop_shortcuts_title">Keyboard shortcuts</string>
-    <string name="desktop_shortcuts_summary">Space play/pause · Cmd/Ctrl+Arrows switch · Cmd/Ctrl+F search · Cmd/Ctrl+, settings</string>
+    <string name="desktop_shortcuts_summary">Space play/pause · Cmd/Ctrl+Arrows switch · Cmd/Ctrl+F search · Cmd/Ctrl+Shift+L lyrics · Cmd/Ctrl+Shift+U lock lyrics · Cmd/Ctrl+, settings</string>
     <string name="desktop_engine_status">Audio engine</string>
     <string name="desktop_engine_mac_avplayer">macOS AVPlayer</string>
     <string name="desktop_engine_libmpv">libmpv native audio</string>
@@ -1807,4 +1807,26 @@
     <string name="downloads_open_folder">Open folder</string>
     <string name="downloads_reveal_file">Show in folder</string>
     <string name="library_sheet_songs_empty">No songs in this playlist yet</string>
+    <string name="desktop_lyrics_locked_title">Lock lyrics (click-through)</string>
+    <string name="desktop_lyrics_locked_summary">Let mouse clicks pass through the floating lyrics window</string>
+    <string name="desktop_lyrics_font_size_title">Lyrics font size</string>
+    <string name="desktop_lyrics_show_translation">Show translation</string>
+    <string name="desktop_lyrics_show_translation_summary">Show translated line below synced lyrics when available</string>
+    <string name="desktop_lyrics_reset_position">Reset lyrics position</string>
+    <string name="desktop_lyrics_reset_position_done">Lyrics position reset</string>
+    <string name="action_load_more">Load more</string>
+    <string name="player_music_mute">Mute</string>
+    <string name="player_volume_decrease">Decrease volume</string>
+    <string name="player_volume_increase">Increase volume</string>
+    <string name="player_skip_decrease">Decrease seconds</string>
+    <string name="player_skip_increase">Increase seconds</string>
+    <string name="player_speed_decrease">Decrease speed</string>
+    <string name="player_speed_increase">Increase speed</string>
+    <string name="player_sleep_custom_decrease">Decrease minutes</string>
+    <string name="player_sleep_custom_increase">Increase minutes</string>
+    <string name="player_companion_toggle">Toggle side panel</string>
+    <string name="player_lyric_back_to_current">Current line</string>
+    <string name="music_comment_copy">Copy comment</string>
+    <string name="music_sheet_already_added">Already in this playlist</string>
+    <string name="music_quality_switch_failed">This quality isn\u2019t available; kept current quality</string>
 </resources>

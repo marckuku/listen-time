@@ -107,19 +107,31 @@ data class SharedNowPlayingState(
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val lyrics: List<LyricLine> = emptyList(),
     val translations: List<LyricLine> = emptyList(),
+    val lyricsLoading: Boolean = false,
     val errorCode: String? = null,
 ) {
     val isActive: Boolean get() = content != null
     val isPlaying: Boolean get() = phase == PlaybackPhase.Playing
     val isBusy: Boolean get() = phase == PlaybackPhase.Preparing || phase == PlaybackPhase.Buffering
 
-    fun activeLyricIndex(positionMs: Long): Int = findActiveLyricIndex(lyrics, positionMs)
+    /** True when [lyrics] carry real timestamps rather than plain untimed text (all `timeMs == 0`). */
+    val hasTimedLyrics: Boolean
+        get() = lyrics.any { it.timeMs > 0L }
+
+    fun activeLyricIndex(positionMs: Long): Int =
+        if (hasTimedLyrics) findActiveLyricIndex(lyrics, positionMs) else -1
+
     fun activeLyricLine(positionMs: Long): String =
         activeLyricIndex(positionMs).takeIf { it in lyrics.indices }?.let { lyrics[it].text }.orEmpty()
+
+    /** Matches a translation line within ±800ms of the currently active lyric line (never stale during interludes). */
     fun activeTranslationLine(positionMs: Long): String {
-        if (translations.isEmpty()) return ""
-        val idx = findActiveLyricIndex(translations, positionMs)
-        return idx.takeIf { it in translations.indices }?.let { translations[it].text }.orEmpty()
+        if (translations.isEmpty() || !hasTimedLyrics) return ""
+        val idx = activeLyricIndex(positionMs)
+        val active = lyrics.getOrNull(idx) ?: return ""
+        if (active.text.isBlank()) return ""
+        val match = translations.minByOrNull { kotlin.math.abs(it.timeMs - active.timeMs) } ?: return ""
+        return if (kotlin.math.abs(match.timeMs - active.timeMs) <= 800L) match.text else ""
     }
 
     val canPrevious: Boolean
@@ -138,7 +150,12 @@ data class SharedNowPlayingState(
 
     fun toWideDockState(): WideDockState? {
         val current = content ?: return null
+        val trackId = when (current) {
+            is SharedPlaybackContent.Episode -> "ep:${current.track.id}"
+            is SharedPlaybackContent.Song -> "song:${current.item.key}"
+        }
         return WideDockState(
+            trackId = trackId,
             title = current.title,
             subtitle = current.subtitle,
             isPlaying = isPlaying,
@@ -362,9 +379,11 @@ class SharedPlaybackCoordinator(
                 albumSkip = albumSkip,
                 lyrics = emptyList(),
                 translations = emptyList(),
+                lyricsLoading = false,
                 errorCode = null,
             )
         }
+        loadEpisodeTimedTranscript(track)
 
         playJob = scope.launch(Dispatchers.Default) {
             try {
@@ -462,6 +481,7 @@ class SharedPlaybackCoordinator(
                 albumSkip = AlbumSkip(),
                 lyrics = emptyList(),
                 translations = emptyList(),
+                lyricsLoading = true,
                 errorCode = null,
             )
         }
@@ -531,20 +551,72 @@ class SharedPlaybackCoordinator(
         }
     }
 
-    private fun loadLyricsForSong(song: MusicItem, resolverPlatform: String?) {
+    private fun loadEpisodeTimedTranscript(track: Track) {
         lyricJob?.cancel()
         lyricJob = scope.launch(Dispatchers.Default) {
-            val source = runCatching { graph.musicLyrics.lyric(song, resolverPlatform) }.getOrNull()
-            if (source == null || source.isEmpty) return@launch
-            val parsedMain = parseLrc(source.rawLrc)
-            val parsedTrans = parseLrc(source.translation)
+            val raw = runCatching { graph.transcript.manuscript(track.id) }.getOrNull().orEmpty()
+            if (raw.isBlank()) return@launch
+            val parsed = parseLrc(raw)
+            if (parsed.none { it.timeMs > 0L }) return@launch
             mutableState.update { cur ->
-                val active = cur.content as? SharedPlaybackContent.Song
-                if (active != null && active.item.isSame(song)) {
-                    cur.copy(lyrics = parsedMain, translations = parsedTrans)
+                val active = cur.content as? SharedPlaybackContent.Episode
+                if (active != null && active.track.id == track.id) {
+                    cur.copy(lyrics = parsed, translations = emptyList())
                 } else cur
             }
         }
+    }
+
+    private fun loadLyricsForSong(song: MusicItem, resolverPlatform: String?) {
+        lyricJob?.cancel()
+        mutableState.update { cur ->
+            val active = cur.content as? SharedPlaybackContent.Song
+            if (active != null && active.item.isSame(song)) cur.copy(lyricsLoading = true) else cur
+        }
+        lyricJob = scope.launch(Dispatchers.Default) {
+            val source = runCatching { graph.musicLyrics.lyric(song, resolverPlatform) }.getOrNull()
+            val (parsedMain, parsedTrans) = parseLyricWithInlineTranslation(source?.rawLrc, source?.translation)
+            mutableState.update { cur ->
+                val active = cur.content as? SharedPlaybackContent.Song
+                if (active != null && active.item.isSame(song)) {
+                    cur.copy(lyrics = parsedMain, translations = parsedTrans, lyricsLoading = false)
+                } else cur
+            }
+        }
+    }
+
+    /**
+     * Parses LRC + translation matching Android `MusicPlayerScreen.withInlineTranslation`:
+     * supports translation-only sources and Kuwo/LX interleaved translations that reuse the next line's timestamp.
+     */
+    private fun parseLyricWithInlineTranslation(rawLrc: String?, rawTrans: String?): Pair<List<LyricLine>, List<LyricLine>> {
+        val main = parseLrc(rawLrc)
+        val trans = parseLrc(rawTrans)
+        if (main.isEmpty() && trans.isEmpty()) return emptyList<LyricLine>() to emptyList()
+        if (main.isEmpty()) return trans to emptyList()
+        if (trans.isNotEmpty()) return main to trans
+        val counts = main.groupingBy { it.timeMs }.eachCount()
+        val shared = counts.count { it.value == 2 }
+        if (shared < 3 || shared * 2 < counts.size) return main to emptyList()
+        val seen = HashSet<Long>()
+        val lines = mutableListOf<LyricLine>()
+        val extracted = mutableListOf<LyricLine>()
+        for (line in main) {
+            if (!seen.add(line.timeMs) && lines.size >= 2) {
+                val translation = lines.removeAt(lines.lastIndex)
+                if (translation.text.isNotBlank()) {
+                    extracted += LyricLine(lines.last().timeMs, translation.text)
+                }
+            }
+            lines += line
+        }
+        if (lines.size >= 2 && counts[lines.last().timeMs] == 1 && extracted.none { it.timeMs == lines[lines.lastIndex - 1].timeMs }) {
+            val translation = lines.removeAt(lines.lastIndex)
+            if (translation.text.isNotBlank()) {
+                extracted += LyricLine(lines.last().timeMs, translation.text)
+            }
+        }
+        return lines to extracted
     }
 
     fun cyclePlayMode() {
@@ -695,10 +767,57 @@ class SharedPlaybackCoordinator(
         mutableState.update { it.copy(albumSkip = coerced) }
     }
 
-    fun switchSongQuality(quality: MusicQuality) {
+    /**
+     * Switches the active song's quality without interrupting playback if the requested quality isn't available.
+     * Invokes [onResult] with `true` when switched, `false` when kept on the current quality.
+     */
+    fun switchSongQuality(quality: MusicQuality, onResult: ((Boolean) -> Unit)? = null) {
         val current = mutableState.value.content as? SharedPlaybackContent.Song ?: return
-        val pos = mutableProgress.value.positionMs.coerceAtLeast(0L)
-        playSong(current.item, current.queue, preferredQuality = quality, startPositionMs = pos)
+        if (current.qualityKey == quality.key) {
+            onResult?.invoke(true)
+            return
+        }
+        val wasPlaying = mutableState.value.isPlaying
+        scope.launch(Dispatchers.Default) {
+            val resolved = runCatching {
+                graph.musicSources.mediaSourceAcrossQualities(current.item, listOf(quality.key))
+            }.getOrNull()
+            if (resolved == null) {
+                onResult?.invoke(false)
+                return@launch
+            }
+            val (matchedQuality, mediaSource) = resolved
+            val activeNow = mutableState.value.content as? SharedPlaybackContent.Song
+            if (activeNow == null || !activeNow.item.isSame(current.item)) return@launch
+            val pos = mutableProgress.value.positionMs.coerceAtLeast(0L)
+            val localPath = mediaSource.localPath
+            val sourceSpec = if (!localPath.isNullOrBlank()) {
+                AudioSourceSpec(uri = localPath, isLocalFile = true, startPositionMs = pos)
+            } else {
+                AudioSourceSpec(
+                    uri = mediaSource.url,
+                    isLocalFile = false,
+                    headers = mediaSource.headers,
+                    cacheKey = "${current.item.key}:$matchedQuality",
+                    cacheBucket = AudioCacheBucket.Music,
+                    startPositionMs = pos,
+                )
+            }
+            mutableState.update { cur ->
+                val active = cur.content as? SharedPlaybackContent.Song
+                if (active != null && active.item.isSame(current.item)) {
+                    cur.copy(
+                        content = active.copy(
+                            qualityKey = matchedQuality,
+                            resolverPlatform = mediaSource.resolverPlatform,
+                        ),
+                    )
+                } else cur
+            }
+            engine.prepare(sourceSpec, autoPlay = wasPlaying)
+            runCatching { graph.musicSources.confirmPlayback(current.item, matchedQuality, mediaSource) }
+            onResult?.invoke(true)
+        }
     }
 
     fun reloadLyrics() {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -23,12 +24,14 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.github.marckuku.listentime.core.data.desktopAppDirectories
 import io.github.marckuku.listentime.core.data.desktopKeyValueStoreFactory
+import io.github.marckuku.listentime.core.designsystem.XmTheme
 import io.github.marckuku.listentime.core.plugin.InstallFailure
 import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.desktop.native.DesktopAudioClipPlayer
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
+import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.installSharedImageLoader
 import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
@@ -53,7 +56,6 @@ import io.github.marckuku.listentime.shared.generated.resources.book_source_pick
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_done
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_failed
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_none
-import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_plugin_ready
 import io.github.marckuku.listentime.shared.generated.resources.desktop_drop_unsupported
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_idle
 import io.github.marckuku.listentime.shared.generated.resources.desktop_tray_lyrics_hide
@@ -75,6 +77,7 @@ import io.github.marckuku.listentime.shared.generated.resources.plugin_install_s
 import io.github.marckuku.listentime.shared.generated.resources.plugin_installed
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
+import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedBackDispatcher
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import io.github.marckuku.listentime.shared.settings.SharedContentModule
@@ -185,6 +188,9 @@ fun main() {
         val uiScope = rememberCoroutineScope()
 
         val closeBehavior by windowStore.closeBehavior.collectAsState()
+        val themeMode by windowStore.themeMode.collectAsState()
+        val seedColorArgb by windowStore.seedColor.collectAsState()
+        val oledBlack by windowStore.oledBlack.collectAsState()
         val lyricsState by windowStore.lyrics.collectAsState()
         val nowPlaying by playback.state.collectAsState()
         val narrationState by bookNarration.state.collectAsState()
@@ -526,11 +532,17 @@ fun main() {
                         DesktopShortcutAction.ToggleSidebar -> {
                             toggleRailNonce++
                         }
+                        DesktopShortcutAction.ToggleDesktopLyrics -> {
+                            windowStore.updateLyrics { it.copy(visible = !it.visible) }
+                        }
+                        DesktopShortcutAction.ToggleDesktopLyricsLock -> {
+                            windowStore.updateLyrics { it.copy(locked = !it.locked) }
+                        }
                         DesktopShortcutAction.DismissOrBack -> {
                             when {
+                                backDispatcher.dispatch() -> Unit
                                 activeReaderSession != null -> activeReaderSession = null
                                 showPlayerOverlay -> showPlayerOverlay = false
-                                backDispatcher.dispatch() -> Unit
                                 selectedTab == DesktopTab.Book && bookDetailStack.isNotEmpty() ->
                                     bookDetailStack = bookDetailStack.dropLast(1)
                                 selectedTab == DesktopTab.Music && musicDetailStack.isNotEmpty() ->
@@ -759,38 +771,58 @@ fun main() {
             }
         }
 
-        DesktopLyricOverlayWindow(
-            state = lyricsState,
-            nowPlaying = nowPlaying,
-            progressFlow = playback.progress,
-            narrationState = narrationState,
-            isPlaying = nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused),
-            onPlayPause = {
-                if (narrationState.active && !nowPlaying.isPlaying) {
-                    bookNarration.togglePlayPause()
-                } else {
-                    playback.togglePlayPause()
-                }
-            },
-            onPrevious = {
-                if (narrationState.active && !nowPlaying.isPlaying) {
-                    bookNarration.previousParagraph()
-                } else {
-                    playback.previous()
-                }
-            },
-            onNext = {
-                if (narrationState.active && !nowPlaying.isPlaying) {
-                    bookNarration.nextParagraph()
-                } else {
-                    playback.next()
-                }
-            },
-            onFontSizeChange = { nextSize -> windowStore.updateLyrics { it.copy(fontSizeSp = nextSize) } },
-            onToggleLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
-            onClose = { windowStore.updateLyrics { it.copy(visible = false) } },
-            onPositionChanged = { x, y -> windowStore.updateLyrics { it.copy(x = x, y = y) } },
-        )
+        val lyricsSystemDark = remember { isDesktopSystemDark() }
+        val lyricsDarkTheme = when (themeMode) {
+            DesktopThemeMode.System -> lyricsSystemDark
+            DesktopThemeMode.Light -> false
+            DesktopThemeMode.Dark -> true
+        }
+        ProvideSharedLocale(option = localeOption) {
+            XmTheme(
+                seedColor = seedColorArgb?.let { Color(it.toInt()) },
+                darkTheme = lyricsDarkTheme,
+                oledBlack = oledBlack,
+            ) {
+                val narrationActiveForLyrics = narrationState.active && !nowPlaying.isPlaying
+                DesktopLyricOverlayWindow(
+                    state = lyricsState,
+                    nowPlaying = nowPlaying,
+                    progressFlow = playback.progress,
+                    narrationState = narrationState,
+                    isPlaying = nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused),
+                    canPrevious = narrationActiveForLyrics || nowPlaying.canPrevious,
+                    canNext = narrationActiveForLyrics || nowPlaying.canNext,
+                    onPlayPause = {
+                        if (narrationActiveForLyrics) {
+                            bookNarration.togglePlayPause()
+                        } else {
+                            playback.togglePlayPause()
+                        }
+                    },
+                    onPrevious = {
+                        if (narrationActiveForLyrics) {
+                            bookNarration.previousParagraph()
+                        } else {
+                            playback.previous()
+                        }
+                    },
+                    onNext = {
+                        if (narrationActiveForLyrics) {
+                            bookNarration.nextParagraph()
+                        } else {
+                            playback.next()
+                        }
+                    },
+                    onFontSizeChange = { nextSize -> windowStore.updateLyrics { it.copy(fontSizeSp = nextSize) } },
+                    onToggleTranslation = {
+                        windowStore.updateLyrics { it.copy(showTranslation = !it.showTranslation) }
+                    },
+                    onToggleLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
+                    onClose = { windowStore.updateLyrics { it.copy(visible = false) } },
+                    onPositionChanged = { x, y -> windowStore.updateLyrics { it.copy(x = x, y = y) } },
+                )
+            }
+        }
     }
 }
 

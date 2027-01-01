@@ -45,6 +45,8 @@ import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_expired
+import io.github.marckuku.listentime.shared.generated.resources.account_read_error
+import io.github.marckuku.listentime.shared.generated.resources.account_uncertain
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
 import io.github.marckuku.listentime.shared.generated.resources.count_unit_large
 import io.github.marckuku.listentime.shared.generated.resources.count_unit_medium
@@ -55,19 +57,29 @@ import io.github.marckuku.listentime.shared.generated.resources.error_rate_limit
 import io.github.marckuku.listentime.shared.generated.resources.player_insufficient_quota
 import io.github.marckuku.listentime.shared.generated.resources.player_login_required
 import io.github.marckuku.listentime.shared.generated.resources.player_permission_denied
+import io.github.marckuku.listentime.shared.generated.resources.player_queue_changed
+import io.github.marckuku.listentime.shared.generated.resources.player_queue_limit
 import io.github.marckuku.listentime.shared.generated.resources.player_unavailable
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Maps protocol/playback error codes to plain user-facing resources (never exposing stack traces or HTTP codes). */
+/** True when a Ximalaya playback error can be recovered inside Listen's account management screen. */
+fun isAccountRecoverableError(code: String?): Boolean =
+    code in setOf("login_required", "login_expired", "insufficient_quota", "usage_uncertain", "uncertain")
+
+/** Maps protocol/playback error codes to plain user-facing resources matching Android `PlayerScreen.playbackMessage`. */
 fun listenErrorRes(code: String?): StringResource = when (code) {
     "login_required" -> Res.string.player_login_required
     "login_expired" -> Res.string.account_expired
     "insufficient_quota" -> Res.string.player_insufficient_quota
-    "permission_denied" -> Res.string.player_permission_denied
+    "permission_denied", "preview_only" -> Res.string.player_permission_denied
     "rate_limited" -> Res.string.error_rate_limited
-    "network", "timeout" -> Res.string.error_network
+    "network", "network_error", "timeout" -> Res.string.error_network
+    "catalogue_changed", "duplicate_page", "missing_track" -> Res.string.player_queue_changed
+    "catalogue_limit" -> Res.string.player_queue_limit
+    "usage_uncertain", "uncertain" -> Res.string.account_uncertain
+    "account_read_failed", "invalid_ledger" -> Res.string.account_read_error
     "unavailable", "source_load_failed", "engine_unavailable" -> Res.string.player_unavailable
     else -> Res.string.error_generic
 }

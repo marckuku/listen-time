@@ -22,6 +22,8 @@ enum class DesktopShortcutAction {
     FocusSearch,
     OpenSettings,
     ToggleSidebar,
+    ToggleDesktopLyrics,
+    ToggleDesktopLyricsLock,
     DismissOrBack,
 }
 
@@ -32,9 +34,17 @@ enum class DesktopShortcutAction {
 fun resolveDesktopShortcut(
     key: Key,
     isPrimaryModifier: Boolean,
+    isShiftPressed: Boolean = false,
     isTextInputFocused: Boolean,
 ): DesktopShortcutAction? {
     if (key == Key.Escape) return DesktopShortcutAction.DismissOrBack
+    if (isPrimaryModifier && isShiftPressed) {
+        return when (key) {
+            Key.L -> DesktopShortcutAction.ToggleDesktopLyrics
+            Key.U -> DesktopShortcutAction.ToggleDesktopLyricsLock
+            else -> null
+        }
+    }
     if (isPrimaryModifier) {
         return when (key) {
             Key.DirectionLeft -> DesktopShortcutAction.PreviousItem
@@ -62,7 +72,7 @@ fun resolveDesktopShortcut(
 ): DesktopShortcutAction? {
     if (event.type != KeyEventType.KeyDown) return null
     val primaryMod = event.isMetaPressed || event.isCtrlPressed
-    return resolveDesktopShortcut(event.key, primaryMod, isTextInputFocused)
+    return resolveDesktopShortcut(event.key, primaryMod, event.isShiftPressed, isTextInputFocused)
 }
 
 /** Reader-specific desktop keyboard shortcut resolver (never hijacks text input). */
