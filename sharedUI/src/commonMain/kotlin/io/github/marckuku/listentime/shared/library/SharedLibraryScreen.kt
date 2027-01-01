@@ -555,7 +555,6 @@ fun SharedLibraryScreen(
                     LibraryDestination.Recent -> {
                         RecentStagePane(
                             orderedHistory = orderedHistory,
-                            continueCards = continueCards,
                             recentFilter = recentFilter,
                             onSelectFilter = { recentFilter = it },
                             currentTrackId = currentTrackId,
@@ -1638,7 +1637,6 @@ private fun IndexMoveButton(
 @Composable
 private fun RecentStagePane(
     orderedHistory: List<ListenRecord>,
-    continueCards: List<ListenRecord>,
     recentFilter: RecentFilter,
     onSelectFilter: (RecentFilter) -> Unit,
     currentTrackId: String?,
@@ -1759,43 +1757,6 @@ private fun RecentStagePane(
             contentPadding = PaddingValues(bottom = bottomInset),
             modifier = Modifier.fillMaxSize(),
         ) {
-            val showContinueShelf = effectiveFilter == RecentFilter.All && continueCards.isNotEmpty()
-            if (showContinueShelf) {
-                item(key = "continue_section") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(Res.string.library_continue),
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            items(continueCards, key = { "cont:${sharedListenRecordKey(it)}" }) { record ->
-                                ContinueCoverCard(
-                                    record = record,
-                                    showKindBadge = presentKinds >= 2,
-                                    isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
-                                    onClick = { onResumeRecord(record) },
-                                    onOpenAlbum = record.toAlbumOrNull()?.let { alb -> { onOpenAlbum(alb) } },
-                                    onRemove = { onRemoveRecord(record) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(20.dp))
-                        Text(
-                            text = stringResource(Res.string.library_recent),
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
-                        )
-                    }
-                }
-            }
-
             items(filtered, key = { sharedListenRecordKey(it) }) { record ->
                 Column(Modifier.fillMaxWidth()) {
                     RecentHistoryRow(
