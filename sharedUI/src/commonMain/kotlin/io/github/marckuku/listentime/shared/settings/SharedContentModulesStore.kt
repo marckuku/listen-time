@@ -116,6 +116,7 @@ class SharedCacheLimitsStore(private val store: KeyValueStore) {
             512L * 1024L * 1024L,
             1024L * 1024L * 1024L,
             2048L * 1024L * 1024L,
+            4096L * 1024L * 1024L,
         )
         private const val KeyEpisodeLimit = "episode_limit_bytes"
         private const val KeyMusicLimit = "music_limit_bytes"

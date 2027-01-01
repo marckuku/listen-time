@@ -52,6 +52,8 @@ import kotlinx.serialization.json.putJsonObject
 private data class JvmBackupSettings(
     val musicPlayQuality: MusicQuality? = null,
     val musicDownloadQuality: MusicQuality? = null,
+    val episodeCacheLimit: Long? = null,
+    val musicCacheLimit: Long? = null,
     val albumSkips: Map<String, AlbumSkip>? = null,
     val albumAudio: Map<String, AlbumAudio>? = null,
     val aiConfig: AiConfig? = null,
@@ -104,6 +106,8 @@ private class JvmSharedBackupGateway(
                 put("play", graph.musicQuality.play.value.key)
                 put("download", graph.musicQuality.download.value.key)
             }
+            put("episodeCacheLimit", graph.cacheLimits.episodeLimitBytes.value)
+            put("musicCacheLimit", graph.cacheLimits.musicLimitBytes.value)
             val skips = graph.albumSkips.exportAll()
             if (skips.isNotEmpty()) {
                 putJsonObject("albumSkips") {
@@ -259,6 +263,14 @@ private class JvmSharedBackupGateway(
             jvmDraft.settings?.let { s ->
                 s.musicPlayQuality?.let(graph.musicQuality::setPlay)
                 s.musicDownloadQuality?.let(graph.musicQuality::setDownload)
+                s.episodeCacheLimit?.let { limit ->
+                    graph.cacheLimits.setEpisodeLimitBytes(limit)
+                    graph.episodeStreamCache.setLimitBytes(limit)
+                }
+                s.musicCacheLimit?.let { limit ->
+                    graph.cacheLimits.setMusicLimitBytes(limit)
+                    graph.musicStreamCache.setLimitBytes(limit)
+                }
                 s.albumSkips?.let(graph.albumSkips::replaceAll)
                 s.albumAudio?.let(graph.albumAudio::replaceAll)
                 s.aiConfig?.let(graph.aiSettings::restoreFromBackup)
@@ -444,6 +456,8 @@ private class JvmSharedBackupGateway(
         return JvmBackupSettings(
             musicPlayQuality = mq?.str("play")?.let(MusicQuality::fromKey),
             musicDownloadQuality = mq?.str("download")?.let(MusicQuality::fromKey),
+            episodeCacheLimit = root.long("episodeCacheLimit")?.takeIf { it > 0L },
+            musicCacheLimit = root.long("musicCacheLimit")?.takeIf { it > 0L },
             albumSkips = skips,
             albumAudio = audio,
             aiConfig = ai,

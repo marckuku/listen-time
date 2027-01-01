@@ -17,7 +17,10 @@ import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
+import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.core.plugin.LyricLine
+import io.github.marckuku.listentime.core.plugin.MediaSource
+import io.github.marckuku.listentime.core.plugin.ResolverConfig
 import io.github.marckuku.listentime.core.plugin.parseLrc
 import io.github.marckuku.listentime.core.protocol.PlaybackAuthorization
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
@@ -210,6 +213,16 @@ class SharedPlaybackCoordinator(
     private var lastReportedHistorySecond: Long = -1L
     private var handledEndedForId: String? = null
     private var desiredVolume: Float = 1f
+    private var playbackRevision: Long = 0L
+    private var episodePrefetchTriggeredFor: Long = -1L
+    private var episodePrefetchJob: Job? = null
+    private var prefetchedEpisode: PrefetchedEpisode? = null
+    private var musicPrefetchTriggeredFor: Long = -1L
+    private var musicPrefetchJob: Job? = null
+    private var prefetchedSong: PrefetchedSong? = null
+    private var plannedNextSongIndex: Int? = null
+    private var activeSongResolved: Triple<MusicItem, String, MediaSource>? = null
+    private var activeSongConfirmed: Boolean = false
 
     init {
         scope.launch {
@@ -332,6 +345,9 @@ class SharedPlaybackCoordinator(
                         val skip = mutableState.value.albumSkip
                         val outroMs = skip.outroSeconds * 1_000L
                         val introMs = skip.introSeconds * 1_000L
+                        if (isPlaying) {
+                            maybePrefetchNextEpisode(current, snap.positionMs, effectiveDuration, skip)
+                        }
                         val hitOutroSkip = isPlaying &&
                             outroMs > 0L &&
                             effectiveDuration > 0L &&
@@ -348,6 +364,30 @@ class SharedPlaybackCoordinator(
 
                     is SharedPlaybackContent.Song -> {
                         val isPlaying = snap.phase == PlaybackPhase.Playing
+                        if (engineError != null) {
+                            activeSongResolved?.let { (failedSong, failedQuality, failedSource) ->
+                                activeSongResolved = null
+                                launch(Dispatchers.Default) {
+                                    runCatching {
+                                        graph.musicSources.invalidateCachedUrl(
+                                            failedSong,
+                                            failedQuality,
+                                            failedSource.resolverPlatform,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (isPlaying) {
+                            if (!activeSongConfirmed) {
+                                activeSongConfirmed = true
+                                activeSongResolved?.let { (okSong, okQuality, okSource) ->
+                                    launch(Dispatchers.Default) {
+                                        runCatching { graph.musicSources.confirmPlayback(okSong, okQuality, okSource) }
+                                    }
+                                }
+                            }
+                            maybePrefetchNextSong(current, snap.positionMs, effectiveDuration)
+                        }
                         val sec = snap.positionMs / 1_000L
                         if (snap.positionMs > 0L && sec != lastReportedHistorySecond && (sec % 10L == 0L || !isPlaying)) {
                             lastReportedHistorySecond = sec
@@ -377,8 +417,17 @@ class SharedPlaybackCoordinator(
     ) {
         val normalizedQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
         val idx = normalizedQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playbackRevision++
         playJob?.cancel()
         lyricJob?.cancel()
+        dropMusicPrefetch()
+        plannedNextSongIndex = null
+        activeSongResolved = null
+        activeSongConfirmed = false
+        val prefetchedMatch = prefetchedEpisode?.takeIf { it.albumId == album.id && it.trackId == track.id }
+        if (prefetchedMatch == null) {
+            dropEpisodePrefetch()
+        }
         handledEndedForId = null
         lastReportedHistorySecond = -1L
         lastObservedPhase = PlaybackPhase.Preparing
@@ -431,6 +480,7 @@ class SharedPlaybackCoordinator(
                 runCatching { graph.usage.stopWatch() }
 
                 val sourceSpec = if (offlinePath != null) {
+                    dropEpisodePrefetch()
                     AudioSourceSpec(
                         uri = offlinePath,
                         isLocalFile = true,
@@ -438,7 +488,16 @@ class SharedPlaybackCoordinator(
                     )
                 } else {
                     val credentials = graph.accounts.primaryCredentials()
-                    val auth = graph.playbackApi.resolve(
+                    val reusedAuth = prefetchedMatch?.takeIf {
+                        it.credentialsIdentity == credentials?.identity &&
+                            currentTimeMillis() - it.createdAtMs <= EpisodePrefetchTtlMs
+                    }?.auth
+                    if (reusedAuth != null) {
+                        prefetchedEpisode = null
+                    } else {
+                        dropEpisodePrefetch()
+                    }
+                    val auth = reusedAuth ?: graph.playbackApi.resolve(
                         trackId = track.id,
                         credentials = credentials,
                         quota = graph.usage::queryQuota,
@@ -454,13 +513,22 @@ class SharedPlaybackCoordinator(
                             speed = albumAudio.speed.toDouble(),
                         )
                     }
-                    AudioSourceSpec(
-                        uri = streamUrl,
-                        isLocalFile = false,
-                        cacheKey = track.key,
-                        cacheBucket = AudioCacheBucket.Episode,
-                        startPositionMs = effectiveStartMs,
-                    )
+                    val cachedPath = runCatching { graph.episodeStreamCache.cachedFilePath(track.key) }.getOrNull()
+                    if (cachedPath != null) {
+                        AudioSourceSpec(
+                            uri = cachedPath,
+                            isLocalFile = true,
+                            startPositionMs = effectiveStartMs,
+                        )
+                    } else {
+                        AudioSourceSpec(
+                            uri = streamUrl,
+                            isLocalFile = false,
+                            cacheKey = track.key,
+                            cacheBucket = AudioCacheBucket.Episode,
+                            startPositionMs = effectiveStartMs,
+                        )
+                    }
                 }
 
                 engine.setSpeed(albumAudio.speed)
@@ -496,8 +564,17 @@ class SharedPlaybackCoordinator(
     ) {
         val normalizedQueue = if (queue.any { it.isSame(song) }) queue else listOf(song) + queue
         val idx = normalizedQueue.indexOfFirst { it.isSame(song) }.coerceAtLeast(0)
+        playbackRevision++
         playJob?.cancel()
         lyricJob?.cancel()
+        dropEpisodePrefetch()
+        plannedNextSongIndex = null
+        activeSongResolved = null
+        activeSongConfirmed = false
+        val prefetchedMatch = prefetchedSong?.takeIf { it.songKey == song.key }
+        if (prefetchedMatch == null) {
+            dropMusicPrefetch()
+        }
         handledEndedForId = null
         lastReportedHistorySecond = -1L
         lastObservedPhase = PlaybackPhase.Preparing
@@ -534,29 +611,88 @@ class SharedPlaybackCoordinator(
 
                 val quality = preferredQuality ?: graph.musicQuality.play.value
                 val qualityKeys = graph.musicQuality.order(quality).map { it.key }
-                val resolved = graph.musicSources.mediaSourceAcrossQualities(song, qualityKeys)
-                if (resolved == null) {
-                    engine.stop()
-                    mutableState.update { it.copy(phase = PlaybackPhase.Failed, errorCode = "plugin_source") }
-                    return@launch
-                }
-                val (matchedQuality, mediaSource) = resolved
-                val localPath = mediaSource.localPath
-                val sourceSpec = if (!localPath.isNullOrBlank()) {
-                    AudioSourceSpec(
-                        uri = localPath,
+                val expectedScope = graph.musicSources.expectedResolverScope(song)
+                val safeStartMs = startPositionMs.coerceAtLeast(0L)
+
+                val downloadedPath = graph.downloads.completedSongFilePath(song)
+                val cachedHit = if (downloadedPath == null) {
+                    qualityKeys.firstNotNullOfOrNull { qKey ->
+                        val path = runCatching {
+                            graph.musicStreamCache.cachedFilePath(musicCacheKey(song, qKey, expectedScope))
+                        }.getOrNull()
+                        if (path != null) qKey to path else null
+                    }
+                } else null
+
+                val matchedQuality: String
+                val resolverPlatform: String?
+                val sourceSpec: AudioSourceSpec
+
+                if (downloadedPath != null) {
+                    dropMusicPrefetch()
+                    matchedQuality = quality.key
+                    resolverPlatform = null
+                    activeSongConfirmed = true
+                    sourceSpec = AudioSourceSpec(
+                        uri = downloadedPath,
                         isLocalFile = true,
-                        startPositionMs = startPositionMs.coerceAtLeast(0L),
+                        startPositionMs = safeStartMs,
+                    )
+                } else if (cachedHit != null) {
+                    // Cache-first offline playback: play straight from disk without asking any plugin.
+                    dropMusicPrefetch()
+                    matchedQuality = cachedHit.first
+                    resolverPlatform = expectedScope.takeUnless { it == ResolverConfig.RouteOwn }
+                    activeSongConfirmed = true
+                    sourceSpec = AudioSourceSpec(
+                        uri = cachedHit.second,
+                        isLocalFile = true,
+                        startPositionMs = safeStartMs,
                     )
                 } else {
-                    AudioSourceSpec(
-                        uri = mediaSource.url,
-                        isLocalFile = false,
-                        headers = mediaSource.headers,
-                        cacheKey = "${song.key}:$matchedQuality",
-                        cacheBucket = AudioCacheBucket.Music,
-                        startPositionMs = startPositionMs.coerceAtLeast(0L),
-                    )
+                    val freshPrefetch = prefetchedMatch?.takeIf {
+                        it.expectedScope == expectedScope &&
+                            currentTimeMillis() - it.createdAtMs <= MusicPrefetchTtlMs &&
+                            (preferredQuality == null || it.qualityKey == preferredQuality.key)
+                    }
+                    val resolved = if (freshPrefetch != null) {
+                        prefetchedSong = null
+                        freshPrefetch.qualityKey to freshPrefetch.source
+                    } else {
+                        dropMusicPrefetch()
+                        graph.musicSources.mediaSourceAcrossQualities(song, qualityKeys)
+                    }
+                    if (resolved == null) {
+                        engine.stop()
+                        mutableState.update { it.copy(phase = PlaybackPhase.Failed, errorCode = "plugin_source") }
+                        return@launch
+                    }
+                    matchedQuality = resolved.first
+                    val mediaSource = resolved.second
+                    resolverPlatform = mediaSource.resolverPlatform
+                    val scopeId = mediaSource.resolverPlatform ?: ResolverConfig.RouteOwn
+                    val cacheKey = musicCacheKey(song, matchedQuality, scopeId)
+                    val localPath = mediaSource.localPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?: runCatching { graph.musicStreamCache.cachedFilePath(cacheKey) }.getOrNull()
+                    activeSongResolved = Triple(song, matchedQuality, mediaSource)
+                    activeSongConfirmed = false
+                    sourceSpec = if (!localPath.isNullOrBlank()) {
+                        AudioSourceSpec(
+                            uri = localPath,
+                            isLocalFile = true,
+                            startPositionMs = safeStartMs,
+                        )
+                    } else {
+                        AudioSourceSpec(
+                            uri = mediaSource.url,
+                            isLocalFile = false,
+                            headers = mediaSource.headers,
+                            cacheKey = cacheKey,
+                            cacheBucket = AudioCacheBucket.Music,
+                            startPositionMs = safeStartMs,
+                        )
+                    }
                 }
 
                 mutableState.update { cur ->
@@ -565,7 +701,7 @@ class SharedPlaybackCoordinator(
                         cur.copy(
                             content = currentSong.copy(
                                 qualityKey = matchedQuality,
-                                resolverPlatform = mediaSource.resolverPlatform,
+                                resolverPlatform = resolverPlatform,
                             ),
                         )
                     } else cur
@@ -574,15 +710,14 @@ class SharedPlaybackCoordinator(
                 engine.setSpeed(mutableState.value.speed.coerceIn(PlaybackMinSpeed, PlaybackMaxSpeed))
                 engine.setVolume(if (mutableState.value.muted) 0f else desiredVolume)
                 engine.prepare(sourceSpec, autoPlay = true)
-                runCatching { graph.musicSources.confirmPlayback(song, matchedQuality, mediaSource) }
                 graph.listens.observeSong(
                     song,
                     null,
                     null,
-                    startPositionMs.coerceAtLeast(0L),
+                    safeStartMs,
                     (song.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
                 )
-                loadLyricsForSong(song, mediaSource.resolverPlatform)
+                loadLyricsForSong(song, resolverPlatform)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -722,6 +857,8 @@ class SharedPlaybackCoordinator(
     }
 
     fun cyclePlayMode() {
+        plannedNextSongIndex = null
+        musicPrefetchTriggeredFor = -1L
         mutableState.update { it.copy(playMode = it.playMode.next) }
     }
 
@@ -881,6 +1018,27 @@ class SharedPlaybackCoordinator(
         }
         val wasPlaying = mutableState.value.isPlaying
         scope.launch(Dispatchers.Default) {
+            val expectedScope = graph.musicSources.expectedResolverScope(current.item)
+            val cachedPath = runCatching {
+                graph.musicStreamCache.cachedFilePath(musicCacheKey(current.item, quality.key, expectedScope))
+            }.getOrNull()
+            val pos = mutableProgress.value.positionMs.coerceAtLeast(0L)
+            if (cachedPath != null) {
+                val activeNow = mutableState.value.content as? SharedPlaybackContent.Song
+                if (activeNow == null || !activeNow.item.isSame(current.item)) return@launch
+                val resolverPlatform = expectedScope.takeUnless { it == ResolverConfig.RouteOwn }
+                activeSongResolved = null
+                activeSongConfirmed = true
+                mutableState.update { cur ->
+                    val active = cur.content as? SharedPlaybackContent.Song
+                    if (active != null && active.item.isSame(current.item)) {
+                        cur.copy(content = active.copy(qualityKey = quality.key, resolverPlatform = resolverPlatform))
+                    } else cur
+                }
+                engine.prepare(AudioSourceSpec(uri = cachedPath, isLocalFile = true, startPositionMs = pos), autoPlay = wasPlaying)
+                onResult?.invoke(true)
+                return@launch
+            }
             val resolved = runCatching {
                 graph.musicSources.mediaSourceAcrossQualities(current.item, listOf(quality.key))
             }.getOrNull()
@@ -891,8 +1049,13 @@ class SharedPlaybackCoordinator(
             val (matchedQuality, mediaSource) = resolved
             val activeNow = mutableState.value.content as? SharedPlaybackContent.Song
             if (activeNow == null || !activeNow.item.isSame(current.item)) return@launch
-            val pos = mutableProgress.value.positionMs.coerceAtLeast(0L)
+            val scopeId = mediaSource.resolverPlatform ?: ResolverConfig.RouteOwn
+            val cacheKey = musicCacheKey(current.item, matchedQuality, scopeId)
             val localPath = mediaSource.localPath
+                ?.takeIf { it.isNotBlank() }
+                ?: runCatching { graph.musicStreamCache.cachedFilePath(cacheKey) }.getOrNull()
+            activeSongResolved = Triple(current.item, matchedQuality, mediaSource)
+            activeSongConfirmed = false
             val sourceSpec = if (!localPath.isNullOrBlank()) {
                 AudioSourceSpec(uri = localPath, isLocalFile = true, startPositionMs = pos)
             } else {
@@ -900,7 +1063,7 @@ class SharedPlaybackCoordinator(
                     uri = mediaSource.url,
                     isLocalFile = false,
                     headers = mediaSource.headers,
-                    cacheKey = "${current.item.key}:$matchedQuality",
+                    cacheKey = cacheKey,
                     cacheBucket = AudioCacheBucket.Music,
                     startPositionMs = pos,
                 )
@@ -917,7 +1080,6 @@ class SharedPlaybackCoordinator(
                 } else cur
             }
             engine.prepare(sourceSpec, autoPlay = wasPlaying)
-            runCatching { graph.musicSources.confirmPlayback(current.item, matchedQuality, mediaSource) }
             onResult?.invoke(true)
         }
     }
@@ -928,6 +1090,9 @@ class SharedPlaybackCoordinator(
     }
 
     fun removeFromQueue(index: Int) {
+        plannedNextSongIndex = null
+        episodePrefetchTriggeredFor = -1L
+        musicPrefetchTriggeredFor = -1L
         when (val current = mutableState.value.content) {
             is SharedPlaybackContent.Episode -> {
                 if (index !in current.queue.indices) return
@@ -969,6 +1134,9 @@ class SharedPlaybackCoordinator(
 
     fun moveQueueItem(from: Int, to: Int) {
         if (from == to) return
+        plannedNextSongIndex = null
+        episodePrefetchTriggeredFor = -1L
+        musicPrefetchTriggeredFor = -1L
         when (val current = mutableState.value.content) {
             is SharedPlaybackContent.Episode -> {
                 if (from !in current.queue.indices || to !in current.queue.indices) return
@@ -1001,8 +1169,14 @@ class SharedPlaybackCoordinator(
     }
 
     fun clearQueue() {
+        playbackRevision++
         playJob?.cancel()
         lyricJob?.cancel()
+        dropEpisodePrefetch()
+        dropMusicPrefetch()
+        plannedNextSongIndex = null
+        activeSongResolved = null
+        activeSongConfirmed = false
         activeEpisodeAuth = null
         graph.historyUploader.finishPlayback()
         engine.stop()
@@ -1023,6 +1197,7 @@ class SharedPlaybackCoordinator(
 
     /** Pauses playback and settles listening time before switching or removing a Ximalaya account. */
     suspend fun settleBeforeAccountMutation(identity: String? = null) {
+        dropEpisodePrefetch()
         pause()
         runCatching { graph.usage.stopWatch() }
         if (identity != null) {
@@ -1034,8 +1209,14 @@ class SharedPlaybackCoordinator(
 
     /** Deterministically stops playback, flushes local history, and settles usage ledger before exit. */
     suspend fun shutdown() {
+        playbackRevision++
         playJob?.cancel()
         lyricJob?.cancel()
+        dropEpisodePrefetch()
+        dropMusicPrefetch()
+        plannedNextSongIndex = null
+        activeSongResolved = null
+        activeSongConfirmed = false
         sleepTimer.cancel()
         pause()
         runCatching { graph.usage.stopWatch() }
@@ -1067,10 +1248,170 @@ class SharedPlaybackCoordinator(
             return
         }
         if (current.queue.size > 1) {
-            val nextIdx = nextSongIndex(current.index, current.queue.size, mode, manual = false)
+            val planned = plannedNextSongIndex?.takeIf { it in current.queue.indices && it != current.index }
+            plannedNextSongIndex = null
+            val nextIdx = planned ?: nextSongIndex(current.index, current.queue.size, mode, manual = false)
             playSong(current.queue[nextIdx], current.queue, startPositionMs = 0L)
         }
     }
+
+    private fun musicCacheKey(song: MusicItem, qualityKey: String, resolverScope: String): String =
+        "${song.key}:$qualityKey:$resolverScope"
+
+    private fun dropEpisodePrefetch() {
+        episodePrefetchJob?.cancel()
+        episodePrefetchJob = null
+        prefetchedEpisode = null
+    }
+
+    private fun dropMusicPrefetch() {
+        musicPrefetchJob?.cancel()
+        musicPrefetchJob = null
+        prefetchedSong = null
+    }
+
+    /**
+     * Prefetches the next audiobook episode's authorization and stream into [AppGraph.episodeStreamCache] once the
+     * active episode reaches 90% or 30 s before its effective end (including outro skip), matching Android
+     * `EpisodePrefetcher`. Never starts listening-time metering until playback actually switches to that episode.
+     */
+    private fun maybePrefetchNextEpisode(
+        current: SharedPlaybackContent.Episode,
+        positionMs: Long,
+        durationMs: Long,
+        skip: AlbumSkip,
+    ) {
+        val rev = playbackRevision
+        if (episodePrefetchTriggeredFor == rev) return
+        if (sleepTimer.state.value.atEpisodeEnd) return
+        if (durationMs <= 0L) return
+        val introMs = skip.introSeconds * 1_000L
+        val outroMs = skip.outroSeconds * 1_000L
+        val endingMs = if (outroMs > 0L && (introMs + outroMs) < durationMs) {
+            (durationMs - outroMs).coerceAtLeast(0L)
+        } else {
+            durationMs
+        }
+        val triggerAt = minOf(
+            (durationMs * EpisodePrefetchTriggerFraction).toLong(),
+            (endingMs - EpisodePrefetchLeadMs).coerceAtLeast(0L),
+        )
+        if (positionMs < triggerAt) return
+        episodePrefetchTriggeredFor = rev
+        val nextTrack = current.queue.getOrNull(current.index + 1) ?: return
+        if (graph.downloads.completedFilePath(nextTrack.id) != null) return
+        dropEpisodePrefetch()
+        val albumId = current.album.id
+        episodePrefetchJob = scope.launch(Dispatchers.Default) {
+            try {
+                val credentials = graph.accounts.primaryCredentials()
+                val auth = graph.playbackApi.resolve(
+                    trackId = nextTrack.id,
+                    credentials = credentials,
+                    quota = graph.usage::queryQuota,
+                )
+                if (rev != playbackRevision) return@launch
+                val url = auth.url?.takeIf { it.isNotBlank() } ?: return@launch
+                prefetchedEpisode = PrefetchedEpisode(
+                    albumId = albumId,
+                    trackId = nextTrack.id,
+                    credentialsIdentity = credentials?.identity,
+                    auth = auth,
+                    createdAtMs = currentTimeMillis(),
+                )
+                if (graph.episodeStreamCache.cachedFilePath(nextTrack.key) == null) {
+                    graph.episodeStreamCache.fetchToCache(key = nextTrack.key, url = url)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Best-effort read-ahead optimization only.
+            }
+        }
+    }
+
+    /**
+     * Prefetches the next song's resolved link and full audio into [AppGraph.musicStreamCache] at 90% progress,
+     * matching Android `MusicPlayback.prefetchNext`. Skipped on single-track loop, stop-at-end timer, or when the
+     * next song is already downloaded or cached on disk.
+     */
+    private fun maybePrefetchNextSong(
+        current: SharedPlaybackContent.Song,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val rev = playbackRevision
+        if (musicPrefetchTriggeredFor == rev) return
+        if (durationMs <= 0L || positionMs < (durationMs * MusicPrefetchTriggerFraction).toLong()) return
+        musicPrefetchTriggeredFor = rev
+        val mode = mutableState.value.playMode
+        if (mode == MusicPlayMode.Single || sleepTimer.state.value.atEpisodeEnd) return
+        if (current.queue.size <= 1) return
+        val nextIdx = nextSongIndex(current.index, current.queue.size, mode, manual = false)
+        val nextSong = current.queue.getOrNull(nextIdx) ?: return
+        if (nextSong.isSame(current.item)) return
+        plannedNextSongIndex = nextIdx
+        dropMusicPrefetch()
+        musicPrefetchJob = scope.launch(Dispatchers.Default) {
+            try {
+                if (graph.downloads.completedSongFilePath(nextSong) != null) return@launch
+                val quality = graph.musicQuality.play.value
+                val qualityKeys = graph.musicQuality.order(quality).map { it.key }
+                val expectedScope = graph.musicSources.expectedResolverScope(nextSong)
+                val alreadyCached = qualityKeys.any { qKey ->
+                    graph.musicStreamCache.cachedFilePath(musicCacheKey(nextSong, qKey, expectedScope)) != null
+                }
+                if (alreadyCached) return@launch
+                val resolved = graph.musicSources.mediaSourceAcrossQualities(nextSong, qualityKeys) ?: return@launch
+                if (rev != playbackRevision) return@launch
+                val (matchedQuality, mediaSource) = resolved
+                prefetchedSong = PrefetchedSong(
+                    songKey = nextSong.key,
+                    expectedScope = expectedScope,
+                    qualityKey = matchedQuality,
+                    source = mediaSource,
+                    createdAtMs = currentTimeMillis(),
+                )
+                if (mediaSource.localPath.isNullOrBlank()) {
+                    val scopeId = mediaSource.resolverPlatform ?: ResolverConfig.RouteOwn
+                    val cacheKey = musicCacheKey(nextSong, matchedQuality, scopeId)
+                    graph.musicStreamCache.fetchToCache(
+                        key = cacheKey,
+                        url = mediaSource.url,
+                        headers = mediaSource.headers,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Best-effort read-ahead optimization only.
+            }
+        }
+    }
+
+    private companion object {
+        const val EpisodePrefetchTriggerFraction = 0.9
+        const val EpisodePrefetchLeadMs = 30_000L
+        const val EpisodePrefetchTtlMs = 30 * 60_000L
+        const val MusicPrefetchTriggerFraction = 0.9
+        const val MusicPrefetchTtlMs = 10 * 60_000L
+    }
+
+    private data class PrefetchedEpisode(
+        val albumId: String,
+        val trackId: String,
+        val credentialsIdentity: String?,
+        val auth: PlaybackAuthorization,
+        val createdAtMs: Long,
+    )
+
+    private data class PrefetchedSong(
+        val songKey: String,
+        val expectedScope: String,
+        val qualityKey: String,
+        val source: MediaSource,
+        val createdAtMs: Long,
+    )
 
     private fun nextSongIndex(currentIndex: Int, size: Int, mode: MusicPlayMode, manual: Boolean): Int {
         if (size <= 1) return 0

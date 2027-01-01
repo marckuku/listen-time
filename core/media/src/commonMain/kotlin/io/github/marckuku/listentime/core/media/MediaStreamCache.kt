@@ -6,8 +6,11 @@ import io.github.marckuku.listentime.core.platform.PlatformHttpStreamer
 import io.github.marckuku.listentime.core.platform.createPlatformHttpStreamer
 import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.core.platform.sha256Hex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -44,10 +47,33 @@ class MediaStreamCache(
     private val clock: () -> Long = ::currentTimeMillis,
 ) {
     private val lock = Mutex()
+    private val keyLocksGuard = Mutex()
+    private val keyLocks = HashMap<String, Mutex>()
+    private val keyLockRefs = HashMap<String, Int>()
     private val indexPath = PlatformFiles.join(cacheDir, "index.json")
     private val entries = LinkedHashMap<String, MediaCacheEntry>()
     private var maxBytes: Long = initialMaxBytes.coerceAtLeast(MinLimitBytes)
     private var loaded = false
+
+    private suspend fun <T> withKeyLock(key: String, block: suspend () -> T): T {
+        val keyMutex = keyLocksGuard.withLock {
+            keyLockRefs[key] = (keyLockRefs[key] ?: 0) + 1
+            keyLocks.getOrPut(key) { Mutex() }
+        }
+        return try {
+            keyMutex.withLock { block() }
+        } finally {
+            keyLocksGuard.withLock {
+                val next = (keyLockRefs[key] ?: 1) - 1
+                if (next <= 0) {
+                    keyLockRefs.remove(key)
+                    keyLocks.remove(key)
+                } else {
+                    keyLockRefs[key] = next
+                }
+            }
+        }
+    }
 
     suspend fun setLimitBytes(bytes: Long) = lock.withLock {
         ensureLoadedLocked()
@@ -64,10 +90,17 @@ class MediaStreamCache(
             saveIndexLocked()
             return null
         }
-        val touched = found.copy(touchedAtMs = clock())
+        val healed = healLegacyBinEntry(found)
+        val touched = healed.copy(touchedAtMs = clock())
         entries[key] = touched
+        if (healed.filePath != found.filePath) saveIndexLocked()
         touched
     }
+
+    /** Returns the playable local file path when [key] is completely cached with a recognized audio extension. */
+    suspend fun cachedFilePath(key: String): String? = entry(key)
+        ?.takeIf { it.complete && !it.filePath.endsWith(".bin", ignoreCase = true) }
+        ?.filePath
 
     suspend fun isFullyCached(key: String): Boolean = entry(key)?.complete == true
 
@@ -78,7 +111,8 @@ class MediaStreamCache(
 
     /**
      * Streams [url] into the cache entry for [key] with HTTP Range resume when partial data exists.
-     * Returns the resulting [MediaCacheEntry] (complete when the full body was transferred).
+     * Per-key locking guarantees concurrent playback/prefetch callers never corrupt the same file;
+     * if cancelled mid-transfer, committed partial bytes remain indexed for subsequent Range resume.
      */
     suspend fun fetchToCache(
         key: String,
@@ -86,113 +120,126 @@ class MediaStreamCache(
         headers: Map<String, String> = emptyMap(),
         followRedirects: Boolean = true,
     ): MediaCacheEntry = withContext(Dispatchers.IO) {
-        val initialExt = inferAudioExtension(url = url, contentType = null)
-        var filePath = dataPath(key, initialExt)
-        val existing = lock.withLock {
-            ensureLoadedLocked()
-            val cur = entries[key]
-            if (cur != null && cur.complete && PlatformFiles.isRegularFile(cur.filePath)) {
-                val healed = healLegacyBinEntry(cur)
-                val touched = healed.copy(touchedAtMs = clock())
-                entries[key] = touched
-                saveIndexLocked()
-                return@withContext touched
-            }
-            if (cur != null && PlatformFiles.isRegularFile(cur.filePath)) {
-                filePath = cur.filePath
-                PlatformFiles.size(cur.filePath) ?: 0L
-            } else if (PlatformFiles.isRegularFile(filePath)) {
-                PlatformFiles.size(filePath) ?: 0L
-            } else {
-                0L
-            }
-        }
-
-        PlatformFiles.mkdirs(cacheDir)
-        val reqHeaders = buildList {
-            for ((k, v) in headers) add(k to v)
-            if (existing > 0L) add("Range" to "bytes=$existing-")
-        }
-        var written = existing
-        var expectedTotal: Long? = null
-        var resolvedExt = initialExt
-        var handle: okio.FileHandle? = null
-        var sink: okio.BufferedSink? = null
-        try {
-            streamer.stream(
-                request = HttpRequestSpec(
-                    method = "GET",
-                    url = url,
-                    headers = reqHeaders,
-                    connectTimeoutMs = 10_000L,
-                    readTimeoutMs = 25_000L,
-                    callTimeoutMs = 0L,
-                    followRedirects = followRedirects,
-                ),
-                onHead = { head ->
-                    if (head.status != 200 && head.status != 206) return@stream false
-                    val resumed = head.status == 206
-                    val start = if (resumed) existing else 0L
-                    expectedTotal = head.contentLength.takeIf { it >= 0L }?.let { it + start }
-                    written = start
-                    if (!resumed) {
-                        val headExt = inferAudioExtension(
-                            url = head.url.ifBlank { url },
-                            contentType = head.header("Content-Type"),
-                        )
-                        if (headExt != null && headExt != resolvedExt) {
-                            resolvedExt = headExt
-                            val nextPath = dataPath(key, resolvedExt)
-                            if (nextPath != filePath) {
-                                PlatformFiles.deleteIfExists(filePath)
-                                filePath = nextPath
-                            }
-                        }
-                    }
-                    val fh = PlatformFiles.fs.openReadWrite(PlatformFiles.path(filePath))
-                    handle = fh
-                    if (!resumed) fh.resize(0L)
-                    sink = fh.sink(start).buffer()
-                    true
-                },
-                onChunk = { buf, off, count ->
-                    sink?.write(buf, off, count)
-                    written += count
-                },
-            )
-            sink?.flush()
-        } finally {
-            runCatching { sink?.close() }
-            runCatching { handle?.close() }
-        }
-
-        // Apple AVPlayer / AVURLAsset refuses extensionless or `.bin` local files; detect audio container magic bytes.
-        if (filePath.endsWith(".bin", ignoreCase = true) && PlatformFiles.isRegularFile(filePath)) {
-            val sniffed = sniffAudioExtension(filePath)
-            if (sniffed != null) {
-                val targetPath = dataPath(key, sniffed)
-                if (renameCacheFile(filePath, targetPath)) {
-                    filePath = targetPath
+        withKeyLock(key) {
+            val initialExt = inferAudioExtension(url = url, contentType = null)
+            var filePath = dataPath(key, initialExt)
+            val existing = lock.withLock {
+                ensureLoadedLocked()
+                val cur = entries[key]
+                if (cur != null && cur.complete && PlatformFiles.isRegularFile(cur.filePath)) {
+                    val healed = healLegacyBinEntry(cur)
+                    val touched = healed.copy(touchedAtMs = clock())
+                    entries[key] = touched
+                    saveIndexLocked()
+                    return@withKeyLock touched
+                }
+                if (cur != null && PlatformFiles.isRegularFile(cur.filePath)) {
+                    filePath = cur.filePath
+                    PlatformFiles.size(cur.filePath) ?: 0L
+                } else if (PlatformFiles.isRegularFile(filePath)) {
+                    PlatformFiles.size(filePath) ?: 0L
+                } else {
+                    0L
                 }
             }
-        }
 
-        val complete = written > 0L && (expectedTotal == null || written >= expectedTotal!!)
-        val updated = MediaCacheEntry(
-            key = key,
-            filePath = filePath,
-            bytesWritten = written,
-            totalBytes = expectedTotal ?: if (complete) written else null,
-            complete = complete,
-            touchedAtMs = clock(),
-        )
-        lock.withLock {
-            ensureLoadedLocked()
-            entries[key] = updated
-            evictLocked()
-            saveIndexLocked()
+            PlatformFiles.mkdirs(cacheDir)
+            val reqHeaders = buildList {
+                for ((k, v) in headers) add(k to v)
+                if (existing > 0L) add("Range" to "bytes=$existing-")
+            }
+            var written = existing
+            var expectedTotal: Long? = null
+            var resolvedExt = initialExt
+            var handle: okio.FileHandle? = null
+            var sink: okio.BufferedSink? = null
+            val callContext = currentCoroutineContext()
+            var cancelledError: CancellationException? = null
+            try {
+                streamer.stream(
+                    request = HttpRequestSpec(
+                        method = "GET",
+                        url = url,
+                        headers = reqHeaders,
+                        connectTimeoutMs = 10_000L,
+                        readTimeoutMs = 25_000L,
+                        callTimeoutMs = 0L,
+                        followRedirects = followRedirects,
+                    ),
+                    onHead = { head ->
+                        callContext.ensureActive()
+                        if (head.status != 200 && head.status != 206) return@stream false
+                        val resumed = head.status == 206
+                        val start = if (resumed) existing else 0L
+                        expectedTotal = head.contentLength.takeIf { it >= 0L }?.let { it + start }
+                        written = start
+                        if (!resumed) {
+                            val headExt = inferAudioExtension(
+                                url = head.url.ifBlank { url },
+                                contentType = head.header("Content-Type"),
+                            )
+                            if (headExt != null && headExt != resolvedExt) {
+                                resolvedExt = headExt
+                                val nextPath = dataPath(key, resolvedExt)
+                                if (nextPath != filePath) {
+                                    PlatformFiles.deleteIfExists(filePath)
+                                    filePath = nextPath
+                                }
+                            }
+                        }
+                        val fh = PlatformFiles.fs.openReadWrite(PlatformFiles.path(filePath))
+                        handle = fh
+                        if (!resumed) fh.resize(0L)
+                        sink = fh.sink(start).buffer()
+                        true
+                    },
+                    onChunk = { buf, off, count ->
+                        callContext.ensureActive()
+                        sink?.write(buf, off, count)
+                        written += count
+                    },
+                )
+                sink?.flush()
+            } catch (ce: CancellationException) {
+                cancelledError = ce
+                runCatching { sink?.flush() }
+            } finally {
+                runCatching { sink?.close() }
+                runCatching { handle?.close() }
+            }
+
+            // Apple AVPlayer / AVURLAsset refuses extensionless or `.bin` local files; detect audio container magic bytes.
+            if (filePath.endsWith(".bin", ignoreCase = true) && PlatformFiles.isRegularFile(filePath)) {
+                val sniffed = sniffAudioExtension(filePath)
+                if (sniffed != null) {
+                    val targetPath = dataPath(key, sniffed)
+                    if (renameCacheFile(filePath, targetPath)) {
+                        filePath = targetPath
+                    }
+                }
+            }
+
+            val actualSize = PlatformFiles.size(filePath) ?: written
+            val complete = cancelledError == null && actualSize > 0L && (expectedTotal == null || actualSize >= expectedTotal!!)
+            val updated = MediaCacheEntry(
+                key = key,
+                filePath = filePath,
+                bytesWritten = actualSize,
+                totalBytes = expectedTotal ?: if (complete) actualSize else null,
+                complete = complete,
+                touchedAtMs = clock(),
+            )
+            if (actualSize > 0L && PlatformFiles.isRegularFile(filePath)) {
+                lock.withLock {
+                    ensureLoadedLocked()
+                    entries[key] = updated
+                    evictLocked()
+                    saveIndexLocked()
+                }
+            }
+            if (cancelledError != null) throw cancelledError
+            updated
         }
-        updated
     }
 
     suspend fun remove(key: String) = lock.withLock {

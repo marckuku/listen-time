@@ -90,6 +90,8 @@ internal class MacAvPlayerEngine(
     private var desiredVolume: Float = 1f
     private var prepareJob: Job? = null
     private var pollJob: Job? = null
+    private var cacheJob: Job? = null
+    private var cacheJobKey: String? = null
 
     init {
         if (frameworksReady) {
@@ -192,6 +194,9 @@ internal class MacAvPlayerEngine(
     override fun stop() {
         prepareJob?.cancel()
         pollJob?.cancel()
+        cacheJob?.cancel()
+        cacheJob = null
+        cacheJobKey = null
         activeSource = null
         if (!released && frameworksReady && avPlayer != MemorySegment.NULL) {
             runCatching {
@@ -244,6 +249,9 @@ internal class MacAvPlayerEngine(
         released = true
         prepareJob?.cancel()
         pollJob?.cancel()
+        cacheJob?.cancel()
+        cacheJob = null
+        cacheJobKey = null
         if (frameworksReady && avPlayer != MemorySegment.NULL) {
             runCatching {
                 MacObjC.sendVoid(avPlayer, "pause")
@@ -257,17 +265,31 @@ internal class MacAvPlayerEngine(
     }
 
     private suspend fun resolveCachedOrOriginal(source: AudioSourceSpec): AudioSourceSpec {
-        if (source.isLocalFile) return source
+        if (source.isLocalFile) {
+            cacheJob?.cancel()
+            cacheJob = null
+            cacheJobKey = null
+            return source
+        }
         val key = source.cacheKey ?: return source
         val cache = cacheFor(source.cacheBucket)
-        val cached = runCatching { cache.entry(key) }.getOrNull()
-        if (cached != null && cached.complete && !cached.filePath.endsWith(".bin", ignoreCase = true)) {
-            return source.copy(uri = cached.filePath, isLocalFile = true)
+        val cachedPath = runCatching { cache.cachedFilePath(key) }.getOrNull()
+        if (cachedPath != null) {
+            if (cacheJobKey != key) {
+                cacheJob?.cancel()
+                cacheJob = null
+                cacheJobKey = null
+            }
+            return source.copy(uri = cachedPath, isLocalFile = true)
         }
-        // Kick off background Range caching so subsequent plays and transcript extraction read local disk.
-        scope.launch {
-            runCatching {
-                cache.fetchToCache(key = key, url = source.uri, headers = source.headers)
+        // Track one active background Range caching job so rapid skipping cancels stale downloads.
+        if (cacheJob?.isActive != true || cacheJobKey != key) {
+            cacheJob?.cancel()
+            cacheJobKey = key
+            cacheJob = scope.launch {
+                runCatching {
+                    cache.fetchToCache(key = key, url = source.uri, headers = source.headers)
+                }
             }
         }
         return source
@@ -541,6 +563,8 @@ internal class LibmpvAudioEngine(
     private var desiredVolume = 1f
     private var prepareJob: Job? = null
     private var pollJob: Job? = null
+    private var cacheJob: Job? = null
+    private var cacheJobKey: String? = null
 
     init {
         val createFn = mpvCreate
@@ -635,6 +659,9 @@ internal class LibmpvAudioEngine(
     override fun stop() {
         prepareJob?.cancel()
         pollJob?.cancel()
+        cacheJob?.cancel()
+        cacheJob = null
+        cacheJobKey = null
         if (!released && handle != MemorySegment.NULL) {
             commandString("stop")
         }
@@ -683,6 +710,9 @@ internal class LibmpvAudioEngine(
         released = true
         prepareJob?.cancel()
         pollJob?.cancel()
+        cacheJob?.cancel()
+        cacheJob = null
+        cacheJobKey = null
         if (handle != MemorySegment.NULL) {
             runCatching { mpvTerminateDestroy?.invoke(handle) }
             handle = MemorySegment.NULL
@@ -693,16 +723,30 @@ internal class LibmpvAudioEngine(
     }
 
     private suspend fun resolveCachedOrOriginal(source: AudioSourceSpec): AudioSourceSpec {
-        if (source.isLocalFile) return source
+        if (source.isLocalFile) {
+            cacheJob?.cancel()
+            cacheJob = null
+            cacheJobKey = null
+            return source
+        }
         val key = source.cacheKey ?: return source
         val cache = cacheFor(source.cacheBucket)
         val cached = runCatching { cache.entry(key) }.getOrNull()
         if (cached != null && cached.complete) {
+            if (cacheJobKey != key) {
+                cacheJob?.cancel()
+                cacheJob = null
+                cacheJobKey = null
+            }
             return source.copy(uri = cached.filePath, isLocalFile = true)
         }
-        scope.launch {
-            runCatching {
-                cache.fetchToCache(key = key, url = source.uri, headers = source.headers)
+        if (cacheJob?.isActive != true || cacheJobKey != key) {
+            cacheJob?.cancel()
+            cacheJobKey = key
+            cacheJob = scope.launch {
+                runCatching {
+                    cache.fetchToCache(key = key, url = source.uri, headers = source.headers)
+                }
             }
         }
         return source
