@@ -1,19 +1,26 @@
 package io.github.marckuku.listentime.shared.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,15 +47,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.media.BookmarkEntry
@@ -89,9 +103,11 @@ import io.github.marckuku.listentime.shared.generated.resources.history_select_a
 import io.github.marckuku.listentime.shared.generated.resources.history_selected
 import io.github.marckuku.listentime.shared.generated.resources.library_bookmarks_empty
 import io.github.marckuku.listentime.shared.generated.resources.library_continue
+import io.github.marckuku.listentime.shared.generated.resources.library_favorites
 import io.github.marckuku.listentime.shared.generated.resources.library_filter_all
 import io.github.marckuku.listentime.shared.generated.resources.library_filter_listen
 import io.github.marckuku.listentime.shared.generated.resources.library_filter_music
+import io.github.marckuku.listentime.shared.generated.resources.library_following
 import io.github.marckuku.listentime.shared.generated.resources.library_liked_count
 import io.github.marckuku.listentime.shared.generated.resources.library_liked_title
 import io.github.marckuku.listentime.shared.generated.resources.library_manage_sheets
@@ -108,12 +124,14 @@ import io.github.marckuku.listentime.shared.generated.resources.library_sheet_so
 import io.github.marckuku.listentime.shared.generated.resources.library_sheets_empty
 import io.github.marckuku.listentime.shared.generated.resources.library_sheets_mine
 import io.github.marckuku.listentime.shared.generated.resources.library_sheets_starred
+import io.github.marckuku.listentime.shared.generated.resources.library_sign_in_hint
 import io.github.marckuku.listentime.shared.generated.resources.library_tab_bookmarks
-import io.github.marckuku.listentime.shared.generated.resources.library_tab_music
-import io.github.marckuku.listentime.shared.generated.resources.library_tab_recent
 import io.github.marckuku.listentime.shared.generated.resources.library_unstar
 import io.github.marckuku.listentime.shared.generated.resources.listen_tab_cloud
+import io.github.marckuku.listentime.shared.generated.resources.listen_tab_subscriptions
+import io.github.marckuku.listentime.shared.generated.resources.listen_tab_updates
 import io.github.marckuku.listentime.shared.generated.resources.music_likes_empty
+import io.github.marckuku.listentime.shared.generated.resources.music_play_all
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_move_down
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_move_up
 import io.github.marckuku.listentime.shared.generated.resources.music_queue_remove
@@ -134,8 +152,11 @@ import io.github.marckuku.listentime.shared.generated.resources.player_more
 import io.github.marckuku.listentime.shared.generated.resources.recent_novels
 import io.github.marckuku.listentime.shared.generated.resources.search_empty
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_done
+import io.github.marckuku.listentime.shared.generated.resources.settings_me_listen_error
+import io.github.marckuku.listentime.shared.generated.resources.settings_me_listen_loading
 import io.github.marckuku.listentime.shared.generated.resources.tab_discover
 import io.github.marckuku.listentime.shared.generated.resources.tab_library
+import io.github.marckuku.listentime.shared.generated.resources.tab_music
 import io.github.marckuku.listentime.shared.music.SharedImportMusicSheetDialog
 import io.github.marckuku.listentime.shared.settings.SharedContentModule
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
@@ -144,11 +165,14 @@ import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
 import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
-import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
+import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
+import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.animateSharedColor
 import io.github.marckuku.listentime.shared.ui.onSecondaryClick
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
@@ -159,8 +183,15 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-private enum class LibraryTab { Recent, Music, Bookmarks, Cloud }
 private enum class RecentFilter { All, Listen, Music, Narration }
+
+private sealed interface LibraryDestination {
+    data object Recent : LibraryDestination
+    data object LikedMusic : LibraryDestination
+    data class UserPlaylist(val sheetId: String) : LibraryDestination
+    data object Bookmarks : LibraryDestination
+    data class Cloud(val section: LibraryCloudSection) : LibraryDestination
+}
 
 /** One stable key per album, song, or narrated book, matching Android `LibraryScreen.recordKey`. */
 private fun sharedListenRecordKey(record: ListenRecord): String = "${record.kind.key}:${record.albumId}"
@@ -170,7 +201,7 @@ private fun ListenRecord.isFinished(): Boolean =
 
 private fun ListenRecord.displayPrimaryTitle(): String = when (kind) {
     ContentKind.Episode -> albumTitle.ifBlank { trackTitle }
-    ContentKind.Song -> trackTitle
+    ContentKind.Song -> trackTitle.ifBlank { albumTitle }
     ContentKind.Narration -> albumTitle.ifBlank { trackTitle }
 }
 
@@ -182,7 +213,6 @@ private fun ListenRecord.displaySecondaryTitle(): String = when (kind) {
 
 private fun ListenRecord.isCurrentlyPlaying(currentTrackId: String?, currentSongKey: String?): Boolean = when (kind) {
     ContentKind.Episode -> currentTrackId != null && trackId == currentTrackId
-    // Match albumId directly to avoid deserializing `record.song` JSON on every recomposition.
     ContentKind.Song -> currentSongKey != null && albumId == currentSongKey
     ContentKind.Narration -> false
 }
@@ -204,22 +234,16 @@ private class SharedOpenedKeys {
     }
 }
 
-private sealed interface MusicCollectionView {
-    data object Root : MusicCollectionView
-    data object Liked : MusicCollectionView
-    data class CustomSheet(val sheetId: String) : MusicCollectionView
-}
-
 private fun starredSelectionKey(sheet: MusicSheet): String = "star:${sheet.platform}:${sheet.id}"
 private fun userSheetSelectionKey(sheet: UserSheet): String = "mine:${sheet.id}"
 
 /**
- * Shared Library screen aligned with Android Library parity, `harness/rules/ui.md` §4.2–4.4, and `desktop.md`:
- * - Respects `contentModules` enabled/first preference for tab visibility, order, history filters, and search scope;
- * - Supports `Cmd/Ctrl+F` auto-focused debounced search across audiobooks, albums, narration, songs (liked + playlists), playlists, and bookmarks;
- * - Keeps Continue-listening independent from the recent filter chips, uses correct per-kind titles and zero-JSON-parse playing checks;
- * - Music tab uses `SharedDualPaneContent` on `≥840dp` desktop/tablet and single-pane drill-in on compact widths, with full playlist & starred management;
- * - Desktop right-click `SharedMenu` across recent, playlists, songs, bookmarks, and cloud rows, plus `SharedBackHandler` layered Escape handling.
+ * Shared Library screen redesigned as a unified Desktop Dual-Pane Library Hub (`≥840dp`, aligned with
+ * `DesktopMePane`, `harness/rules/ui.md` §4.2–4.4, and `desktop.md`) with graceful single-pane drill-in on `<840dp`:
+ * - Left pane: M3E spliced library directory ordered by `contentModules`, exposing Recent, Music (Liked + Playlists +
+ *   Starred), and Listen (Bookmarks + direct Cloud collections when signed in) in one flat scan without nested tab bars;
+ * - Right pane: spacious full-width stage for Continue-listening artwork cards & aligned history list, playlist hero
+ *   header & numbered track list, bookmarks, direct cloud sections, or live debounced search (`⌘/Ctrl+F`).
  */
 @Composable
 fun SharedLibraryScreen(
@@ -247,6 +271,7 @@ fun SharedLibraryScreen(
     val musicEnabled = SharedContentModule.Music in contentModules.enabled
     val bookEnabled = SharedContentModule.Book in contentModules.enabled
 
+    val accountsState by graph.accounts.state.collectAsState()
     val recentHistory by graph.listens.records().collectAsState(initial = emptyList())
     val openedRecentKeys = remember { SharedOpenedKeys() }
     val likedSongs by graph.musicLibrary.liked.collectAsState()
@@ -258,38 +283,30 @@ fun SharedLibraryScreen(
         pluginsState.orEmpty().any { it.enabled && "importMusicSheet" in it.info.methods }
     }
 
-    val availableTabs = remember(contentModules) {
-        buildList {
-            add(LibraryTab.Recent)
-            if (contentModules.first == SharedContentModule.Music) {
-                if (SharedContentModule.Music in contentModules.enabled) add(LibraryTab.Music)
-                if (SharedContentModule.Listen in contentModules.enabled) {
-                    add(LibraryTab.Bookmarks)
-                    add(LibraryTab.Cloud)
-                }
-            } else {
-                if (SharedContentModule.Listen in contentModules.enabled) {
-                    add(LibraryTab.Bookmarks)
-                    add(LibraryTab.Cloud)
-                }
-                if (SharedContentModule.Music in contentModules.enabled) add(LibraryTab.Music)
-            }
-        }
-    }
-
-    var activeTab by rememberSaveable { mutableStateOf(LibraryTab.Recent) }
-    LaunchedEffect(availableTabs) {
-        if (activeTab !in availableTabs) activeTab = LibraryTab.Recent
-    }
-
+    var destination by remember { mutableStateOf<LibraryDestination>(LibraryDestination.Recent) }
+    var compactShowingDetail by remember { mutableStateOf(false) }
     var recentFilter by rememberSaveable { mutableStateOf(RecentFilter.All) }
-    var musicView by remember { mutableStateOf<MusicCollectionView>(MusicCollectionView.Root) }
     var bookmarks by remember { mutableStateOf<List<BookmarkEntry>>(emptyList()) }
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(listenEnabled, musicEnabled, userSheets) {
+        destination = when (val cur = destination) {
+            LibraryDestination.Recent -> cur
+            LibraryDestination.LikedMusic -> if (musicEnabled) cur else LibraryDestination.Recent
+            is LibraryDestination.UserPlaylist -> when {
+                !musicEnabled -> LibraryDestination.Recent
+                userSheets.any { it.id == cur.sheetId } -> cur
+                else -> LibraryDestination.LikedMusic
+            }
+            LibraryDestination.Bookmarks, is LibraryDestination.Cloud -> {
+                if (listenEnabled) cur else LibraryDestination.Recent
+            }
+        }
+    }
 
     LaunchedEffect(searchTriggerNonce) {
         if (searchTriggerNonce > 0) {
@@ -340,9 +357,18 @@ fun SharedLibraryScreen(
         }
     }
 
+    fun selectDestination(next: LibraryDestination) {
+        destination = next
+        if (searchOpen) {
+            searchOpen = false
+            searchQuery = ""
+        }
+        if (!spec.isDualPane) compactShowingDetail = true
+    }
+
     // Layered Esc dismissal matching `desktop.md` §2.2
-    SharedBackHandler(enabled = !spec.isDualPane && activeTab == LibraryTab.Music && musicView != MusicCollectionView.Root) {
-        musicView = MusicCollectionView.Root
+    SharedBackHandler(enabled = !spec.isDualPane && compactShowingDetail && !searchOpen) {
+        compactShowingDetail = false
     }
     SharedBackHandler(enabled = managingSheets) {
         managingSheets = false
@@ -360,12 +386,8 @@ fun SharedLibraryScreen(
     }
 
     LaunchedEffect(Unit) { refreshBookmarks() }
-    LaunchedEffect(activeTab) {
-        if (activeTab == LibraryTab.Bookmarks) refreshBookmarks()
-        if (activeTab != LibraryTab.Music) {
-            managingSheets = false
-            selectedSheetKeys = emptySet()
-        }
+    LaunchedEffect(destination) {
+        if (destination == LibraryDestination.Bookmarks) refreshBookmarks()
     }
 
     fun syncImported(sheet: UserSheet) {
@@ -406,93 +428,90 @@ fun SharedLibraryScreen(
             }
         }
     }
+    val orderedHistory = remember(moduleHistory) {
+        if (moduleHistory.isEmpty()) {
+            emptyList()
+        } else {
+            val latestByKey = LinkedHashMap<String, ListenRecord>()
+            for (record in moduleHistory) {
+                val k = sharedListenRecordKey(record)
+                if (k !in latestByKey) latestByKey[k] = record
+            }
+            openedRecentKeys.of(latestByKey.keys.toList()).mapNotNull(latestByKey::get)
+        }
+    }
+    val continueCards = remember(orderedHistory) { orderedHistory.take(10) }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
+    val indexPane: @Composable () -> Unit = {
+        LibraryIndexPane(
+            isDualPane = spec.isDualPane,
+            bottomInset = bottomInset,
+            activeDestination = if (searchOpen) null else destination,
+            searchOpen = searchOpen,
+            listenEnabled = listenEnabled,
+            musicEnabled = musicEnabled,
+            musicFirst = contentModules.first == SharedContentModule.Music,
+            accountsState = accountsState,
+            recentCount = orderedHistory.size,
+            compactContinueCards = if (!spec.isDualPane && !managingSheets) continueCards else emptyList(),
+            currentTrackId = currentTrackId,
+            currentSongKey = currentSongKey,
+            bookmarksCount = bookmarks.size,
+            likedSongs = likedSongs,
+            userSheets = userSheets,
+            starredSheets = starredSheets,
+            canImportSheets = canImportSheets,
+            managingSheets = managingSheets,
+            selectedSheetKeys = selectedSheetKeys,
+            allManageableSheetKeys = allManageableSheetKeys,
+            syncingSheetId = syncingSheetId,
+            onToggleSearch = {
+                searchOpen = !searchOpen
+                if (!searchOpen) searchQuery = ""
+            },
+            onSelectDestination = ::selectDestination,
+            onResumeRecord = onResumeRecord,
+            onOpenAlbum = onOpenAlbum,
+            onRemoveRecord = { record -> scope.launch { graph.listens.remove(record) } },
+            onOpenStarredSheet = onOpenStarredSheet,
+            onCreateSheet = { showCreateSheetDialog = true },
+            onImportSheet = { showImportSheetDialog = true },
+            onStartManageSheets = {
+                managingSheets = true
+                selectedSheetKeys = emptySet()
+            },
+            onFinishManageSheets = {
+                managingSheets = false
+                selectedSheetKeys = emptySet()
+            },
+            onToggleSelectAllSheets = {
+                val allSelected = allManageableSheetKeys.isNotEmpty() && selectedSheetKeys.size == allManageableSheetKeys.size
+                selectedSheetKeys = if (allSelected) emptySet() else allManageableSheetKeys
+            },
+            onRequestBatchDeleteSheets = { showBatchDeleteSheetsDialog = true },
+            onToggleSelectSheetKey = { key ->
+                selectedSheetKeys = if (key in selectedSheetKeys) selectedSheetKeys - key else selectedSheetKeys + key
+            },
+            onSyncSheet = ::syncImported,
+            onRenameSheet = { sheet ->
+                renameSheetCandidate = sheet
+                renameSheetText = sheet.name
+            },
+            onDeleteSheet = { sheet -> deleteSheetCandidate = sheet },
+            onUnstarSheet = { sheet -> unstarSheetCandidate = sheet },
+            onMoveUserSheet = { from, to -> graph.musicLibrary.moveSheet(from, to) },
+            onMoveStarredSheet = { from, to -> graph.musicLibrary.moveStarred(from, to) },
+        )
+    }
+
+    val stagePane: @Composable (Boolean) -> Unit = { showBack ->
+        val stageHorizontalPad = if (spec.isDualPane) 20.dp else (spec.pagePadding - 8.dp).coerceAtLeast(8.dp)
         Column(
             modifier = Modifier
-                .widthIn(max = 1080.dp)
                 .fillMaxSize()
-                .padding(start = spec.pagePadding, end = spec.pagePadding, top = 14.dp),
+                .padding(start = stageHorizontalPad, end = stageHorizontalPad, top = 16.dp),
         ) {
-            // Top bar: cleanly swaps to batch selection header when managing playlists
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (managingSheets && !searchOpen && activeTab == LibraryTab.Music) {
-                    Text(
-                        text = stringResource(Res.string.history_selected, selectedSheetKeys.size),
-                        style = MaterialTheme.typography.headlineSmall.sharedTabular(),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val allSelected = allManageableSheetKeys.isNotEmpty() && selectedSheetKeys.size == allManageableSheetKeys.size
-                    SharedSettingsPillButton(
-                        label = stringResource(
-                            if (allSelected) Res.string.batch_clear_selection else Res.string.history_select_all,
-                        ),
-                        neutral = true,
-                        onClick = {
-                            selectedSheetKeys = if (allSelected) emptySet() else allManageableSheetKeys
-                        },
-                    )
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.downloads_delete),
-                        danger = true,
-                        enabled = selectedSheetKeys.isNotEmpty(),
-                        onClick = { showBatchDeleteSheetsDialog = true },
-                    )
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.settings_action_done),
-                        primary = true,
-                        onClick = {
-                            managingSheets = false
-                            selectedSheetKeys = emptySet()
-                        },
-                    )
-                } else {
-                    Text(
-                        text = stringResource(Res.string.tab_library),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!searchOpen && activeTab == LibraryTab.Recent && moduleHistory.isNotEmpty()) {
-                        SharedSettingsPillButton(
-                            label = stringResource(Res.string.history_clear),
-                            neutral = true,
-                            onClick = { showClearHistoryDialog = true },
-                        )
-                    }
-                    if (!searchOpen && activeTab == LibraryTab.Music && (spec.isDualPane || musicView == MusicCollectionView.Root) && allManageableSheetKeys.isNotEmpty()) {
-                        SharedSettingsPillButton(
-                            label = stringResource(Res.string.library_manage_sheets),
-                            neutral = true,
-                            onClick = {
-                                managingSheets = true
-                                selectedSheetKeys = emptySet()
-                            },
-                        )
-                    }
-                    SharedTopGlassIconButton(
-                        icon = if (searchOpen) SharedIcons.Outlined.Close else SharedIcons.Outlined.Search,
-                        contentDescription = stringResource(if (searchOpen) Res.string.action_close else Res.string.library_search),
-                        onClick = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) searchQuery = ""
-                        },
-                    )
-                }
-            }
-
             if (searchOpen) {
-                Spacer(Modifier.height(10.dp))
                 SharedSearchFieldRow(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
@@ -504,9 +523,9 @@ fun SharedLibraryScreen(
                         searchQuery = ""
                     },
                     focusRequester = searchFocusRequester,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 LibrarySearchResultsPane(
                     query = debouncedQuery,
                     listenEnabled = listenEnabled,
@@ -523,441 +542,119 @@ fun SharedLibraryScreen(
                     onOpenAlbum = onOpenAlbum,
                     onPlaySong = onPlaySong,
                     onOpenLiked = {
-                        searchOpen = false
-                        searchQuery = ""
-                        if (musicEnabled) {
-                            activeTab = LibraryTab.Music
-                            musicView = MusicCollectionView.Liked
-                        }
+                        if (musicEnabled) selectDestination(LibraryDestination.LikedMusic)
                     },
                     onOpenUserSheet = { sheet ->
-                        searchOpen = false
-                        searchQuery = ""
-                        if (musicEnabled) {
-                            activeTab = LibraryTab.Music
-                            musicView = MusicCollectionView.CustomSheet(sheet.id)
-                        }
+                        if (musicEnabled) selectDestination(LibraryDestination.UserPlaylist(sheet.id))
                     },
                     onOpenStarredSheet = onOpenStarredSheet,
                     onOpenBookmark = onOpenBookmark,
                 )
-                return
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            val tabLabels = availableTabs.map { tab ->
-                stringResource(
-                    when (tab) {
-                        LibraryTab.Recent -> Res.string.library_tab_recent
-                        LibraryTab.Music -> Res.string.library_tab_music
-                        LibraryTab.Bookmarks -> Res.string.library_tab_bookmarks
-                        LibraryTab.Cloud -> Res.string.listen_tab_cloud
-                    },
-                )
-            }
-            SharedScrollingTabs(
-                labels = tabLabels,
-                selected = availableTabs.indexOf(activeTab).coerceAtLeast(0),
-                onSelect = { idx ->
-                    val next = availableTabs[idx]
-                    activeTab = next
-                    if (next == LibraryTab.Music && !spec.isDualPane) {
-                        musicView = MusicCollectionView.Root
-                    }
-                },
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            when (activeTab) {
-                LibraryTab.Recent -> {
-                    val orderedHistory = remember(moduleHistory) {
-                        if (moduleHistory.isEmpty()) {
-                            emptyList()
-                        } else {
-                            val latestByKey = LinkedHashMap<String, ListenRecord>()
-                            for (record in moduleHistory) {
-                                val k = sharedListenRecordKey(record)
-                                if (k !in latestByKey) latestByKey[k] = record
-                            }
-                            openedRecentKeys.of(latestByKey.keys.toList()).mapNotNull(latestByKey::get)
-                        }
-                    }
-                    val hasEpisodes = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Episode } }
-                    val hasSongs = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Song } }
-                    val hasNarrations = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Narration } }
-                    val presentKinds = (if (hasEpisodes) 1 else 0) + (if (hasSongs) 1 else 0) + (if (hasNarrations) 1 else 0)
-                    val effectiveFilter = when {
-                        presentKinds < 2 -> RecentFilter.All
-                        recentFilter == RecentFilter.Listen && !hasEpisodes -> RecentFilter.All
-                        recentFilter == RecentFilter.Music && !hasSongs -> RecentFilter.All
-                        recentFilter == RecentFilter.Narration && !hasNarrations -> RecentFilter.All
-                        else -> recentFilter
-                    }
-
-                    // Continue listening stays anchored to the unfiltered ordered history (never shifts when filtering below).
-                    val continueCards = remember(orderedHistory) { orderedHistory.take(10) }
-                    val filtered = remember(orderedHistory, effectiveFilter) {
-                        orderedHistory.filter { rec ->
-                            when (effectiveFilter) {
-                                RecentFilter.All -> true
-                                RecentFilter.Listen -> rec.kind == ContentKind.Episode
-                                RecentFilter.Music -> rec.kind == ContentKind.Song
-                                RecentFilter.Narration -> rec.kind == ContentKind.Narration
-                            }
-                        }.take(100)
-                    }
-
-                    if (orderedHistory.isEmpty()) {
-                        LibraryEmptyCard(stringResource(Res.string.library_recent_empty))
-                    } else {
-                        val useTwoCols = spec.isDualPane
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = bottomInset),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            if (continueCards.isNotEmpty()) {
-                                item(key = "continue_section") {
-                                    Text(
-                                        text = stringResource(Res.string.library_continue),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(bottom = 8.dp),
-                                    )
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        items(continueCards, key = { "cont:${sharedListenRecordKey(it)}" }) { record ->
-                                            ContinueListenCard(
-                                                record = record,
-                                                showKindBadge = presentKinds >= 2,
-                                                isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
-                                                onClick = { onResumeRecord(record) },
-                                                onOpenAlbum = if (record.kind == ContentKind.Episode && record.albumId.isNotBlank()) {
-                                                    {
-                                                        onOpenAlbum(
-                                                            Album(
-                                                                id = record.albumId,
-                                                                title = record.albumTitle.ifBlank { record.trackTitle },
-                                                                artist = record.anchor,
-                                                                coverUrl = record.coverUrl,
-                                                            ),
-                                                        )
-                                                    }
-                                                } else null,
-                                                onRemove = {
-                                                    scope.launch { graph.listens.remove(record) }
-                                                },
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(16.dp))
-                                }
-                            }
-
-                            if (presentKinds >= 2) {
-                                item(key = "recent_filters") {
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.padding(bottom = 8.dp),
-                                    ) {
-                                        item(key = "f_all") {
-                                            SharedBrowseChip(
-                                                label = stringResource(Res.string.library_filter_all),
-                                                selected = effectiveFilter == RecentFilter.All,
-                                                onClick = { recentFilter = RecentFilter.All },
-                                            )
-                                        }
-                                        if (hasEpisodes) {
-                                            item(key = "f_listen") {
-                                                SharedBrowseChip(
-                                                    label = stringResource(Res.string.library_filter_listen),
-                                                    selected = effectiveFilter == RecentFilter.Listen,
-                                                    onClick = { recentFilter = RecentFilter.Listen },
-                                                )
-                                            }
-                                        }
-                                        if (hasSongs) {
-                                            item(key = "f_music") {
-                                                SharedBrowseChip(
-                                                    label = stringResource(Res.string.library_filter_music),
-                                                    selected = effectiveFilter == RecentFilter.Music,
-                                                    onClick = { recentFilter = RecentFilter.Music },
-                                                )
-                                            }
-                                        }
-                                        if (hasNarrations) {
-                                            item(key = "f_narration") {
-                                                SharedBrowseChip(
-                                                    label = stringResource(Res.string.recent_novels),
-                                                    selected = effectiveFilter == RecentFilter.Narration,
-                                                    onClick = { recentFilter = RecentFilter.Narration },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            item(key = "recent_list_header") {
-                                Text(
-                                    text = stringResource(Res.string.library_recent),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            }
-
-                            if (useTwoCols) {
-                                val pairs = filtered.chunked(2)
-                                items(pairs, key = { pair -> pair.joinToString("|") { sharedListenRecordKey(it) } }) { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    ) {
-                                        pair.forEach { record ->
-                                            Column(Modifier.weight(1f)) {
-                                                RecentHistoryRow(
-                                                    record = record,
-                                                    showKindBadge = effectiveFilter == RecentFilter.All && presentKinds >= 2,
-                                                    isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
-                                                    onClick = { onResumeRecord(record) },
-                                                    onOpenAlbum = if (record.kind == ContentKind.Episode && record.albumId.isNotBlank()) {
-                                                        {
-                                                            onOpenAlbum(
-                                                                Album(
-                                                                    id = record.albumId,
-                                                                    title = record.albumTitle.ifBlank { record.trackTitle },
-                                                                    artist = record.anchor,
-                                                                    coverUrl = record.coverUrl,
-                                                                ),
-                                                            )
-                                                        }
-                                                    } else null,
-                                                    onRemove = { scope.launch { graph.listens.remove(record) } },
-                                                )
-                                                SharedMediaHairlineDivider(startIndent = 64.dp)
-                                            }
-                                        }
-                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            } else {
-                                items(filtered, key = { sharedListenRecordKey(it) }) { record ->
-                                    RecentHistoryRow(
-                                        record = record,
-                                        showKindBadge = effectiveFilter == RecentFilter.All && presentKinds >= 2,
-                                        isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
-                                        onClick = { onResumeRecord(record) },
-                                        onOpenAlbum = if (record.kind == ContentKind.Episode && record.albumId.isNotBlank()) {
-                                            {
-                                                onOpenAlbum(
-                                                    Album(
-                                                        id = record.albumId,
-                                                        title = record.albumTitle.ifBlank { record.trackTitle },
-                                                        artist = record.anchor,
-                                                        coverUrl = record.coverUrl,
-                                                    ),
-                                                )
-                                            }
-                                        } else null,
-                                        onRemove = { scope.launch { graph.listens.remove(record) } },
-                                    )
-                                    SharedMediaHairlineDivider(startIndent = 64.dp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                LibraryTab.Music -> {
-                    val banner = syncStatusMessage
-                    if (!banner.isNullOrBlank()) {
-                        val palette = rememberSharedSettingsPalette()
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.cardSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = banner,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .sharedPressable(onClick = { syncStatusMessage = null }, role = Role.Button),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SharedIcons.Outlined.Close,
-                                        contentDescription = stringResource(Res.string.action_close),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    val activeDualSelection = when (val cur = musicView) {
-                        MusicCollectionView.Root -> MusicCollectionView.Liked
-                        MusicCollectionView.Liked -> MusicCollectionView.Liked
-                        is MusicCollectionView.CustomSheet -> {
-                            if (userSheets.any { it.id == cur.sheetId }) cur else MusicCollectionView.Liked
-                        }
-                    }
-
-                    val musicIndexPane: @Composable () -> Unit = {
-                        MusicIndexListPane(
-                            likedSongs = likedSongs,
-                            userSheets = userSheets,
-                            starredSheets = starredSheets,
-                            selectedView = if (spec.isDualPane) activeDualSelection else null,
-                            managingSheets = managingSheets,
-                            selectedSheetKeys = selectedSheetKeys,
-                            syncingSheetId = syncingSheetId,
-                            canImportSheets = canImportSheets,
-                            bottomInset = bottomInset,
-                            onToggleSelectKey = { key ->
-                                selectedSheetKeys = if (key in selectedSheetKeys) {
-                                    selectedSheetKeys - key
-                                } else {
-                                    selectedSheetKeys + key
-                                }
-                            },
-                            onOpenLiked = { musicView = MusicCollectionView.Liked },
-                            onPlayLiked = {
-                                if (likedSongs.isNotEmpty()) onPlaySong(likedSongs.first(), likedSongs)
-                            },
-                            onOpenUserSheet = { sheet -> musicView = MusicCollectionView.CustomSheet(sheet.id) },
-                            onOpenStarredSheet = onOpenStarredSheet,
-                            onCreateSheet = { showCreateSheetDialog = true },
-                            onImportSheet = { showImportSheetDialog = true },
-                            onSyncSheet = ::syncImported,
-                            onRenameSheet = { sheet ->
-                                renameSheetCandidate = sheet
-                                renameSheetText = sheet.name
-                            },
-                            onDeleteSheet = { sheet -> deleteSheetCandidate = sheet },
-                            onUnstarSheet = { sheet -> unstarSheetCandidate = sheet },
-                            onMoveUserSheet = { from, to -> graph.musicLibrary.moveSheet(from, to) },
-                            onMoveStarredSheet = { from, to -> graph.musicLibrary.moveStarred(from, to) },
+            } else {
+                when (val dest = destination) {
+                    LibraryDestination.Recent -> {
+                        RecentStagePane(
+                            orderedHistory = orderedHistory,
+                            continueCards = continueCards,
+                            recentFilter = recentFilter,
+                            onSelectFilter = { recentFilter = it },
+                            currentTrackId = currentTrackId,
+                            currentSongKey = currentSongKey,
+                            showBack = showBack,
+                            onBack = { compactShowingDetail = false },
+                            onRequestClear = { showClearHistoryDialog = true },
+                            onResumeRecord = onResumeRecord,
+                            onOpenAlbum = onOpenAlbum,
+                            onRemoveRecord = { record -> scope.launch { graph.listens.remove(record) } },
                         )
                     }
 
-                    val musicDetailPane: @Composable (MusicCollectionView, Boolean) -> Unit = { view, showBack ->
-                        when (view) {
-                            MusicCollectionView.Root, MusicCollectionView.Liked -> {
-                                MusicSongCollectionPane(
-                                    title = stringResource(Res.string.library_liked_title),
-                                    emptyText = stringResource(Res.string.music_likes_empty),
-                                    songs = likedSongs,
-                                    currentSongKey = currentSongKey,
-                                    showBack = showBack,
-                                    onBack = { musicView = MusicCollectionView.Root },
-                                    onPlaySong = onPlaySong,
-                                    onRemoveSong = { graph.musicLibrary.unlike(it) },
-                                    onMoveSong = { from, to -> graph.musicLibrary.moveSong(MusicLibrary.LikesId, from, to) },
-                                )
-                            }
-                            is MusicCollectionView.CustomSheet -> {
-                                val sheet = userSheets.firstOrNull { it.id == view.sheetId }
-                                if (sheet == null) {
-                                    musicView = MusicCollectionView.Root
-                                } else {
-                                    MusicSongCollectionPane(
-                                        title = sheet.name,
-                                        emptyText = stringResource(Res.string.library_sheet_songs_empty),
-                                        songs = sheet.songs,
-                                        currentSongKey = currentSongKey,
-                                        showBack = showBack,
-                                        onBack = { musicView = MusicCollectionView.Root },
-                                        onPlaySong = onPlaySong,
-                                        onRemoveSong = { graph.musicLibrary.removeSongs(sheet.id, listOf(it)) },
-                                        onMoveSong = { from, to -> graph.musicLibrary.moveSong(sheet.id, from, to) },
-                                        onRename = {
-                                            renameSheetCandidate = sheet
-                                            renameSheetText = sheet.name
-                                        },
-                                        onSync = sheet.importSource?.let { { syncImported(sheet) } },
-                                        syncing = syncingSheetId == sheet.id,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (spec.isDualPane) {
-                        SharedDualPaneContent(
-                            listPane = musicIndexPane,
-                            detailPane = {
-                                Box(Modifier.fillMaxSize().padding(start = 16.dp)) {
-                                    musicDetailPane(activeDualSelection, false)
-                                }
-                            },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                    LibraryDestination.LikedMusic -> {
+                        MusicSongCollectionPane(
+                            title = stringResource(Res.string.library_liked_title),
+                            emptyText = stringResource(Res.string.music_likes_empty),
+                            songs = likedSongs,
+                            coverUrl = null,
+                            isLiked = true,
+                            currentSongKey = currentSongKey,
+                            showBack = showBack,
+                            onBack = { compactShowingDetail = false },
+                            syncStatusMessage = syncStatusMessage,
+                            onDismissSyncStatus = { syncStatusMessage = null },
+                            onPlaySong = onPlaySong,
+                            onRemoveSong = { graph.musicLibrary.unlike(it) },
+                            onMoveSong = { from, to -> graph.musicLibrary.moveSong(MusicLibrary.LikesId, from, to) },
                         )
-                    } else {
-                        if (musicView == MusicCollectionView.Root) {
-                            musicIndexPane()
-                        } else {
-                            musicDetailPane(musicView, true)
+                    }
+
+                    is LibraryDestination.UserPlaylist -> {
+                        val sheet = userSheets.firstOrNull { it.id == dest.sheetId }
+                        if (sheet != null) {
+                            MusicSongCollectionPane(
+                                title = sheet.name,
+                                emptyText = stringResource(Res.string.library_sheet_songs_empty),
+                                songs = sheet.songs,
+                                coverUrl = sheet.coverUrl,
+                                isLiked = false,
+                                currentSongKey = currentSongKey,
+                                showBack = showBack,
+                                onBack = { compactShowingDetail = false },
+                                syncStatusMessage = syncStatusMessage,
+                                onDismissSyncStatus = { syncStatusMessage = null },
+                                onPlaySong = onPlaySong,
+                                onRemoveSong = { graph.musicLibrary.removeSongs(sheet.id, listOf(it)) },
+                                onMoveSong = { from, to -> graph.musicLibrary.moveSong(sheet.id, from, to) },
+                                onRename = {
+                                    renameSheetCandidate = sheet
+                                    renameSheetText = sheet.name
+                                },
+                                onSync = sheet.importSource?.let { { syncImported(sheet) } },
+                                syncing = syncingSheetId == sheet.id,
+                            )
                         }
                     }
-                }
 
-                LibraryTab.Bookmarks -> {
-                    if (bookmarks.isEmpty()) {
-                        LibraryEmptyCard(stringResource(Res.string.library_bookmarks_empty))
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = bottomInset),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(bookmarks, key = { "${it.albumId}:${it.trackId}:${it.createdAtMs}:${it.positionMs}" }) { bm ->
-                                BookmarkRow(
-                                    bm = bm,
-                                    onClick = { onOpenBookmark(bm) },
-                                    onOpenAlbum = bm.albumId.takeIf { it.isNotBlank() }?.let { albumId ->
-                                        {
-                                            onOpenAlbum(
-                                                Album(
-                                                    id = albumId,
-                                                    title = bm.source.albumTitle.ifBlank { albumId },
-                                                    artist = bm.source.anchor,
-                                                    coverUrl = bm.source.coverUrl,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                    onDelete = { deleteBookmarkCandidate = bm },
-                                )
-                                SharedMediaHairlineDivider(startIndent = 64.dp)
-                            }
-                        }
+                    LibraryDestination.Bookmarks -> {
+                        BookmarksStagePane(
+                            bookmarks = bookmarks,
+                            showBack = showBack,
+                            onBack = { compactShowingDetail = false },
+                            onOpenBookmark = onOpenBookmark,
+                            onOpenAlbum = onOpenAlbum,
+                            onRequestDelete = { deleteBookmarkCandidate = it },
+                        )
+                    }
+
+                    is LibraryDestination.Cloud -> {
+                        SharedLibraryCloudPanel(
+                            graph = graph,
+                            section = dest.section,
+                            currentTrackId = currentTrackId,
+                            showBack = showBack,
+                            onBack = { compactShowingDetail = false },
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenAnchor = onOpenAnchor,
+                            onPlayTrack = onPlayTrack,
+                            onOpenAccounts = onOpenAccounts,
+                        )
                     }
                 }
+            }
+        }
+    }
 
-                LibraryTab.Cloud -> {
-                    SharedLibraryCloudPanel(
-                        graph = graph,
-                        currentTrackId = currentTrackId,
-                        onOpenAlbum = onOpenAlbum,
-                        onOpenAnchor = onOpenAnchor,
-                        onPlayTrack = onPlayTrack,
-                        onOpenAccounts = onOpenAccounts,
-                    )
-                }
+    if (spec.isDualPane) {
+        SharedDualPaneContent(
+            listPane = indexPane,
+            detailPane = { stagePane(false) },
+            modifier = modifier.fillMaxSize(),
+        )
+    } else {
+        Box(modifier = modifier.fillMaxSize()) {
+            if (searchOpen || compactShowingDetail) {
+                stagePane(true)
+            } else {
+                indexPane()
             }
         }
     }
@@ -967,9 +664,10 @@ fun SharedLibraryScreen(
         LaunchedEffect(Unit) { runCatching { createFocus.requestFocus() } }
         fun submitCreateSheet() {
             if (newSheetName.isBlank()) return
-            graph.musicLibrary.createSheet(newSheetName.trim())
+            val createdId = graph.musicLibrary.createSheet(newSheetName.trim())
             newSheetName = ""
             showCreateSheetDialog = false
+            selectDestination(LibraryDestination.UserPlaylist(createdId))
         }
         XmAlertDialog(
             onDismissRequest = { showCreateSheetDialog = false },
@@ -1007,7 +705,7 @@ fun SharedLibraryScreen(
             graph = graph,
             onDismiss = { showImportSheetDialog = false },
             onImported = { sheetId ->
-                musicView = MusicCollectionView.CustomSheet(sheetId)
+                selectDestination(LibraryDestination.UserPlaylist(sheetId))
             },
         )
     }
@@ -1222,11 +920,915 @@ fun SharedLibraryScreen(
 }
 
 @Composable
+private fun LibraryIndexPane(
+    isDualPane: Boolean,
+    bottomInset: Dp,
+    activeDestination: LibraryDestination?,
+    searchOpen: Boolean,
+    listenEnabled: Boolean,
+    musicEnabled: Boolean,
+    musicFirst: Boolean,
+    accountsState: AccountsState,
+    recentCount: Int,
+    compactContinueCards: List<ListenRecord>,
+    currentTrackId: String?,
+    currentSongKey: String?,
+    bookmarksCount: Int,
+    likedSongs: List<MusicItem>,
+    userSheets: List<UserSheet>,
+    starredSheets: List<MusicSheet>,
+    canImportSheets: Boolean,
+    managingSheets: Boolean,
+    selectedSheetKeys: Set<String>,
+    allManageableSheetKeys: Set<String>,
+    syncingSheetId: String?,
+    onToggleSearch: () -> Unit,
+    onSelectDestination: (LibraryDestination) -> Unit,
+    onResumeRecord: (ListenRecord) -> Unit,
+    onOpenAlbum: (Album) -> Unit,
+    onRemoveRecord: (ListenRecord) -> Unit,
+    onOpenStarredSheet: (MusicSheet) -> Unit,
+    onCreateSheet: () -> Unit,
+    onImportSheet: () -> Unit,
+    onStartManageSheets: () -> Unit,
+    onFinishManageSheets: () -> Unit,
+    onToggleSelectAllSheets: () -> Unit,
+    onRequestBatchDeleteSheets: () -> Unit,
+    onToggleSelectSheetKey: (String) -> Unit,
+    onSyncSheet: (UserSheet) -> Unit,
+    onRenameSheet: (UserSheet) -> Unit,
+    onDeleteSheet: (UserSheet) -> Unit,
+    onUnstarSheet: (MusicSheet) -> Unit,
+    onMoveUserSheet: (Int, Int) -> Unit,
+    onMoveStarredSheet: (Int, Int) -> Unit,
+) {
+    val palette = rememberSharedSettingsPalette()
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val primaryAccount = (accountsState as? AccountsState.Ready)?.let { ready ->
+        ready.accounts.firstOrNull { it.primary } ?: ready.accounts.firstOrNull()
+    }
+    val hasMultipleCompactKinds = remember(compactContinueCards) {
+        compactContinueCards.map { it.kind }.distinct().size >= 2
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomInset),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Header row matching DesktopMePane (`我的`)
+        item(key = "lib_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.tab_library),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                SharedTopGlassIconButton(
+                    icon = if (searchOpen) SharedIcons.Outlined.Close else SharedIcons.Outlined.Search,
+                    contentDescription = stringResource(if (searchOpen) Res.string.action_close else Res.string.library_search),
+                    active = searchOpen,
+                    onClick = onToggleSearch,
+                )
+            }
+        }
+
+        // Compact (<840dp) quick Continue-listening shelf matching Android LibraryScreen
+        if (compactContinueCards.isNotEmpty()) {
+            item(key = "compact_continue") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(Res.string.library_continue),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(compactContinueCards, key = { "cc:${sharedListenRecordKey(it)}" }) { record ->
+                            ContinueCoverCard(
+                                record = record,
+                                showKindBadge = hasMultipleCompactKinds,
+                                isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
+                                onClick = { onResumeRecord(record) },
+                                onOpenAlbum = record.toAlbumOrNull()?.let { alb -> { onOpenAlbum(alb) } },
+                                onRemove = { onRemoveRecord(record) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Primary Recent entry
+        item(key = "lib_recent_entry") {
+            SharedSplicedSettingsGroup {
+                item { shape ->
+                    SharedSplicedSettingsRow(
+                        shape = shape,
+                        icon = SharedIcons.Outlined.History,
+                        tone = SharedSettingsTone.Neutral,
+                        title = stringResource(Res.string.library_recent),
+                        endValue = recentCount.takeIf { it > 0 }?.toString(),
+                        selected = isDualPane && activeDestination == LibraryDestination.Recent,
+                        showChevron = !isDualPane,
+                        onClick = { onSelectDestination(LibraryDestination.Recent) },
+                    )
+                }
+            }
+        }
+
+        fun addMusicSection() {
+            if (!musicEnabled) return
+            item(key = "lib_music_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.tab_music),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!managingSheets) {
+                            if (canImportSheets) {
+                                IndexSectionIconButton(
+                                    icon = SharedIcons.Outlined.Input,
+                                    contentDescription = stringResource(Res.string.library_sheet_import),
+                                    onClick = onImportSheet,
+                                )
+                            }
+                            IndexSectionIconButton(
+                                icon = SharedIcons.Outlined.Add,
+                                contentDescription = stringResource(Res.string.library_sheet_new),
+                                onClick = onCreateSheet,
+                            )
+                            if (allManageableSheetKeys.isNotEmpty()) {
+                                IndexSectionIconButton(
+                                    icon = SharedIcons.Outlined.Checklist,
+                                    contentDescription = stringResource(Res.string.library_manage_sheets),
+                                    onClick = onStartManageSheets,
+                                )
+                            }
+                        }
+                    }
+
+                    if (managingSheets) {
+                        val allSelected = allManageableSheetKeys.isNotEmpty() && selectedSheetKeys.size == allManageableSheetKeys.size
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.cardSurface,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.history_selected, selectedSheetKeys.size),
+                                        style = MaterialTheme.typography.titleSmall.sharedTabular(),
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.settings_action_done),
+                                        primary = true,
+                                        onClick = onFinishManageSheets,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SharedSettingsPillButton(
+                                        label = stringResource(
+                                            if (allSelected) Res.string.batch_clear_selection else Res.string.history_select_all,
+                                        ),
+                                        neutral = true,
+                                        onClick = onToggleSelectAllSheets,
+                                    )
+                                    SharedSettingsPillButton(
+                                        label = stringResource(Res.string.downloads_delete),
+                                        danger = true,
+                                        enabled = selectedSheetKeys.isNotEmpty(),
+                                        onClick = onRequestBatchDeleteSheets,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Liked songs card
+                    SharedSplicedSettingsGroup {
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Filled.Favorite,
+                                tone = SharedSettingsTone.Music,
+                                title = stringResource(Res.string.library_liked_title),
+                                endValue = likedSongs.size.toString(),
+                                selected = isDualPane && activeDestination == LibraryDestination.LikedMusic,
+                                showChevron = !isDualPane,
+                                onClick = { onSelectDestination(LibraryDestination.LikedMusic) },
+                            )
+                        }
+                    }
+
+                    // User-created playlists
+                    SharedSplicedSettingsGroup(label = stringResource(Res.string.library_sheets_mine, userSheets.size)) {
+                        if (userSheets.isEmpty()) {
+                            item { shape ->
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    icon = SharedIcons.Outlined.Add,
+                                    tone = SharedSettingsTone.Neutral,
+                                    title = stringResource(Res.string.library_sheet_new),
+                                    supporting = stringResource(Res.string.library_sheets_empty),
+                                    onClick = onCreateSheet,
+                                )
+                            }
+                        } else {
+                            userSheets.forEachIndexed { idx, sheet ->
+                                val isSyncing = syncingSheetId == sheet.id
+                                val selKey = userSheetSelectionKey(sheet)
+                                val isSelected = isDualPane && activeDestination is LibraryDestination.UserPlaylist &&
+                                    activeDestination.sheetId == sheet.id
+                                item { shape ->
+                                    var menuOpen by remember { mutableStateOf(false) }
+                                    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onSecondaryClick { pos ->
+                                                if (!managingSheets) {
+                                                    menuOffset = with(density) { DpOffset(pos.x.toDp(), pos.y.toDp()) }
+                                                    menuOpen = true
+                                                }
+                                            },
+                                    ) {
+                                        SharedSplicedSettingsRow(
+                                            shape = shape,
+                                            title = sheet.name,
+                                            supporting = if (isSyncing) stringResource(Res.string.music_sheet_syncing) else null,
+                                            endValue = if (managingSheets || isSyncing) null else sheet.songs.size.toString(),
+                                            selected = isSelected,
+                                            showChevron = !isDualPane && !managingSheets,
+                                            leading = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    if (managingSheets) {
+                                                        Checkbox(
+                                                            checked = selKey in selectedSheetKeys,
+                                                            onCheckedChange = { onToggleSelectSheetKey(selKey) },
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    }
+                                                    SharedArtworkImage(
+                                                        url = sheet.coverUrl ?: sheet.songs.firstOrNull { !it.artwork.isNullOrBlank() }?.artwork,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        fallbackIcon = SharedIcons.Outlined.QueueMusic,
+                                                        modifier = Modifier.size(36.dp),
+                                                    )
+                                                }
+                                            },
+                                            trailing = if (managingSheets) {
+                                                {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        IndexMoveButton(
+                                                            icon = SharedIcons.Filled.KeyboardArrowUp,
+                                                            contentDescription = stringResource(Res.string.music_queue_move_up),
+                                                            enabled = idx > 0,
+                                                            onClick = { onMoveUserSheet(idx, idx - 1) },
+                                                        )
+                                                        IndexMoveButton(
+                                                            icon = SharedIcons.Filled.KeyboardArrowDown,
+                                                            contentDescription = stringResource(Res.string.music_queue_move_down),
+                                                            enabled = idx < userSheets.lastIndex,
+                                                            onClick = { onMoveUserSheet(idx, idx + 1) },
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
+                                            onClick = {
+                                                if (managingSheets) onToggleSelectSheetKey(selKey)
+                                                else onSelectDestination(LibraryDestination.UserPlaylist(sheet.id))
+                                            },
+                                        )
+                                        SharedMenu(
+                                            expanded = menuOpen,
+                                            onDismissRequest = { menuOpen = false },
+                                            offset = menuOffset,
+                                        ) {
+                                            if (sheet.importSource != null) {
+                                                SharedMenuItem(
+                                                    text = stringResource(Res.string.music_sheet_sync),
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        if (!isSyncing) onSyncSheet(sheet)
+                                                    },
+                                                    icon = SharedIcons.Outlined.Sync,
+                                                )
+                                            }
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.music_sheet_rename),
+                                                onClick = {
+                                                    menuOpen = false
+                                                    onRenameSheet(sheet)
+                                                },
+                                                icon = SharedIcons.Outlined.Edit,
+                                            )
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.library_sheet_delete),
+                                                onClick = {
+                                                    menuOpen = false
+                                                    onDeleteSheet(sheet)
+                                                },
+                                                icon = SharedIcons.Outlined.Delete,
+                                                destructive = true,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Starred online playlists
+                    if (starredSheets.isNotEmpty()) {
+                        SharedSplicedSettingsGroup(label = stringResource(Res.string.library_sheets_starred, starredSheets.size)) {
+                            starredSheets.forEachIndexed { idx, sheet ->
+                                val selKey = starredSelectionKey(sheet)
+                                item { shape ->
+                                    var menuOpen by remember { mutableStateOf(false) }
+                                    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onSecondaryClick { pos ->
+                                                if (!managingSheets) {
+                                                    menuOffset = with(density) { DpOffset(pos.x.toDp(), pos.y.toDp()) }
+                                                    menuOpen = true
+                                                }
+                                            },
+                                    ) {
+                                        SharedSplicedSettingsRow(
+                                            shape = shape,
+                                            title = sheet.title,
+                                            supporting = sheet.artist.ifBlank { sheet.platform },
+                                            supportingMaxLines = 1,
+                                            showChevron = !managingSheets,
+                                            leading = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    if (managingSheets) {
+                                                        Checkbox(
+                                                            checked = selKey in selectedSheetKeys,
+                                                            onCheckedChange = { onToggleSelectSheetKey(selKey) },
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    }
+                                                    SharedArtworkImage(
+                                                        url = sheet.coverUrl,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        fallbackIcon = SharedIcons.Outlined.MusicNote,
+                                                        modifier = Modifier.size(36.dp),
+                                                    )
+                                                }
+                                            },
+                                            trailing = if (managingSheets) {
+                                                {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        IndexMoveButton(
+                                                            icon = SharedIcons.Filled.KeyboardArrowUp,
+                                                            contentDescription = stringResource(Res.string.music_queue_move_up),
+                                                            enabled = idx > 0,
+                                                            onClick = { onMoveStarredSheet(idx, idx - 1) },
+                                                        )
+                                                        IndexMoveButton(
+                                                            icon = SharedIcons.Filled.KeyboardArrowDown,
+                                                            contentDescription = stringResource(Res.string.music_queue_move_down),
+                                                            enabled = idx < starredSheets.lastIndex,
+                                                            onClick = { onMoveStarredSheet(idx, idx + 1) },
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
+                                            onClick = {
+                                                if (managingSheets) onToggleSelectSheetKey(selKey)
+                                                else onOpenStarredSheet(sheet)
+                                            },
+                                        )
+                                        SharedMenu(
+                                            expanded = menuOpen,
+                                            onDismissRequest = { menuOpen = false },
+                                            offset = menuOffset,
+                                        ) {
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.library_unstar),
+                                                onClick = {
+                                                    menuOpen = false
+                                                    onUnstarSheet(sheet)
+                                                },
+                                                icon = SharedIcons.Outlined.Delete,
+                                                destructive = true,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        fun addListenSection() {
+            if (!listenEnabled) return
+            item(key = "lib_listen_section") {
+                if (primaryAccount != null) {
+                    val tiles = listOf(
+                        ListenShortcutItem(
+                            label = stringResource(Res.string.listen_tab_subscriptions),
+                            icon = SharedIcons.Outlined.CollectionsBookmark,
+                            destination = LibraryDestination.Cloud(LibraryCloudSection.Subscriptions),
+                        ),
+                        ListenShortcutItem(
+                            label = stringResource(Res.string.library_favorites),
+                            icon = SharedIcons.Outlined.Star,
+                            destination = LibraryDestination.Cloud(LibraryCloudSection.Favorites),
+                        ),
+                        ListenShortcutItem(
+                            label = stringResource(Res.string.listen_tab_updates),
+                            icon = SharedIcons.Outlined.AutoAwesome,
+                            destination = LibraryDestination.Cloud(LibraryCloudSection.Updates),
+                        ),
+                        ListenShortcutItem(
+                            label = stringResource(Res.string.library_tab_bookmarks),
+                            icon = SharedIcons.Outlined.BookmarkBorder,
+                            destination = LibraryDestination.Bookmarks,
+                            count = bookmarksCount.takeIf { it > 0 },
+                        ),
+                        ListenShortcutItem(
+                            label = stringResource(Res.string.library_following),
+                            icon = SharedIcons.Outlined.Person,
+                            destination = LibraryDestination.Cloud(LibraryCloudSection.Anchors),
+                        ),
+                        ListenShortcutItem(
+                            label = stringResource(Res.string.listen_tab_cloud),
+                            icon = SharedIcons.Outlined.Sync,
+                            destination = LibraryDestination.Cloud(LibraryCloudSection.History),
+                        ),
+                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(Res.string.tab_discover),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 6.dp, bottom = 7.dp),
+                        )
+                        ListenShortcutTileGrid(
+                            tiles = tiles,
+                            activeDestination = if (isDualPane) activeDestination else null,
+                            onSelect = onSelectDestination,
+                        )
+                    }
+                } else {
+                    val cloudHint = when (accountsState) {
+                        AccountsState.Loading -> Res.string.settings_me_listen_loading
+                        AccountsState.Unavailable -> Res.string.settings_me_listen_error
+                        is AccountsState.Ready -> Res.string.library_sign_in_hint
+                    }
+                    SharedSplicedSettingsGroup(label = stringResource(Res.string.tab_discover)) {
+                        // Local bookmarks are always accessible regardless of Ximalaya sign-in status
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.BookmarkBorder,
+                                tone = SharedSettingsTone.Listen,
+                                title = stringResource(Res.string.library_tab_bookmarks),
+                                endValue = bookmarksCount.takeIf { it > 0 }?.toString(),
+                                selected = isDualPane && activeDestination == LibraryDestination.Bookmarks,
+                                showChevron = !isDualPane,
+                                onClick = { onSelectDestination(LibraryDestination.Bookmarks) },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Sync,
+                                tone = SharedSettingsTone.Listen,
+                                title = stringResource(Res.string.listen_tab_cloud),
+                                supporting = stringResource(cloudHint),
+                                supportingMaxLines = 1,
+                                selected = isDualPane && activeDestination is LibraryDestination.Cloud,
+                                showChevron = !isDualPane,
+                                onClick = { onSelectDestination(LibraryDestination.Cloud(LibraryCloudSection.Subscriptions)) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (musicFirst) {
+            addMusicSection()
+            addListenSection()
+        } else {
+            addListenSection()
+            addMusicSection()
+        }
+    }
+}
+
+private data class ListenShortcutItem(
+    val label: String,
+    val icon: ImageVector,
+    val destination: LibraryDestination,
+    val count: Int? = null,
+)
+
+@Composable
+private fun ListenShortcutTileGrid(
+    tiles: List<ListenShortcutItem>,
+    activeDestination: LibraryDestination?,
+    onSelect: (LibraryDestination) -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columns = when {
+            maxWidth >= 520.dp && fontScale <= 1.2f -> 3
+            maxWidth < 230.dp || fontScale > 1.4f -> 1
+            else -> 2
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            tiles.chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { tile ->
+                        ListenShortcutTile(
+                            tile = tile,
+                            selected = activeDestination == tile.destination,
+                            onClick = { onSelect(tile.destination) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - row.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListenShortcutTile(
+    tile: ListenShortcutItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val hovered by hoverInteraction.collectIsHoveredAsState()
+
+    val selectedContainerColor = scheme.primary
+        .copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+        .compositeOver(scheme.background)
+    val containerColor = animateSharedColor(
+        when {
+            selected -> selectedContainerColor
+            hovered -> palette.softSurface
+            else -> palette.cardSurface
+        },
+        label = "listenShortcutTileBg",
+    )
+    val titleColor = animateSharedColor(
+        if (selected) scheme.primary else scheme.onSurface,
+        label = "listenShortcutTileTitle",
+    )
+
+    Surface(
+        modifier = modifier
+            .hoverable(hoverInteraction)
+            .sharedPressable(onClick = onClick, role = Role.Button),
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.listenBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = tile.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = palette.listenFg,
+                )
+            }
+            Text(
+                text = tile.label,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = titleColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (tile.count != null) {
+                Text(
+                    text = tile.count.toString(),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                    color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IndexSectionIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .sharedPressable(onClick = onClick, role = Role.Button, onClickLabel = contentDescription),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+@Composable
+private fun IndexMoveButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .sharedPressable(enabled = enabled, onClick = onClick, role = Role.Button, onClickLabel = contentDescription),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.3f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun RecentStagePane(
+    orderedHistory: List<ListenRecord>,
+    continueCards: List<ListenRecord>,
+    recentFilter: RecentFilter,
+    onSelectFilter: (RecentFilter) -> Unit,
+    currentTrackId: String?,
+    currentSongKey: String?,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onRequestClear: () -> Unit,
+    onResumeRecord: (ListenRecord) -> Unit,
+    onOpenAlbum: (Album) -> Unit,
+    onRemoveRecord: (ListenRecord) -> Unit,
+) {
+    val bottomInset = LocalSharedBottomInset.current
+    val hasEpisodes = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Episode } }
+    val hasSongs = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Song } }
+    val hasNarrations = remember(orderedHistory) { orderedHistory.any { it.kind == ContentKind.Narration } }
+    val presentKinds = (if (hasEpisodes) 1 else 0) + (if (hasSongs) 1 else 0) + (if (hasNarrations) 1 else 0)
+    val effectiveFilter = when {
+        presentKinds < 2 -> RecentFilter.All
+        recentFilter == RecentFilter.Listen && !hasEpisodes -> RecentFilter.All
+        recentFilter == RecentFilter.Music && !hasSongs -> RecentFilter.All
+        recentFilter == RecentFilter.Narration && !hasNarrations -> RecentFilter.All
+        else -> recentFilter
+    }
+    val filtered = remember(orderedHistory, effectiveFilter) {
+        orderedHistory.filter { rec ->
+            when (effectiveFilter) {
+                RecentFilter.All -> true
+                RecentFilter.Listen -> rec.kind == ContentKind.Episode
+                RecentFilter.Music -> rec.kind == ContentKind.Song
+                RecentFilter.Narration -> rec.kind == ContentKind.Narration
+            }
+        }.take(100)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = if (showBack) 0.dp else 8.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showBack) {
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = onBack,
+                )
+            }
+            Text(
+                text = stringResource(Res.string.library_recent),
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (orderedHistory.isNotEmpty()) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.history_clear),
+                    neutral = true,
+                    onClick = onRequestClear,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (orderedHistory.isEmpty()) {
+            LibraryEmptyCard(stringResource(Res.string.library_recent_empty))
+            return
+        }
+
+        if (presentKinds >= 2) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            ) {
+                item(key = "f_all") {
+                    SharedBrowseChip(
+                        label = stringResource(Res.string.library_filter_all),
+                        selected = effectiveFilter == RecentFilter.All,
+                        onClick = { onSelectFilter(RecentFilter.All) },
+                    )
+                }
+                if (hasEpisodes) {
+                    item(key = "f_listen") {
+                        SharedBrowseChip(
+                            label = stringResource(Res.string.library_filter_listen),
+                            selected = effectiveFilter == RecentFilter.Listen,
+                            onClick = { onSelectFilter(RecentFilter.Listen) },
+                        )
+                    }
+                }
+                if (hasSongs) {
+                    item(key = "f_music") {
+                        SharedBrowseChip(
+                            label = stringResource(Res.string.library_filter_music),
+                            selected = effectiveFilter == RecentFilter.Music,
+                            onClick = { onSelectFilter(RecentFilter.Music) },
+                        )
+                    }
+                }
+                if (hasNarrations) {
+                    item(key = "f_narration") {
+                        SharedBrowseChip(
+                            label = stringResource(Res.string.recent_novels),
+                            selected = effectiveFilter == RecentFilter.Narration,
+                            onClick = { onSelectFilter(RecentFilter.Narration) },
+                        )
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = bottomInset),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val showContinueShelf = effectiveFilter == RecentFilter.All && continueCards.isNotEmpty()
+            if (showContinueShelf) {
+                item(key = "continue_section") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(Res.string.library_continue),
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            items(continueCards, key = { "cont:${sharedListenRecordKey(it)}" }) { record ->
+                                ContinueCoverCard(
+                                    record = record,
+                                    showKindBadge = presentKinds >= 2,
+                                    isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
+                                    onClick = { onResumeRecord(record) },
+                                    onOpenAlbum = record.toAlbumOrNull()?.let { alb -> { onOpenAlbum(alb) } },
+                                    onRemove = { onRemoveRecord(record) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            text = stringResource(Res.string.library_recent),
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            items(filtered, key = { sharedListenRecordKey(it) }) { record ->
+                Column(Modifier.fillMaxWidth()) {
+                    RecentHistoryRow(
+                        record = record,
+                        showKindBadge = effectiveFilter == RecentFilter.All && presentKinds >= 2,
+                        isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
+                        onClick = { onResumeRecord(record) },
+                        onOpenAlbum = record.toAlbumOrNull()?.let { alb -> { onOpenAlbum(alb) } },
+                        onRemove = { onRemoveRecord(record) },
+                    )
+                    SharedMediaHairlineDivider(startIndent = 66.dp, endIndent = 8.dp)
+                }
+            }
+        }
+    }
+}
+
+private fun ListenRecord.toAlbumOrNull(): Album? =
+    if (kind == ContentKind.Episode && albumId.isNotBlank()) {
+        Album(
+            id = albumId,
+            title = albumTitle.ifBlank { trackTitle },
+            artist = anchor,
+            coverUrl = coverUrl,
+        )
+    } else null
+
+@Composable
 private fun CoverWithKindBadge(
     url: String?,
     kind: ContentKind,
     showBadge: Boolean,
-    size: androidx.compose.ui.unit.Dp,
+    size: Dp,
 ) {
     val fallback = when (kind) {
         ContentKind.Song -> SharedIcons.Outlined.MusicNote
@@ -1254,15 +1856,20 @@ private fun CoverWithKindBadge(
                     imageVector = fallback,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(10.dp),
                 )
             }
         }
     }
 }
 
+/**
+ * Sleek artwork-first Continue Listening card aligned with Android `ContinueCard` (`ui.md` §4.3):
+ * square 120×120 cover for audiobooks & music, 3:4 portrait 90×120 for novel narration, with
+ * bottom progress bar overlay, subtle corner kind disc, live playing waveform badge, and right-click menu.
+ */
 @Composable
-private fun ContinueListenCard(
+private fun ContinueCoverCard(
     record: ListenRecord,
     showKindBadge: Boolean,
     isPlaying: Boolean,
@@ -1270,12 +1877,25 @@ private fun ContinueListenCard(
     onOpenAlbum: (() -> Unit)?,
     onRemove: () -> Unit,
 ) {
-    val palette = rememberSharedSettingsPalette()
     val density = LocalDensity.current
-    val finished = record.isFinished()
-    val progress = if (record.durationMs > 0L) {
+    val isNovel = record.kind == ContentKind.Narration
+    val isSong = record.kind == ContentKind.Song
+    val cardWidth = if (isNovel) 90.dp else 120.dp
+    val coverShape = RoundedCornerShape(if (isNovel) 11.dp else 14.dp)
+    val kindIcon = when (record.kind) {
+        ContentKind.Song -> SharedIcons.Filled.MusicNote
+        ContentKind.Narration -> SharedIcons.Filled.MenuBook
+        ContentKind.Episode -> SharedIcons.Filled.Headphones
+    }
+    val fallbackIcon = when (record.kind) {
+        ContentKind.Song -> SharedIcons.Outlined.MusicNote
+        ContentKind.Narration -> SharedIcons.Outlined.MenuBook
+        ContentKind.Episode -> SharedIcons.Outlined.Headphones
+    }
+    val progress = if (!isSong && record.durationMs > 0L) {
         (record.positionMs.toFloat() / record.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    } else null
+
     var menuOpen by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
 
@@ -1285,81 +1905,105 @@ private fun ContinueListenCard(
             menuOpen = true
         },
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = palette.cardSurface,
+        Column(
             modifier = Modifier
-                .width(244.dp)
-                .sharedPressable(hoverShape = RoundedCornerShape(16.dp), onClick = onClick),
+                .width(cardWidth)
+                .sharedPressable(hoverShape = coverShape, onClick = onClick),
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(coverShape),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CoverWithKindBadge(
-                        url = record.coverUrl,
-                        kind = record.kind,
-                        showBadge = showKindBadge,
-                        size = 52.dp,
+                SharedArtworkImage(
+                    url = record.coverUrl,
+                    shape = coverShape,
+                    fallbackIcon = fallbackIcon,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (progress != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.56f)),
+                                ),
+                            ),
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (isPlaying) {
-                                SharedPlayingBars(
-                                    modifier = Modifier.size(SharedPlayingMarkSize),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            Text(
-                                text = record.displayPrimaryTitle(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val secondary = record.displaySecondaryTitle()
-                        if (secondary.isNotBlank()) {
-                            Text(
-                                text = secondary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val posText = when {
-                            finished -> stringResource(Res.string.history_finished)
-                            record.positionMs > 0L -> formatDockTime(record.positionMs)
-                            else -> ""
-                        }
-                        if (posText.isNotBlank()) {
-                            Text(
-                                text = posText,
-                                style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-                if (record.durationMs > 0L) {
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 8.dp, vertical = 7.dp)
                             .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(999.dp)),
+                            .height(3.dp),
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
                         drawStopIndicator = {},
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.34f),
                     )
                 }
+                if (showKindBadge) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.48f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = kindIcon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+                if (isPlaying) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SharedPlayingBars(
+                            modifier = Modifier.size(12.dp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = record.displayPrimaryTitle(),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val secondary = record.displaySecondaryTitle()
+            if (secondary.isNotBlank() && secondary != record.displayPrimaryTitle()) {
+                Text(
+                    text = secondary,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+
         SharedMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
@@ -1407,6 +2051,11 @@ private fun RecentHistoryRow(
 ) {
     val density = LocalDensity.current
     val finished = record.isFinished()
+    val posText = when {
+        finished -> stringResource(Res.string.history_finished)
+        record.positionMs > 0L -> formatDockTime(record.positionMs)
+        else -> ""
+    }
     var menuOpen by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
 
@@ -1421,8 +2070,8 @@ private fun RecentHistoryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
-                .padding(vertical = 9.dp, horizontal = 6.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp), onClick = onClick)
+                .padding(vertical = 9.dp, horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CoverWithKindBadge(
@@ -1454,25 +2103,26 @@ private fun RecentHistoryRow(
                     )
                 }
                 val secondary = record.displaySecondaryTitle()
-                val posText = when {
-                    finished -> stringResource(Res.string.history_finished)
-                    record.positionMs > 0L -> formatDockTime(record.positionMs)
-                    else -> ""
-                }
-                val meta = listOfNotNull(
-                    secondary.takeIf { it.isNotBlank() },
-                    posText.takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-                if (meta.isNotBlank()) {
+                if (secondary.isNotBlank()) {
                     Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall.sharedTabular(),
+                        text = secondary,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+            if (posText.isNotBlank()) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = posText,
+                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -1532,425 +2182,75 @@ private fun RecentHistoryRow(
 }
 
 @Composable
-private fun MusicIndexListPane(
-    likedSongs: List<MusicItem>,
-    userSheets: List<UserSheet>,
-    starredSheets: List<MusicSheet>,
-    selectedView: MusicCollectionView?,
-    managingSheets: Boolean,
-    selectedSheetKeys: Set<String>,
-    syncingSheetId: String?,
-    canImportSheets: Boolean,
-    bottomInset: androidx.compose.ui.unit.Dp,
-    onToggleSelectKey: (String) -> Unit,
-    onOpenLiked: () -> Unit,
-    onPlayLiked: () -> Unit,
-    onOpenUserSheet: (UserSheet) -> Unit,
-    onOpenStarredSheet: (MusicSheet) -> Unit,
-    onCreateSheet: () -> Unit,
-    onImportSheet: () -> Unit,
-    onSyncSheet: (UserSheet) -> Unit,
-    onRenameSheet: (UserSheet) -> Unit,
-    onDeleteSheet: (UserSheet) -> Unit,
-    onUnstarSheet: (MusicSheet) -> Unit,
-    onMoveUserSheet: (Int, Int) -> Unit,
-    onMoveStarredSheet: (Int, Int) -> Unit,
+private fun BookmarksStagePane(
+    bookmarks: List<BookmarkEntry>,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onOpenBookmark: (BookmarkEntry) -> Unit,
+    onOpenAlbum: (Album) -> Unit,
+    onRequestDelete: (BookmarkEntry) -> Unit,
 ) {
-    val palette = rememberSharedSettingsPalette()
-    val scheme = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-
-    LazyColumn(
-        contentPadding = PaddingValues(bottom = bottomInset),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        item(key = "liked_card") {
-            val isSelected = selectedView == MusicCollectionView.Liked
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (isSelected) scheme.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f) else palette.cardSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sharedPressable(
-                        hoverShape = RoundedCornerShape(16.dp),
-                        onClick = onOpenLiked,
-                    ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(scheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = SharedIcons.Filled.Favorite,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.library_liked_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isSelected) scheme.primary else scheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(Res.string.library_liked_count, likedSongs.size),
-                            style = MaterialTheme.typography.bodySmall.sharedTabular(),
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    if (likedSongs.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .sharedPressable(onClick = onPlayLiked, role = Role.Button),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = SharedIcons.Outlined.PlayCircle,
-                                contentDescription = stringResource(Res.string.action_play),
-                                tint = scheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item(key = "mine_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.library_sheets_mine, userSheets.size),
-                    style = MaterialTheme.typography.titleSmall.sharedTabular(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
+    val bottomInset = LocalSharedBottomInset.current
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = if (showBack) 0.dp else 8.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showBack) {
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = onBack,
                 )
-                if (!managingSheets) {
-                    if (canImportSheets) {
-                        SharedSettingsPillButton(
-                            label = stringResource(Res.string.library_sheet_import),
-                            neutral = true,
-                            onClick = onImportSheet,
-                        )
-                    }
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.library_sheet_new),
-                        onClick = onCreateSheet,
-                    )
-                }
+            }
+            Text(
+                text = stringResource(Res.string.library_tab_bookmarks),
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (bookmarks.isNotEmpty()) {
+                Text(
+                    text = bookmarks.size.toString(),
+                    style = MaterialTheme.typography.titleSmall.sharedTabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-
-        if (userSheets.isEmpty()) {
-            item(key = "mine_empty") {
-                LibraryEmptyCard(stringResource(Res.string.library_sheets_empty))
-            }
+        Spacer(Modifier.height(10.dp))
+        if (bookmarks.isEmpty()) {
+            LibraryEmptyCard(stringResource(Res.string.library_bookmarks_empty))
         } else {
-            itemsIndexed(userSheets, key = { _, s -> s.id }) { idx, sheet ->
-                val isSyncing = syncingSheetId == sheet.id
-                val selKey = userSheetSelectionKey(sheet)
-                val isSelected = selectedView is MusicCollectionView.CustomSheet && selectedView.sheetId == sheet.id
-                var menuOpen by remember { mutableStateOf(false) }
-                var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSecondaryClick { pos ->
-                            if (!managingSheets) {
-                                menuOffset = with(density) { DpOffset(pos.x.toDp(), pos.y.toDp()) }
-                                menuOpen = true
-                            }
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) scheme.primary.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
-                                else androidx.compose.ui.graphics.Color.Transparent,
-                            )
-                            .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp)) {
-                                if (managingSheets) onToggleSelectKey(selKey) else onOpenUserSheet(sheet)
-                            }
-                            .padding(vertical = 8.dp, horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (managingSheets) {
-                            Checkbox(
-                                checked = selKey in selectedSheetKeys,
-                                onCheckedChange = { onToggleSelectKey(selKey) },
-                            )
-                        }
-                        SharedArtworkImage(
-                            url = sheet.coverUrl,
-                            shape = RoundedCornerShape(10.dp),
-                            fallbackIcon = SharedIcons.Outlined.QueueMusic,
-                            modifier = Modifier.size(46.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = sheet.name,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) scheme.primary else scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (isSyncing) {
-                                    stringResource(Res.string.music_sheet_syncing)
-                                } else {
-                                    stringResource(Res.string.library_liked_count, sheet.songs.size)
-                                },
-                                style = MaterialTheme.typography.bodySmall.sharedTabular(),
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        if (managingSheets) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .sharedPressable(enabled = idx > 0, onClick = { onMoveUserSheet(idx, idx - 1) }, role = Role.Button),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Filled.KeyboardArrowUp,
-                                    contentDescription = stringResource(Res.string.music_queue_move_up),
-                                    tint = scheme.onSurfaceVariant.copy(alpha = if (idx > 0) 1f else 0.3f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .sharedPressable(enabled = idx < userSheets.lastIndex, onClick = { onMoveUserSheet(idx, idx + 1) }, role = Role.Button),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Filled.KeyboardArrowDown,
-                                    contentDescription = stringResource(Res.string.music_queue_move_down),
-                                    tint = scheme.onSurfaceVariant.copy(alpha = if (idx < userSheets.lastIndex) 1f else 0.3f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .sharedPressable(
-                                        onClick = {
-                                            menuOffset = DpOffset.Zero
-                                            menuOpen = true
-                                        },
-                                        role = Role.Button,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Outlined.MoreVert,
-                                    contentDescription = stringResource(Res.string.player_more),
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    SharedMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        offset = menuOffset,
-                    ) {
-                        val hasSync = sheet.importSource != null
-                        if (hasSync) {
-                            SharedMenuItem(
-                                text = stringResource(Res.string.music_sheet_sync),
-                                onClick = {
-                                    menuOpen = false
-                                    if (!isSyncing) onSyncSheet(sheet)
-                                },
-                                icon = SharedIcons.Outlined.Sync,
-                            )
-                        }
-                        SharedMenuItem(
-                            text = stringResource(Res.string.music_sheet_rename),
-                            onClick = {
-                                menuOpen = false
-                                onRenameSheet(sheet)
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = bottomInset),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(bookmarks, key = { "${it.albumId}:${it.trackId}:${it.createdAtMs}:${it.positionMs}" }) { bm ->
+                    Column(Modifier.fillMaxWidth()) {
+                        BookmarkRow(
+                            bm = bm,
+                            onClick = { onOpenBookmark(bm) },
+                            onOpenAlbum = bm.albumId.takeIf { it.isNotBlank() }?.let { albumId ->
+                                {
+                                    onOpenAlbum(
+                                        Album(
+                                            id = albumId,
+                                            title = bm.source.albumTitle.ifBlank { albumId },
+                                            artist = bm.source.anchor,
+                                            coverUrl = bm.source.coverUrl,
+                                        ),
+                                    )
+                                }
                             },
-                            icon = SharedIcons.Outlined.Edit,
+                            onDelete = { onRequestDelete(bm) },
                         )
-                        SharedMenuItem(
-                            text = stringResource(Res.string.library_sheet_delete),
-                            onClick = {
-                                menuOpen = false
-                                onDeleteSheet(sheet)
-                            },
-                            icon = SharedIcons.Outlined.Delete,
-                            destructive = true,
-                        )
+                        SharedMediaHairlineDivider(startIndent = 68.dp, endIndent = 8.dp)
                     }
                 }
-                SharedMediaHairlineDivider(startIndent = 64.dp)
-            }
-        }
-
-        if (starredSheets.isNotEmpty()) {
-            item(key = "starred_header") {
-                Text(
-                    text = stringResource(Res.string.library_sheets_starred, starredSheets.size),
-                    style = MaterialTheme.typography.titleSmall.sharedTabular(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            itemsIndexed(starredSheets, key = { _, s -> "${s.platform}:${s.id}" }) { idx, sheet ->
-                val selKey = starredSelectionKey(sheet)
-                var menuOpen by remember { mutableStateOf(false) }
-                var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSecondaryClick { pos ->
-                            if (!managingSheets) {
-                                menuOffset = with(density) { DpOffset(pos.x.toDp(), pos.y.toDp()) }
-                                menuOpen = true
-                            }
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) {
-                                if (managingSheets) onToggleSelectKey(selKey) else onOpenStarredSheet(sheet)
-                            }
-                            .padding(vertical = 8.dp, horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (managingSheets) {
-                            Checkbox(
-                                checked = selKey in selectedSheetKeys,
-                                onCheckedChange = { onToggleSelectKey(selKey) },
-                            )
-                        }
-                        SharedArtworkImage(
-                            url = sheet.coverUrl,
-                            shape = RoundedCornerShape(10.dp),
-                            fallbackIcon = SharedIcons.Outlined.MusicNote,
-                            modifier = Modifier.size(46.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = sheet.title,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = sheet.artist.ifBlank { sheet.platform },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (managingSheets) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .sharedPressable(enabled = idx > 0, onClick = { onMoveStarredSheet(idx, idx - 1) }, role = Role.Button),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Filled.KeyboardArrowUp,
-                                    contentDescription = stringResource(Res.string.music_queue_move_up),
-                                    tint = scheme.onSurfaceVariant.copy(alpha = if (idx > 0) 1f else 0.3f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .sharedPressable(enabled = idx < starredSheets.lastIndex, onClick = { onMoveStarredSheet(idx, idx + 1) }, role = Role.Button),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Filled.KeyboardArrowDown,
-                                    contentDescription = stringResource(Res.string.music_queue_move_down),
-                                    tint = scheme.onSurfaceVariant.copy(alpha = if (idx < starredSheets.lastIndex) 1f else 0.3f),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .sharedPressable(
-                                        onClick = {
-                                            menuOffset = DpOffset.Zero
-                                            menuOpen = true
-                                        },
-                                        role = Role.Button,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Outlined.MoreVert,
-                                    contentDescription = stringResource(Res.string.player_more),
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    SharedMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        offset = menuOffset,
-                    ) {
-                        SharedMenuItem(
-                            text = stringResource(Res.string.library_unstar),
-                            onClick = {
-                                menuOpen = false
-                                onUnstarSheet(sheet)
-                            },
-                            icon = SharedIcons.Outlined.Delete,
-                            destructive = true,
-                        )
-                    }
-                }
-                SharedMediaHairlineDivider(startIndent = 64.dp)
             }
         }
     }
@@ -1978,15 +2278,15 @@ private fun BookmarkRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
-                .padding(vertical = 10.dp, horizontal = 6.dp),
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp), onClick = onClick)
+                .padding(vertical = 10.dp, horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SharedArtworkImage(
                 url = bm.source.coverUrl,
                 shape = RoundedCornerShape(10.dp),
                 fallbackIcon = SharedIcons.Outlined.BookmarkBorder,
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier.size(48.dp),
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1998,18 +2298,15 @@ private fun BookmarkRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val sub = buildString {
-                    if (bm.source.albumTitle.isNotBlank()) append(bm.source.albumTitle)
-                    if (isNotEmpty()) append(" · ")
-                    append(formatDockTime(bm.positionMs))
+                if (bm.source.albumTitle.isNotBlank()) {
+                    Text(
+                        text = bm.source.albumTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.bodySmall.sharedTabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 if (bm.note.isNotBlank()) {
                     Text(
                         text = bm.note,
@@ -2020,6 +2317,19 @@ private fun BookmarkRow(
                     )
                 }
             }
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    text = formatDockTime(bm.positionMs),
+                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -2074,6 +2384,473 @@ private fun BookmarkRow(
                 icon = SharedIcons.Outlined.Delete,
                 destructive = true,
             )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistHeroCover(
+    coverUrl: String?,
+    songs: List<MusicItem>,
+    isLiked: Boolean,
+    size: Dp = 76.dp,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val palette = rememberSharedSettingsPalette()
+    val distinctCovers = remember(songs) {
+        songs.mapNotNull { it.artwork?.takeIf { u -> u.isNotBlank() } }.distinct().take(4)
+    }
+
+    when {
+        !coverUrl.isNullOrBlank() -> {
+            SharedArtworkImage(
+                url = coverUrl,
+                shape = shape,
+                fallbackIcon = SharedIcons.Outlined.QueueMusic,
+                modifier = Modifier.size(size),
+            )
+        }
+        distinctCovers.size >= 4 -> {
+            Column(
+                modifier = Modifier.size(size).clip(shape),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    SharedArtworkImage(
+                        url = distinctCovers[0],
+                        shape = RoundedCornerShape(0.dp),
+                        fallbackIcon = SharedIcons.Outlined.MusicNote,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    SharedArtworkImage(
+                        url = distinctCovers[1],
+                        shape = RoundedCornerShape(0.dp),
+                        fallbackIcon = SharedIcons.Outlined.MusicNote,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    SharedArtworkImage(
+                        url = distinctCovers[2],
+                        shape = RoundedCornerShape(0.dp),
+                        fallbackIcon = SharedIcons.Outlined.MusicNote,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    SharedArtworkImage(
+                        url = distinctCovers[3],
+                        shape = RoundedCornerShape(0.dp),
+                        fallbackIcon = SharedIcons.Outlined.MusicNote,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+            }
+        }
+        distinctCovers.isNotEmpty() -> {
+            SharedArtworkImage(
+                url = distinctCovers.first(),
+                shape = shape,
+                fallbackIcon = if (isLiked) SharedIcons.Filled.Favorite else SharedIcons.Outlined.QueueMusic,
+                modifier = Modifier.size(size),
+            )
+        }
+        else -> {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(shape)
+                    .background(if (isLiked) palette.musicBg else palette.softSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isLiked) SharedIcons.Filled.Favorite else SharedIcons.Outlined.QueueMusic,
+                    contentDescription = null,
+                    tint = if (isLiked) palette.musicFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MusicSongCollectionPane(
+    title: String,
+    emptyText: String,
+    songs: List<MusicItem>,
+    coverUrl: String?,
+    isLiked: Boolean,
+    currentSongKey: String?,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    syncStatusMessage: String?,
+    onDismissSyncStatus: () -> Unit,
+    onPlaySong: (MusicItem, List<MusicItem>) -> Unit,
+    onRemoveSong: (MusicItem) -> Unit,
+    onMoveSong: (Int, Int) -> Unit,
+    onRename: (() -> Unit)? = null,
+    onSync: (() -> Unit)? = null,
+    syncing: Boolean = false,
+) {
+    val density = LocalDensity.current
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    var reordering by remember(title) { mutableStateOf(false) }
+
+    SharedBackHandler(enabled = reordering) { reordering = false }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (showBack) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SharedTopGlassIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    onClick = onBack,
+                )
+            }
+        }
+
+        if (!syncStatusMessage.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = syncStatusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .sharedPressable(onClick = onDismissSyncStatus, role = Role.Button),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = SharedIcons.Outlined.Close,
+                            contentDescription = stringResource(Res.string.action_close),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Desktop-grade playlist hero header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            PlaylistHeroCover(
+                coverUrl = coverUrl,
+                songs = songs,
+                isLiked = isLiked,
+                size = 76.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (syncing) {
+                        stringResource(Res.string.music_sheet_syncing)
+                    } else {
+                        stringResource(Res.string.library_liked_count, songs.size)
+                    },
+                    style = MaterialTheme.typography.bodySmall.sharedTabular(),
+                    color = scheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (songs.isNotEmpty() && !reordering) {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.music_play_all),
+                            primary = true,
+                            onClick = { onPlaySong(songs.first(), songs) },
+                        )
+                    }
+                    if (songs.size > 1) {
+                        SharedSettingsPillButton(
+                            label = stringResource(
+                                if (reordering) Res.string.settings_action_done else Res.string.book_shelf_manage,
+                            ),
+                            neutral = !reordering,
+                            primary = reordering,
+                            onClick = { reordering = !reordering },
+                        )
+                    }
+                    if (onSync != null) {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.music_sheet_sync),
+                            neutral = true,
+                            enabled = !syncing,
+                            onClick = onSync,
+                        )
+                    }
+                    if (onRename != null) {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.music_sheet_rename),
+                            neutral = true,
+                            onClick = onRename,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SharedMediaHairlineDivider(startIndent = 8.dp, endIndent = 8.dp)
+        Spacer(Modifier.height(4.dp))
+
+        if (songs.isEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            LibraryEmptyCard(emptyText)
+        } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val showAlbumColumn = maxWidth >= 560.dp
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->
+                        val playing = currentSongKey != null && song.key == currentSongKey
+                        var menuOpen by remember { mutableStateOf(false) }
+                        var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSecondaryClick { pos ->
+                                        if (!reordering) {
+                                            menuOffset = with(density) { DpOffset(pos.x.toDp(), pos.y.toDp()) }
+                                            menuOpen = true
+                                        }
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp)) {
+                                            if (!reordering) onPlaySong(song, songs)
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier.width(26.dp),
+                                        contentAlignment = Alignment.CenterEnd,
+                                    ) {
+                                        if (playing) {
+                                            SharedPlayingBars(
+                                                modifier = Modifier.size(SharedPlayingMarkSize),
+                                                color = scheme.primary,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = (idx + 1).toString(),
+                                                style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                                color = scheme.onSurfaceVariant,
+                                                textAlign = TextAlign.End,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    SharedArtworkImage(
+                                        url = song.artwork,
+                                        shape = RoundedCornerShape(8.dp),
+                                        fallbackIcon = SharedIcons.Outlined.MusicNote,
+                                        modifier = Modifier.size(42.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = song.title,
+                                            fontSize = 15.sp,
+                                            lineHeight = 20.sp,
+                                            fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (playing) scheme.primary else scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val sub = if (showAlbumColumn) {
+                                            song.artist
+                                        } else {
+                                            listOfNotNull(
+                                                song.artist.takeIf { it.isNotBlank() },
+                                                song.album.takeIf { it.isNotBlank() },
+                                            ).joinToString(" · ")
+                                        }
+                                        if (sub.isNotBlank()) {
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (showAlbumColumn && song.album.isNotBlank()) {
+                                        Spacer(Modifier.width(16.dp))
+                                        Text(
+                                            text = song.album,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(0.42f),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    if (reordering) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .sharedPressable(enabled = idx > 0, onClick = { onMoveSong(idx, idx - 1) }, role = Role.Button),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = SharedIcons.Filled.KeyboardArrowUp,
+                                                contentDescription = stringResource(Res.string.music_queue_move_up),
+                                                tint = scheme.onSurfaceVariant.copy(alpha = if (idx > 0) 1f else 0.3f),
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .sharedPressable(enabled = idx < songs.lastIndex, onClick = { onMoveSong(idx, idx + 1) }, role = Role.Button),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = SharedIcons.Filled.KeyboardArrowDown,
+                                                contentDescription = stringResource(Res.string.music_queue_move_down),
+                                                tint = scheme.onSurfaceVariant.copy(alpha = if (idx < songs.lastIndex) 1f else 0.3f),
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .sharedPressable(onClick = { onRemoveSong(song) }, role = Role.Button),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = SharedIcons.Outlined.Delete,
+                                                contentDescription = stringResource(Res.string.music_queue_remove),
+                                                tint = scheme.error,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .sharedPressable(
+                                                    onClick = {
+                                                        menuOffset = DpOffset.Zero
+                                                        menuOpen = true
+                                                    },
+                                                    role = Role.Button,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = SharedIcons.Outlined.MoreVert,
+                                                contentDescription = stringResource(Res.string.player_more),
+                                                tint = scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                SharedMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false },
+                                    offset = menuOffset,
+                                ) {
+                                    val canUp = idx > 0
+                                    val canDown = idx < songs.lastIndex
+                                    SharedMenuItem(
+                                        text = stringResource(Res.string.action_play),
+                                        onClick = {
+                                            menuOpen = false
+                                            onPlaySong(song, songs)
+                                        },
+                                        icon = SharedIcons.Filled.PlayArrow,
+                                    )
+                                    if (canUp) {
+                                        SharedMenuItem(
+                                            text = stringResource(Res.string.music_queue_move_up),
+                                            onClick = {
+                                                menuOpen = false
+                                                onMoveSong(idx, idx - 1)
+                                            },
+                                            icon = SharedIcons.Filled.KeyboardArrowUp,
+                                        )
+                                    }
+                                    if (canDown) {
+                                        SharedMenuItem(
+                                            text = stringResource(Res.string.music_queue_move_down),
+                                            onClick = {
+                                                menuOpen = false
+                                                onMoveSong(idx, idx + 1)
+                                            },
+                                            icon = SharedIcons.Filled.KeyboardArrowDown,
+                                        )
+                                    }
+                                    SharedMenuItem(
+                                        text = stringResource(Res.string.music_queue_remove),
+                                        onClick = {
+                                            menuOpen = false
+                                            onRemoveSong(song)
+                                        },
+                                        icon = SharedIcons.Outlined.Delete,
+                                        destructive = true,
+                                    )
+                                }
+                            }
+                            SharedMediaHairlineDivider(startIndent = 100.dp, endIndent = 8.dp)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2348,7 +3125,7 @@ private fun SearchSectionHeader(label: String, count: Int) {
         style = MaterialTheme.typography.titleSmall.sharedTabular(),
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
     )
 }
 
@@ -2361,319 +3138,53 @@ private fun SearchSimpleRow(
     isPlaying: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp), onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SharedArtworkImage(
-            url = coverUrl,
-            shape = RoundedCornerShape(8.dp),
-            fallbackIcon = fallbackIcon,
-            modifier = Modifier.size(42.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (isPlaying) {
-                    SharedPlayingBars(
-                        modifier = Modifier.size(SharedPlayingMarkSize),
-                        color = MaterialTheme.colorScheme.primary,
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp), onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SharedArtworkImage(
+                url = coverUrl,
+                shape = RoundedCornerShape(8.dp),
+                fallbackIcon = fallbackIcon,
+                modifier = Modifier.size(42.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isPlaying) {
+                        SharedPlayingBars(
+                            modifier = Modifier.size(SharedPlayingMarkSize),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-    SharedMediaHairlineDivider(startIndent = 60.dp)
-}
-
-@Composable
-private fun MusicSongCollectionPane(
-    title: String,
-    emptyText: String,
-    songs: List<MusicItem>,
-    currentSongKey: String?,
-    showBack: Boolean,
-    onBack: () -> Unit,
-    onPlaySong: (MusicItem, List<MusicItem>) -> Unit,
-    onRemoveSong: (MusicItem) -> Unit,
-    onMoveSong: (Int, Int) -> Unit,
-    onRename: (() -> Unit)? = null,
-    onSync: (() -> Unit)? = null,
-    syncing: Boolean = false,
-) {
-    val density = LocalDensity.current
-    val scheme = MaterialTheme.colorScheme
-    var reordering by remember(title) { mutableStateOf(false) }
-
-    SharedBackHandler(enabled = reordering) { reordering = false }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (showBack) {
-                SharedTopGlassIconButton(
-                    icon = SharedIcons.Outlined.ArrowBack,
-                    contentDescription = stringResource(Res.string.action_back),
-                    onClick = onBack,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (onSync != null) {
-                SharedTopGlassIconButton(
-                    icon = SharedIcons.Outlined.Sync,
-                    contentDescription = stringResource(Res.string.music_sheet_sync),
-                    onClick = { if (!syncing) onSync() },
-                )
-            }
-            if (onRename != null) {
-                SharedTopGlassIconButton(
-                    icon = SharedIcons.Outlined.Edit,
-                    contentDescription = stringResource(Res.string.music_sheet_rename),
-                    onClick = onRename,
-                )
-            }
-            if (songs.size > 1) {
-                SharedSettingsPillButton(
-                    label = stringResource(
-                        if (reordering) Res.string.settings_action_done else Res.string.book_shelf_manage,
-                    ),
-                    neutral = !reordering,
-                    primary = reordering,
-                    onClick = { reordering = !reordering },
-                )
-            }
-            if (songs.isNotEmpty() && !reordering) {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_play),
-                    primary = true,
-                    onClick = { onPlaySong(songs.first(), songs) },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (songs.isEmpty()) {
-            LibraryEmptyCard(emptyText)
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->
-                    val playing = currentSongKey != null && song.key == currentSongKey
-                    var menuOpen by remember { mutableStateOf(false) }
-                    var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onSecondaryClick { pos ->
-                                if (!reordering) {
-                                    menuOffset = with(density) { DpOffset(pos.x.toDp(), pos.y.toDp()) }
-                                    menuOpen = true
-                                }
-                            },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .sharedQuietClickable(hoverShape = RoundedCornerShape(10.dp)) {
-                                    if (!reordering) onPlaySong(song, songs)
-                                }
-                                .padding(vertical = 9.dp, horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SharedArtworkImage(
-                                url = song.artwork,
-                                shape = RoundedCornerShape(10.dp),
-                                fallbackIcon = SharedIcons.Outlined.MusicNote,
-                                modifier = Modifier.size(46.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (playing) {
-                                        SharedPlayingBars(
-                                            modifier = Modifier.size(SharedPlayingMarkSize),
-                                            color = scheme.primary,
-                                        )
-                                    }
-                                    Text(
-                                        text = song.title,
-                                        fontSize = 15.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (playing) scheme.primary else scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                val sub = listOfNotNull(
-                                    song.artist.takeIf { it.isNotBlank() },
-                                    song.album.takeIf { it.isNotBlank() },
-                                ).joinToString(" · ")
-                                if (sub.isNotBlank()) {
-                                    Text(
-                                        text = sub,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (reordering) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .sharedPressable(enabled = idx > 0, onClick = { onMoveSong(idx, idx - 1) }, role = Role.Button),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SharedIcons.Filled.KeyboardArrowUp,
-                                        contentDescription = stringResource(Res.string.music_queue_move_up),
-                                        tint = scheme.onSurfaceVariant.copy(alpha = if (idx > 0) 1f else 0.3f),
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .sharedPressable(enabled = idx < songs.lastIndex, onClick = { onMoveSong(idx, idx + 1) }, role = Role.Button),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SharedIcons.Filled.KeyboardArrowDown,
-                                        contentDescription = stringResource(Res.string.music_queue_move_down),
-                                        tint = scheme.onSurfaceVariant.copy(alpha = if (idx < songs.lastIndex) 1f else 0.3f),
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .sharedPressable(onClick = { onRemoveSong(song) }, role = Role.Button),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SharedIcons.Outlined.Delete,
-                                        contentDescription = stringResource(Res.string.music_queue_remove),
-                                        tint = scheme.error,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .sharedPressable(
-                                            onClick = {
-                                                menuOffset = DpOffset.Zero
-                                                menuOpen = true
-                                            },
-                                            role = Role.Button,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = SharedIcons.Outlined.MoreVert,
-                                        contentDescription = stringResource(Res.string.player_more),
-                                        tint = scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        SharedMenu(
-                            expanded = menuOpen,
-                            onDismissRequest = { menuOpen = false },
-                            offset = menuOffset,
-                        ) {
-                            val canUp = idx > 0
-                            val canDown = idx < songs.lastIndex
-                            SharedMenuItem(
-                                text = stringResource(Res.string.action_play),
-                                onClick = {
-                                    menuOpen = false
-                                    onPlaySong(song, songs)
-                                },
-                                icon = SharedIcons.Filled.PlayArrow,
-                            )
-                            if (canUp) {
-                                SharedMenuItem(
-                                    text = stringResource(Res.string.music_queue_move_up),
-                                    onClick = {
-                                        menuOpen = false
-                                        onMoveSong(idx, idx - 1)
-                                    },
-                                    icon = SharedIcons.Filled.KeyboardArrowUp,
-                                )
-                            }
-                            if (canDown) {
-                                SharedMenuItem(
-                                    text = stringResource(Res.string.music_queue_move_down),
-                                    onClick = {
-                                        menuOpen = false
-                                        onMoveSong(idx, idx + 1)
-                                    },
-                                    icon = SharedIcons.Filled.KeyboardArrowDown,
-                                )
-                            }
-                            SharedMenuItem(
-                                text = stringResource(Res.string.music_queue_remove),
-                                onClick = {
-                                    menuOpen = false
-                                    onRemoveSong(song)
-                                },
-                                icon = SharedIcons.Outlined.Delete,
-                                destructive = true,
-                            )
-                        }
-                    }
-                    SharedMediaHairlineDivider(startIndent = 64.dp)
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
+        SharedMediaHairlineDivider(startIndent = 62.dp, endIndent = 8.dp)
     }
 }
 
@@ -2683,7 +3194,7 @@ private fun LibraryEmptyCard(message: String) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = palette.cardSurface,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         Box(modifier = Modifier.padding(20.dp)) {
             Text(
