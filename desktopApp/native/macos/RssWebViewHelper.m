@@ -436,6 +436,7 @@ static BOOL IsJsonUrl(NSURL *url) {
     [NSApp activateIgnoringOtherApps:YES];
     [self.window makeKeyAndOrderFront:nil];
     [self updateNavState];
+    EmitJsonEvent(@{@"type": @"ready"});
 }
 
 - (void)loadInitialContent {

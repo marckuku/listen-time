@@ -35,17 +35,18 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -59,12 +60,11 @@ import org.jetbrains.compose.resources.getString
 
 /**
  * Desktop RSS WebView & loopback browser bridge:
- * - On macOS: spawns the lightweight bundled native WKWebView helper (`listentime-rss-webview`, ~125 KB)
- *   for full 1:1 parity with Android `RssWebReader` (back/forward/reload/favorite/startHtml/injectJs/
- *   legado:// & yuedu:// & .json live import interception, 0 MB idle RAM once closed).
- * - On Windows / Linux (or fallback): serves HTML/startHtml pages via an ephemeral loopback HTTP bridge
- *   with an injected import interceptor, and opens remote URLs in the system browser (backed by OS URL
- *   protocol handling for `legado://` and `yuedu://`).
+ * - Launches the lightweight bundled native WebView helper (`listentime-rss-webview`) across all three desktop OSes:
+ *   macOS (`WKWebView`), Windows (`Edge WebView2`), Linux (`WebKitGTK`) — sharing one JSON-line stdin/stdout IPC
+ *   protocol with 0 MB idle RAM once closed.
+ * - Waits briefly for a `{"type":"ready"}` handshake; if the OS WebView runtime is unavailable or fails to start,
+ *   seamlessly falls back to the ephemeral loopback HTTP bridge + system browser.
  */
 class DesktopRssWebBridge(
     private val graph: AppGraph,
@@ -83,9 +83,8 @@ class DesktopRssWebBridge(
                 return@launch
             }
             val labels = loadLabels()
-            if (DesktopOs.current == DesktopOs.Mac) {
-                val launched = launchMacNativeWebView(resolved, labels)
-                if (launched) return@launch
+            if (launchNativeWebViewHelper(resolved, labels)) {
+                return@launch
             }
             launchLoopbackOrBrowserFallback(resolved, labels)
         }
@@ -199,11 +198,15 @@ class DesktopRssWebBridge(
         )
     }
 
-    private suspend fun launchMacNativeWebView(
+    private suspend fun launchNativeWebViewHelper(
         payload: ResolvedWebPayload,
         labels: WebLabels,
     ): Boolean = withContext(Dispatchers.IO) {
-        val helper = resolveMacHelperExecutable() ?: return@withContext false
+        val helper = NativeBinaryLocator.resolveBundledOrExtractedBinary(
+            baseName = "listentime-rss-webview",
+            cacheDir = cacheDir,
+            executable = true,
+        ) ?: return@withContext false
         val isFavorite = graph.books.rssFavorites.value.any { it.id == payload.article.id }
         val configJson = buildJsonObject {
             put("title", payload.article.title.ifBlank { payload.source.sourceName })
@@ -254,6 +257,7 @@ class DesktopRssWebBridge(
 
         activeProcesses += process
         val writer = BufferedWriter(OutputStreamWriter(process.outputStream, Charsets.UTF_8))
+        val readyDeferred = CompletableDeferred<Boolean>()
 
         fun sendCommand(json: JsonObject) {
             synchronized(writer) {
@@ -273,7 +277,13 @@ class DesktopRssWebBridge(
                         val event = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
                         val type = event["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         when (type) {
+                            "ready" -> readyDeferred.complete(true)
+                            "unavailable" -> {
+                                readyDeferred.complete(false)
+                                break
+                            }
                             "import" -> {
+                                readyDeferred.complete(true)
                                 val rawUrl = event["url"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                                 if (rawUrl.isNotEmpty()) {
                                     sendCommand(
@@ -308,6 +318,7 @@ class DesktopRssWebBridge(
                             }
 
                             "favorite" -> {
+                                readyDeferred.complete(true)
                                 graph.books.toggleRssFavorite(payload.article)
                                 val nowFav = graph.books.rssFavorites.value.any { it.id == payload.article.id }
                                 sendCommand(
@@ -319,6 +330,7 @@ class DesktopRssWebBridge(
                             }
 
                             "read" -> {
+                                readyDeferred.complete(true)
                                 graph.books.recordRssRead(payload.article)
                             }
 
@@ -332,56 +344,23 @@ class DesktopRssWebBridge(
                     }
                 }
             } finally {
+                readyDeferred.complete(false)
+                runCatching { cfgFile.delete() }
                 runCatching { writer.close() }
                 activeProcesses.remove(process)
                 runCatching { if (process.isAlive) process.destroy() }
             }
         }
-        true
-    }
 
-    private fun resolveMacHelperExecutable(): File? {
-        // 1. Prefer signed helper embedded right inside Listen Time.app/Contents/MacOS/
-        val jpackageAppPath = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() }
-        if (jpackageAppPath != null) {
-            val sibling = File(File(jpackageAppPath).parentFile, "listentime-rss-webview")
-            if (sibling.isFile && sibling.canExecute()) return sibling
+        val ready = withTimeoutOrNull(2500L) { readyDeferred.await() } == true
+        if (!ready) {
+            runCatching { cfgFile.delete() }
+            runCatching { writer.close() }
+            activeProcesses.remove(process)
+            runCatching { if (process.isAlive) process.destroy() }
+            return@withContext false
         }
-        // 2. Also check code-source parent (Contents/app/*.jar -> Contents/MacOS/listentime-rss-webview)
-        val codeSourceFile = runCatching {
-            File(DesktopRssWebBridge::class.java.protectionDomain.codeSource.location.toURI())
-        }.getOrNull()
-        if (codeSourceFile != null) {
-            val contentsDir = codeSourceFile.parentFile?.parentFile
-            if (contentsDir != null && contentsDir.name == "Contents") {
-                val bundled = File(contentsDir, "MacOS/listentime-rss-webview")
-                if (bundled.isFile && bundled.canExecute()) return bundled
-            }
-        }
-        // 3. Fallback for dev `./gradlew :desktopApp:run`: extract classpath resource once by hash
-        val arch = System.getProperty("os.arch").orEmpty().lowercase()
-        val archTag = if (arch.contains("aarch64") || arch.contains("arm64")) "arm64" else "x64"
-        val resourcePath = "/native/macos/$archTag/listentime-rss-webview"
-        val bytes = DesktopRssWebBridge::class.java.getResourceAsStream(resourcePath)?.use { it.readBytes() }
-            ?: return null
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .take(8)
-            .joinToString("") { "%02x".format(it) }
-        val binDir = File(cacheDir, "bin").apply { mkdirs() }
-        val target = File(binDir, "listentime-rss-webview-$digest")
-        if (!target.isFile || target.length() != bytes.size.toLong()) {
-            val tmp = File(binDir, "${target.name}.tmp")
-            tmp.writeBytes(bytes)
-            tmp.setExecutable(true, false)
-            if (!tmp.renameTo(target)) {
-                target.writeBytes(bytes)
-                target.setExecutable(true, false)
-                tmp.delete()
-            }
-        } else if (!target.canExecute()) {
-            target.setExecutable(true, false)
-        }
-        return target.takeIf { it.isFile && it.canExecute() }
+        true
     }
 
     private suspend fun launchLoopbackOrBrowserFallback(

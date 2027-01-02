@@ -1695,6 +1695,7 @@
     <string name="desktop_shortcuts_summary">空格 播放/暂停 · Cmd/Ctrl+方向键 切曲 · Cmd/Ctrl+F 搜索 · Cmd/Ctrl+Shift+L 桌面歌词 · Cmd/Ctrl+Shift+U 锁定歌词 · Cmd/Ctrl+, 设置</string>
     <string name="desktop_engine_status">音频内核</string>
     <string name="desktop_engine_mac_avplayer">macOS AVPlayer</string>
+    <string name="desktop_engine_win_native">Windows 原生音频</string>
     <string name="desktop_engine_libmpv">libmpv 原生音频</string>
     <string name="desktop_engine_unavailable">系统音频后端不可用</string>
     <string name="desktop_empty_plugins_hint">尚未安装音乐插件，可将 .js 插件直接拖入窗口导入。</string>

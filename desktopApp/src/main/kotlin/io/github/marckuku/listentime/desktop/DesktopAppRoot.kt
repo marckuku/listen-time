@@ -147,6 +147,7 @@ import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_l
 import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_mac_avplayer
 import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_status
 import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_unavailable
+import io.github.marckuku.listentime.shared.generated.resources.desktop_engine_win_native
 import io.github.marckuku.listentime.shared.generated.resources.desktop_lyrics_font_larger
 import io.github.marckuku.listentime.shared.generated.resources.desktop_lyrics_font_size_title
 import io.github.marckuku.listentime.shared.generated.resources.desktop_lyrics_font_smaller
@@ -1604,7 +1605,7 @@ private fun WindowScope.DesktopTitleBar(
     WindowDraggableArea(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isMac) 34.dp else 40.dp)
+            .height(if (isMac) 34.dp else 38.dp)
             .background(MaterialTheme.colorScheme.background),
     ) {
         Row(
@@ -1625,19 +1626,19 @@ private fun WindowScope.DesktopTitleBar(
             Spacer(Modifier.weight(1f))
             if (!isMac) {
                 WindowCaptionButton(
-                    label = "—", // ui-text: data
+                    icon = SharedIcons.Filled.Remove,
                     contentDescription = stringResource(Res.string.desktop_window_minimize),
                     onClick = onMinimize,
                 )
                 WindowCaptionButton(
-                    label = if (isMaximized) "❐" else "□", // ui-text: data
+                    icon = if (isMaximized) SharedIcons.Outlined.FilterNone else SharedIcons.Outlined.CropSquare,
                     contentDescription = stringResource(
                         if (isMaximized) Res.string.desktop_window_restore else Res.string.desktop_window_maximize,
                     ),
                     onClick = onToggleMaximize,
                 )
                 WindowCaptionButton(
-                    label = "×", // ui-text: data
+                    icon = SharedIcons.Outlined.Close,
                     contentDescription = stringResource(Res.string.desktop_window_close),
                     destructive = true,
                     onClick = onClose,
@@ -1649,7 +1650,7 @@ private fun WindowScope.DesktopTitleBar(
 
 @Composable
 private fun WindowCaptionButton(
-    label: String,
+    icon: ImageVector,
     contentDescription: String,
     destructive: Boolean = false,
     onClick: () -> Unit,
@@ -1679,7 +1680,12 @@ private fun WindowCaptionButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = fg, style = MaterialTheme.typography.titleSmall)
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = fg,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -2238,6 +2244,8 @@ private fun DesktopMePane(
                                 !audioBackendReady -> stringResource(Res.string.desktop_engine_unavailable)
                                 audioBackendKind == DesktopAudioBackendKind.MacAvPlayer ->
                                     stringResource(Res.string.desktop_engine_mac_avplayer)
+                                audioBackendKind == DesktopAudioBackendKind.WinNative ->
+                                    stringResource(Res.string.desktop_engine_win_native)
                                 audioBackendKind == DesktopAudioBackendKind.Libmpv ->
                                     stringResource(Res.string.desktop_engine_libmpv)
                                 else -> stringResource(Res.string.desktop_engine_unavailable)

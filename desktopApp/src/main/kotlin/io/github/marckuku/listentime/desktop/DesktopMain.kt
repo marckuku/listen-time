@@ -29,6 +29,7 @@ import io.github.marckuku.listentime.core.plugin.InstallFailure
 import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.desktop.native.DesktopAudioClipPlayer
 import io.github.marckuku.listentime.desktop.native.DesktopOs
+import io.github.marckuku.listentime.desktop.native.DesktopProtocolRegistrar
 import io.github.marckuku.listentime.desktop.native.DesktopRssWebBridge
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.DesktopMediaControlCallbacks
@@ -100,6 +101,7 @@ import java.io.FilenameFilter
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -113,28 +115,66 @@ fun main(args: Array<String>) {
         System.setProperty("apple.awt.application.appearance", "system")
     }
 
-    val incomingSourceUris = MutableSharedFlow<String>(replay = 4, extraBufferCapacity = 16)
-    args.forEach { arg ->
-        if (DesktopRssWebBridge.isSupportedImportScheme(arg)) {
-            incomingSourceUris.tryEmit(arg.trim())
-        }
+    val directories = desktopAppDirectories()
+    val forwardableArgs = args.map { it.trim() }.filter { raw ->
+        raw.isNotEmpty() && (DesktopRssWebBridge.isSupportedImportScheme(raw) || isForwardableLocalFilePath(raw))
     }
-    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_OPEN_URI)) {
-        runCatching {
-            Desktop.getDesktop().setOpenURIHandler { event ->
-                val raw = event.uri?.toString()?.trim().orEmpty()
-                if (DesktopRssWebBridge.isSupportedImportScheme(raw)) {
-                    incomingSourceUris.tryEmit(raw)
+
+    val incomingSourceUris = MutableSharedFlow<String>(replay = 4, extraBufferCapacity = 16)
+    val incomingLocalFiles = MutableSharedFlow<File>(replay = 4, extraBufferCapacity = 16)
+    val activationRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val mainAwtWindowRef = AtomicReference<Frame?>(null)
+
+    fun handleIncomingArgs(rawArgs: List<String>) {
+        var any = false
+        for (raw in rawArgs) {
+            val trimmed = raw.trim()
+            when {
+                DesktopRssWebBridge.isSupportedImportScheme(trimmed) -> {
+                    incomingSourceUris.tryEmit(trimmed)
+                    any = true
+                }
+                isForwardableLocalFilePath(trimmed) -> {
+                    incomingLocalFiles.tryEmit(File(trimmed))
+                    any = true
+                }
+            }
+        }
+        if (any || rawArgs.isEmpty()) {
+            activationRequests.tryEmit(Unit)
+            SwingUtilities.invokeLater {
+                mainAwtWindowRef.get()?.let { frame ->
+                    frame.extendedState = frame.extendedState and Frame.ICONIFIED.inv()
+                    frame.toFront()
+                    frame.requestFocus()
                 }
             }
         }
     }
 
-    val directories = desktopAppDirectories()
+    val singleInstance = DesktopSingleInstance.tryAcquireOrForward(
+        noBackupDir = directories.noBackupDir,
+        args = forwardableArgs,
+        onActivate = ::handleIncomingArgs,
+    ) ?: return
+
+    handleIncomingArgs(forwardableArgs)
+    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_OPEN_URI)) {
+        runCatching {
+            Desktop.getDesktop().setOpenURIHandler { event ->
+                val raw = event.uri?.toString()?.trim().orEmpty()
+                if (DesktopRssWebBridge.isSupportedImportScheme(raw)) {
+                    handleIncomingArgs(listOf(raw))
+                }
+            }
+        }
+    }
+
     installSharedImageLoader(directories.cacheDir)
     val kvFactory = desktopKeyValueStoreFactory(directories)
+    val windowPrefs = kvFactory.open("desktop-window")
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
-    val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
+    val windowStore = DesktopWindowStore(windowPrefs)
     val updateService = DesktopUpdateService(
         store = kvFactory.open("updates"),
         scope = graph.processScope,
@@ -145,6 +185,7 @@ fun main(args: Array<String>) {
         episodeCache = graph.episodeStreamCache,
         musicCache = graph.musicStreamCache,
         mediaBridge = mediaBridge,
+        cacheDir = directories.cacheDir,
     )
     val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
     val systemTts = DesktopSystemTts()
@@ -181,6 +222,7 @@ fun main(args: Array<String>) {
 
     fun performGracefulShutdown() {
         if (!shuttingDown.compareAndSet(false, true)) return
+        runCatching { singleInstance.close() }
         runCatching { rssWebBridgeRef.getAndSet(null)?.shutdown() }
         runCatching { bookNarration.stop() }
         runCatching { runBlocking { playback.shutdown() } }
@@ -247,6 +289,12 @@ fun main(args: Array<String>) {
         }
         DisposableEffect(rssWebBridge) {
             onDispose { rssWebBridge.shutdown() }
+        }
+        LaunchedEffect(Unit) {
+            activationRequests.collect {
+                mainWindowVisible = true
+                mainWindowMinimized = false
+            }
         }
         LaunchedEffect(Unit) {
             incomingSourceUris.collect { rawUri ->
@@ -459,6 +507,7 @@ fun main(args: Array<String>) {
 
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) {
+                DesktopProtocolRegistrar.ensureRegistered(windowPrefs)
                 graph.startup()
             }
             updateService.checkIfDue()
@@ -506,6 +555,40 @@ fun main(args: Array<String>) {
             }
         }
 
+        LaunchedEffect(Unit) {
+            incomingLocalFiles.collect { file ->
+                mainWindowVisible = true
+                mainWindowMinimized = false
+                val ext = file.extension.lowercase()
+                val msg = when (ext) {
+                    "js" -> installPluginFiles(listOf(file))
+                    "json" -> importBookSourceFile(file)
+                    "txt", "epub" -> {
+                        val res = importLocalBookFile(file)
+                        selectedTab = DesktopTab.Book
+                        bookDetailStack = emptyList()
+                        res
+                    }
+                    "zip" -> {
+                        val inspected = runCatching { graph.backup.inspectFile(file.absolutePath) }
+                        inspected.fold(
+                            onSuccess = { draft ->
+                                droppedBackupDraft?.cleanup()
+                                droppedBackupDraft = draft
+                                null
+                            },
+                            onFailure = { err -> resolveBackupErrorMessage(err) },
+                        )
+                    }
+                    else -> null
+                }
+                if (msg != null) {
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }
+        }
+
+        val appTitle = stringResource(Res.string.app_name)
         Window(
             onCloseRequest = {
                 saveCurrentWindowBounds()
@@ -517,7 +600,7 @@ fun main(args: Array<String>) {
             },
             state = windowState,
             visible = mainWindowVisible,
-            title = stringResource(Res.string.app_name),
+            title = appTitle,
             undecorated = DesktopOs.current != DesktopOs.Mac,
             onPreviewKeyEvent = { event ->
                 val textFocused = focusTracker.isTextInputFocused
@@ -623,6 +706,7 @@ fun main(args: Array<String>) {
             },
         ) {
             DisposableEffect(window) {
+                mainAwtWindowRef.set(window)
                 window.minimumSize = Dimension(SavedWindowBounds.MinWidth, SavedWindowBounds.MinHeight)
                 if (DesktopOs.current == DesktopOs.Mac) {
                     window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
@@ -640,6 +724,22 @@ fun main(args: Array<String>) {
                 }
                 window.addWindowListener(stateListener)
                 val disposeFocusGuardian = installDesktopFocusGuardian(window)
+                val disposeFrameEnhancer = installDesktopWindowFrameEnhancer(
+                    window = window,
+                    windowTitle = appTitle,
+                    isMaximized = { windowState.placement == WindowPlacement.Maximized },
+                    onToggleMaximize = {
+                        windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
+                            WindowPlacement.Floating
+                        } else {
+                            WindowPlacement.Maximized
+                        }
+                    },
+                    onBoundsAdjusted = { x, y, w, h ->
+                        windowState.position = WindowPosition(x.dp, y.dp)
+                        windowState.size = DpSize(w.dp, h.dp)
+                    },
+                )
                 val dropTarget = installFileDropTarget(window) { intents ->
                     uiScope.launch {
                         val first = intents.firstOrNull() ?: return@launch
@@ -675,6 +775,8 @@ fun main(args: Array<String>) {
                     }
                 }
                 onDispose {
+                    mainAwtWindowRef.compareAndSet(window, null)
+                    disposeFrameEnhancer()
                     disposeFocusGuardian()
                     window.removeWindowListener(stateListener)
                     dropTarget.isActive = false
@@ -905,6 +1007,12 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+private fun isForwardableLocalFilePath(raw: String): Boolean {
+    val file = runCatching { File(raw) }.getOrNull() ?: return false
+    if (!file.isFile) return false
+    return file.extension.lowercase() in setOf("js", "json", "txt", "epub", "zip")
 }
 
 private fun pickFileWithNativeDialog(owner: Frame, title: String, extensions: Set<String>): File? =

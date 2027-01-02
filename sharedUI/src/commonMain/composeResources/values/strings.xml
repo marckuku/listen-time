@@ -1735,6 +1735,7 @@
     <string name="desktop_shortcuts_summary">Space play/pause · Cmd/Ctrl+Arrows switch · Cmd/Ctrl+F search · Cmd/Ctrl+Shift+L lyrics · Cmd/Ctrl+Shift+U lock lyrics · Cmd/Ctrl+, settings</string>
     <string name="desktop_engine_status">Audio engine</string>
     <string name="desktop_engine_mac_avplayer">macOS AVPlayer</string>
+    <string name="desktop_engine_win_native">Windows native audio</string>
     <string name="desktop_engine_libmpv">libmpv native audio</string>
     <string name="desktop_engine_unavailable">Native audio backend unavailable</string>
     <string name="desktop_empty_plugins_hint">No music plugins installed yet. Drop a .js plugin file onto this window to import.</string>

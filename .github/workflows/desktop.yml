@@ -61,8 +61,38 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v6
+      - name: Install Linux native build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev
       - name: Build native desktop installer
-        run: ./gradlew ${{ matrix.gradle_task }}
+        run: ./gradlew ${{ matrix.gradle_task }} -PrequireNativeHelpers=true
+      - name: Verify native helpers and installer metadata
+        shell: bash
+        run: |
+          app_root="desktopApp/build/compose/binaries/main-release/app"
+          if [[ "${{ matrix.artifact_ext }}" == "dmg" ]]; then
+            helper=$(find "$app_root" -type f -name "listentime-rss-webview" | head -n 1)
+            test -n "$helper" && test -x "$helper"
+            ls -lh "$helper"
+          elif [[ "${{ matrix.artifact_ext }}" == "msi" ]]; then
+            media_dll=$(find "$app_root" -type f -name "listentime-win-media.dll" | head -n 1)
+            webview_exe=$(find "$app_root" -type f -name "listentime-rss-webview.exe" | head -n 1)
+            test -n "$media_dll" && test -f "$media_dll"
+            test -n "$webview_exe" && test -f "$webview_exe"
+            ls -lh "$media_dll" "$webview_exe"
+          elif [[ "${{ matrix.artifact_ext }}" == "deb" ]]; then
+            helper=$(find "$app_root" -type f -name "listentime-rss-webview" | head -n 1)
+            test -n "$helper" && test -x "$helper"
+            ls -lh "$helper"
+            deb_file=$(find desktopApp/build/compose/binaries/main-release/deb -type f -name "*.deb" | head -n 1)
+            test -n "$deb_file"
+            deb_info=$(dpkg-deb -I "$deb_file")
+            printf '%s\n' "$deb_info"
+            grep -q "libmpv2" <<< "$deb_info"
+            deb_contents=$(dpkg-deb -c "$deb_file")
+            grep -q "listentime-rss-webview" <<< "$deb_contents"
+            grep -q "\.desktop" <<< "$deb_contents"
+          fi
       - name: Stage release asset
         shell: bash
         run: |
@@ -70,6 +100,8 @@ jobs:
           test -n "$out_file" || { echo "No .${{ matrix.artifact_ext }} installer produced"; exit 1; }
           tag_label="${GITHUB_REF_NAME:-dev}"
           cp "$out_file" "listen-time-${tag_label}-${{ matrix.asset_suffix }}"
+          ls -lh "listen-time-${tag_label}-${{ matrix.asset_suffix }}"
+          stat -c "%s" "listen-time-${tag_label}-${{ matrix.asset_suffix }}" 2>/dev/null || stat -f "%z" "listen-time-${tag_label}-${{ matrix.asset_suffix }}"
           echo "ASSET_NAME=listen-time-${tag_label}-${{ matrix.asset_suffix }}" >> "$GITHUB_ENV"
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
