@@ -206,6 +206,12 @@ val LocalSharedDetailPaneLayout = compositionLocalOf { SharedDetailPaneLayout() 
 val LocalSharedImageFilePicker = compositionLocalOf<(suspend () -> Pair<ByteArray, String>?)?> { null }
 
 /**
+ * Optional platform multi-image picker hook (returns list of raw image bytes + file extension)
+ * used by the book cover album manager to import multiple local images at once.
+ */
+val LocalSharedMultiImageFilePicker = compositionLocalOf<(suspend () -> List<Pair<ByteArray, String>>)?> { null }
+
+/**
  * Top window chrome insets so immersive backdrops (artwork blur, reader paper) can extend cleanly
  * to `y = 0` while top interactive controls steer clear of macOS traffic lights (leading) or
  * Windows/Linux caption buttons (trailing).

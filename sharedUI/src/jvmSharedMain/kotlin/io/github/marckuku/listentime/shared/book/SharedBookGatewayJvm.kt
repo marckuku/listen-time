@@ -38,6 +38,7 @@ import io.github.marckuku.listentime.core.book.narration.ScriptLineRole
 import io.github.marckuku.listentime.core.book.narration.SegmentKind
 import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
+import io.github.marckuku.listentime.core.book.store.CoverScope
 import io.github.marckuku.listentime.core.book.store.ReplaceRule
 import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import io.github.marckuku.listentime.core.data.AppDirectories
@@ -314,8 +315,65 @@ class JvmSharedBookGateway(
 
     override fun removeBooksFromShelf(bookUrls: Set<String>) = manager.shelfStore.removeAll(bookUrls)
 
-    override fun setBookCover(bookUrl: String, coverUrl: String?) {
-        manager.shelfStore.setCover(bookUrl, coverUrl?.takeIf { it.isNotBlank() })
+    override fun setBookCover(bookUrl: String, coverUrl: String?): Boolean {
+        return manager.shelfStore.setCover(bookUrl, coverUrl?.takeIf { it.isNotBlank() })
+    }
+
+    override fun coverSources(): List<BookSource> = manager.coverSources()
+
+    override suspend fun loadCoverScope(): SharedCoverScope = withContext(Dispatchers.IO) {
+        val stored = manager.covers.scope()
+        SharedCoverScope(byGroup = stored.byGroup, selected = stored.selected)
+    }
+
+    override suspend fun saveCoverScope(scope: SharedCoverScope) = withContext(Dispatchers.IO) {
+        manager.covers.saveScope(CoverScope(byGroup = scope.byGroup, selected = scope.selected))
+    }
+
+    override fun coverOptions(book: Book, scope: SharedCoverScope, refresh: Boolean): Flow<List<SearchBook>> =
+        manager.coverOptions(book, CoverScope(byGroup = scope.byGroup, selected = scope.selected), refresh)
+
+    override suspend fun listCoverAlbums(): List<SharedCoverAlbum> = withContext(Dispatchers.IO) {
+        manager.covers.listAlbums().map { album ->
+            SharedCoverAlbum(
+                id = album.id,
+                name = album.name,
+                imagePaths = album.images.map { it.absolutePath },
+            )
+        }
+    }
+
+    override suspend fun saveCoverAlbumName(id: String?, name: String): String? = withContext(Dispatchers.IO) {
+        runCatching { manager.covers.nameAlbum(id, name) }.getOrNull()
+    }
+
+    override suspend fun removeCoverAlbum(id: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { manager.covers.removeAlbum(id); true }.getOrDefault(false)
+    }
+
+    override suspend fun removeCoverAlbumImage(albumId: String, imagePath: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { manager.covers.removeImage(albumId, File(imagePath)); true }.getOrDefault(false)
+    }
+
+    override suspend fun addCoverAlbumImages(albumId: String, images: List<Pair<ByteArray, String>>): Int =
+        withContext(Dispatchers.IO) {
+            images.count { (bytes, _) ->
+                runCatching {
+                    val jpeg = transcodeCoverToJpeg(bytes)
+                    manager.covers.addImageBytes(albumId, jpeg)
+                }.isFailure
+            }
+        }
+
+    override suspend fun pinCoverImageBytes(bytes: ByteArray, ext: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val jpeg = transcodeCoverToJpeg(bytes)
+            manager.covers.pinBytes(jpeg)
+        }.getOrNull()
+    }
+
+    override suspend fun pinCoverAlbumImage(albumId: String, imagePath: String): String? = withContext(Dispatchers.IO) {
+        runCatching { manager.covers.pin(albumId, File(imagePath)) }.getOrNull()
     }
 
     override fun markBookOpened(bookUrl: String) = manager.markBookOpened(bookUrl)

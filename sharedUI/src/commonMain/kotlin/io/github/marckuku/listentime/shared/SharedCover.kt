@@ -25,11 +25,23 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 
-private fun normalizeArtworkUrl(url: String?): String? = when {
-    url.isNullOrBlank() -> null
-    url.startsWith("//") -> "https:$url"
-    else -> url
+fun normalizeSharedMediaImageUri(url: String?): String? {
+    val trimmed = url?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    return when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("http://") ||
+            trimmed.startsWith("https://") ||
+            trimmed.startsWith("file://") ||
+            trimmed.startsWith("content://") -> trimmed
+        trimmed.startsWith("/") -> "file://$trimmed"
+        trimmed.length >= 3 && trimmed[0].isLetter() && trimmed[1] == ':' && (trimmed[2] == '\\' || trimmed[2] == '/') ->
+            "file:///${trimmed.replace('\\', '/')}"
+        else -> null
+    }
 }
+
+private fun normalizeArtworkUrl(url: String?): String? = normalizeSharedMediaImageUri(url) ?: url?.takeIf { it.isNotBlank() }
 
 /**
  * Shared cross-platform artwork thumbnail/cover backed by Coil 3 with a quiet neutral fallback

@@ -135,10 +135,17 @@ private class IosSharedBookGateway : SharedBookGateway {
         mutableShelf.value = mutableShelf.value.filterNot { it.bookUrl in bookUrls }
     }
 
-    override fun setBookCover(bookUrl: String, coverUrl: String?) {
+    override fun setBookCover(bookUrl: String, coverUrl: String?): Boolean {
+        var found = false
         mutableShelf.value = mutableShelf.value.map {
-            if (it.bookUrl == bookUrl) it.copy(customCoverUrl = coverUrl) else it
+            if (it.bookUrl == bookUrl) {
+                found = true
+                it.copy(customCoverUrl = coverUrl)
+            } else {
+                it
+            }
         }
+        return found
     }
 
     override fun markBookOpened(bookUrl: String) = Unit
@@ -281,6 +288,8 @@ private class IosSharedBookGateway : SharedBookGateway {
         rateMultiplier: Float,
     ): Result<SharedHttpTtsAudio> = Result.failure(UnsupportedOperationException("iOS HTTP TTS pending Phase X5"))
 }
+
+internal actual fun transcodeCoverToJpeg(rawBytes: ByteArray): ByteArray = rawBytes
 
 actual fun createSharedBookGateway(
     directories: AppDirectories,

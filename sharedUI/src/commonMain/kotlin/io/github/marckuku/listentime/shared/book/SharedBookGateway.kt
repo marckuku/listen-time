@@ -24,6 +24,7 @@ import io.github.marckuku.listentime.core.data.AppDirectories
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Progressive aggregated book search state shared across platforms. */
 data class SharedBookSearchProgress(
@@ -198,6 +199,20 @@ data class SharedRssWebSnapshot(
  * Cross-platform reading & Legado v3 book-source facade consumed by `:sharedUI`.
  * Backed by full `BookManager` on JVM/Android/Desktop and a compile-safe lightweight adapter on iOS.
  */
+data class SharedCoverScope(
+    val byGroup: Boolean = false,
+    val selected: Set<String> = emptySet(),
+) {
+    fun includes(source: BookSource): Boolean = selected.isEmpty() ||
+        if (byGroup) source.groups().any { it in selected } else source.bookSourceUrl in selected
+}
+
+data class SharedCoverAlbum(
+    val id: String,
+    val name: String,
+    val imagePaths: List<String>,
+)
+
 interface SharedBookGateway {
     val sources: StateFlow<List<BookSource>>
     val httpTtsSources: StateFlow<List<HttpTtsSource>>
@@ -280,7 +295,18 @@ interface SharedBookGateway {
     fun addToShelf(book: Book)
     fun removeFromShelf(bookUrl: String)
     fun removeBooksFromShelf(bookUrls: Set<String>)
-    fun setBookCover(bookUrl: String, coverUrl: String?)
+    fun setBookCover(bookUrl: String, coverUrl: String?): Boolean
+    fun coverSources(): List<BookSource> = emptyList()
+    suspend fun loadCoverScope(): SharedCoverScope = SharedCoverScope()
+    suspend fun saveCoverScope(scope: SharedCoverScope) = Unit
+    fun coverOptions(book: Book, scope: SharedCoverScope, refresh: Boolean): Flow<List<SearchBook>> = emptyFlow()
+    suspend fun listCoverAlbums(): List<SharedCoverAlbum> = emptyList()
+    suspend fun saveCoverAlbumName(id: String?, name: String): String? = null
+    suspend fun removeCoverAlbum(id: String): Boolean = false
+    suspend fun removeCoverAlbumImage(albumId: String, imagePath: String): Boolean = false
+    suspend fun addCoverAlbumImages(albumId: String, images: List<Pair<ByteArray, String>>): Int = images.size
+    suspend fun pinCoverImageBytes(bytes: ByteArray, ext: String = "jpg"): String? = null
+    suspend fun pinCoverAlbumImage(albumId: String, imagePath: String): String? = null
     fun markBookOpened(bookUrl: String)
     fun updateReadingProgress(
         bookUrl: String,
@@ -467,6 +493,8 @@ interface SharedBookGateway {
 private val DefaultZeroFlow: StateFlow<Int> = MutableStateFlow(0)
 private val DefaultVoicePoolFlow: StateFlow<VoicePoolConfig> = MutableStateFlow(VoicePoolConfig())
 private val DefaultCastsFlow: StateFlow<Map<String, BookCast>> = MutableStateFlow(emptyMap())
+
+internal expect fun transcodeCoverToJpeg(rawBytes: ByteArray): ByteArray
 
 expect fun createSharedBookGateway(
     directories: AppDirectories,

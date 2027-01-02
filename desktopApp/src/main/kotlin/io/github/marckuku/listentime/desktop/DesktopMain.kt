@@ -40,6 +40,7 @@ import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
 import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedImageFilePicker
+import io.github.marckuku.listentime.shared.LocalSharedMultiImageFilePicker
 import io.github.marckuku.listentime.shared.installSharedImageLoader
 import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
 import io.github.marckuku.listentime.shared.backup.SharedBackupRestorePreviewDialog
@@ -59,6 +60,7 @@ import io.github.marckuku.listentime.shared.generated.resources.book_local_impor
 import io.github.marckuku.listentime.shared.generated.resources.book_local_part_title
 import io.github.marckuku.listentime.shared.generated.resources.book_local_pick_title
 import io.github.marckuku.listentime.shared.generated.resources.book_local_preface
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_add
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_pick_image
 import io.github.marckuku.listentime.shared.generated.resources.book_source_pick_title
 import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_done
@@ -846,10 +848,11 @@ fun main(args: Array<String>) {
             }
 
             val imagePickerTitle = stringResource(Res.string.book_preset_pick_image)
+            val multiImagePickerTitle = stringResource(Res.string.book_cover_add)
             val pickThemeImage: suspend () -> Pair<ByteArray, String>? = remember(window, imagePickerTitle) {
                 {
                     withContext(Dispatchers.IO) {
-                        val file = pickFileWithNativeDialog(window, imagePickerTitle, setOf("png", "jpg", "jpeg", "webp"))
+                        val file = pickFileWithNativeDialog(window, imagePickerTitle, setOf("png", "jpg", "jpeg", "webp", "bmp"))
                             ?: return@withContext null
                         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@withContext null
                         val ext = file.extension.lowercase().ifBlank { "jpg" }
@@ -857,7 +860,26 @@ fun main(args: Array<String>) {
                     }
                 }
             }
-            CompositionLocalProvider(LocalSharedImageFilePicker provides pickThemeImage) {
+            val pickMultipleImages: suspend () -> List<Pair<ByteArray, String>> = remember(window, multiImagePickerTitle) {
+                {
+                    withContext(Dispatchers.IO) {
+                        pickFilesWithNativeDialog(
+                            window,
+                            multiImagePickerTitle,
+                            setOf("png", "jpg", "jpeg", "webp", "bmp"),
+                            multiple = true,
+                        ).mapNotNull { file ->
+                            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@mapNotNull null
+                            val ext = file.extension.lowercase().ifBlank { "jpg" }
+                            bytes to ext
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(
+                LocalSharedImageFilePicker provides pickThemeImage,
+                LocalSharedMultiImageFilePicker provides pickMultipleImages,
+            ) {
             DesktopAppRoot(
                 graph = graph,
                 audioEngine = audioEngine,

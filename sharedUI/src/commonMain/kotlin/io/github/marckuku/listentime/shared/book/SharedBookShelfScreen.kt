@@ -60,6 +60,7 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.normalizeSharedMediaImageUri
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_more
@@ -1019,11 +1020,25 @@ fun BookCoverTile(
     book: Book,
     modifier: Modifier = Modifier,
 ) {
-    val coverUrl = book.displayCoverUrl?.takeIf { it.isNotBlank() }
+    BookCoverPreviewBox(
+        bookName = book.name,
+        coverUrl = book.displayCoverUrl,
+        modifier = modifier,
+    )
+}
+
+/** Shared 3:4 portrait book cover preview handling remote URLs, local pinned file paths, and typographic fallback. */
+@Composable
+internal fun BookCoverPreviewBox(
+    bookName: String,
+    coverUrl: String?,
+    modifier: Modifier = Modifier,
+) {
+    val resolvedUrl = normalizeSharedMediaImageUri(coverUrl)
     val shape = RoundedCornerShape(10.dp)
-    if (coverUrl != null && (coverUrl.startsWith("http://") || coverUrl.startsWith("https://") || coverUrl.startsWith("file://"))) {
+    if (resolvedUrl != null) {
         SharedArtworkImage(
-            url = coverUrl,
+            url = resolvedUrl,
             shape = shape,
             fallbackIcon = SharedIcons.Outlined.MenuBook,
             modifier = modifier,
@@ -1047,7 +1062,7 @@ fun BookCoverTile(
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
-                    text = book.name,
+                    text = bookName,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,

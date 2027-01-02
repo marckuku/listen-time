@@ -1,27 +1,40 @@
 package io.github.marckuku.listentime.shared.book
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,22 +57,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.RssArticle
 import io.github.marckuku.listentime.core.book.model.RssSource
+import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.platform.PlatformFiles
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedImageFilePicker
+import io.github.marckuku.listentime.shared.LocalSharedMultiImageFilePicker
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.normalizeSharedMediaImageUri
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -87,8 +110,31 @@ import io.github.marckuku.listentime.shared.generated.resources.book_cache_runni
 import io.github.marckuku.listentime.shared.generated.resources.book_cache_start_count
 import io.github.marckuku.listentime.shared.generated.resources.book_cache_status_summary
 import io.github.marckuku.listentime.shared.generated.resources.book_cache_title
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_add
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_album_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_album_name
 import io.github.marckuku.listentime.shared.generated.resources.book_cover_change
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_create
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_current
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_default
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_delete_album
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_delete_image
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_error
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_filter
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_online
 import io.github.marckuku.listentime.shared.generated.resources.book_cover_original
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_pick
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_presets
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_range
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_remove_confirm
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_rename
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_scope
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_search
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_stop
+import io.github.marckuku.listentime.shared.generated.resources.book_cover_write_error
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_title
+import io.github.marckuku.listentime.shared.generated.resources.settings_action_done
 import io.github.marckuku.listentime.shared.generated.resources.book_export_action
 import io.github.marckuku.listentime.shared.generated.resources.book_export_done
 import io.github.marckuku.listentime.shared.generated.resources.book_export_epub_desc
@@ -120,6 +166,8 @@ import io.github.marckuku.listentime.shared.generated.resources.rss_unstar
 import io.github.marckuku.listentime.shared.generated.resources.rss_web_snapshot_view
 import io.github.marckuku.listentime.shared.generated.resources.rss_web_source_hint
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedDialogHeader
+import io.github.marckuku.listentime.shared.ui.SharedFloatingDialog
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
@@ -132,9 +180,16 @@ import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
 import io.github.marckuku.listentime.shared.ui.onSecondaryClick
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedQuietToggleable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -1397,54 +1452,758 @@ fun SharedBookExportDialog(
     )
 }
 
-/** 1:1 Cover image URL editor dialog for a shelf book. */
+/** 1:1 Book cover picker & gallery manager aligned with Android `BookCoverSheet`. */
 @Composable
 fun SharedBookCoverDialog(
     book: Book,
     graph: AppGraph,
     onDismiss: () -> Unit,
 ) {
-    var coverUrl by remember(book.bookUrl) { mutableStateOf(book.customCoverUrl ?: book.coverUrl.orEmpty()) }
-    XmAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.book_cover_change)) },
-        text = {
-            SharedXmTextField(
-                value = coverUrl,
-                onValueChange = { coverUrl = it },
-                placeholder = "https://...", // ui-text: data
-                imeAction = ImeAction.Done,
-                onImeAction = {
-                    graph.books.setBookCover(book.bookUrl, coverUrl.trim())
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    graph.books.setBookCover(book.bookUrl, coverUrl.trim())
-                    onDismiss()
-                },
-            ) {
-                Text(stringResource(Res.string.action_confirm))
+    val scope = rememberCoroutineScope()
+    val imagePicker = LocalSharedImageFilePicker.current
+    val multiImagePicker = LocalSharedMultiImageFilePicker.current
+    val sources = remember(graph) { graph.books.coverSources() }
+    var filter by remember { mutableStateOf<SharedCoverScope?>(null) }
+    var candidates by remember { mutableStateOf(emptyList<SearchBook>()) }
+    var search by remember { mutableStateOf<Job?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    var albums by remember { mutableStateOf(emptyList<SharedCoverAlbum>()) }
+    var albumId by rememberSaveable { mutableStateOf<String?>(null) }
+    val album = albums.find { it.id == albumId }
+    var busy by remember { mutableStateOf(false) }
+    var errorRes by remember { mutableStateOf<StringResource?>(null) }
+    var showScope by remember { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    var rename by rememberSaveable { mutableStateOf(false) }
+    var deletingImagePath by remember { mutableStateOf<String?>(null) }
+    var deleteAlbum by remember { mutableStateOf(false) }
+
+    fun startSearch(range: SharedCoverScope, refresh: Boolean) {
+        search?.cancel()
+        if (filter != range) candidates = emptyList()
+        filter = range
+        if (refresh) revision++
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                graph.books.coverOptions(book, range, refresh).collect { candidates = it }
+            } finally {
+                if (search == coroutineContext.job) search = null
             }
+        }
+        search = job
+        job.start()
+    }
+
+    LaunchedEffect(book.bookUrl) {
+        albums = graph.books.listCoverAlbums()
+        val storedScope = graph.books.loadCoverScope()
+        if (sources.isNotEmpty()) {
+            startSearch(storedScope, refresh = false)
+        } else {
+            filter = storedScope
+        }
+    }
+
+    fun applyCover(path: String?) {
+        if (graph.books.setBookCover(book.bookUrl, path)) {
+            onDismiss()
+        } else {
+            errorRes = Res.string.book_cover_write_error
+        }
+    }
+
+    fun runAction(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        errorRes = null
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                errorRes = Res.string.book_cover_write_error
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun editAlbums(change: suspend () -> String?) = runAction {
+        val nextId = change()
+        albums = graph.books.listCoverAlbums()
+        albumId = nextId
+    }
+
+    SharedFloatingDialog(
+        onDismissRequest = {
+            search?.cancel()
+            onDismiss()
         },
-        dismissButton = {
-            Row {
-                TextButton(
+        maxWidth = 620.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(Res.string.book_cover_change),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = book.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (sources.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            if (search != null) {
+                                search?.cancel()
+                                search = null
+                            } else {
+                                filter?.let { startSearch(it, refresh = true) }
+                            }
+                        },
+                        enabled = filter != null,
+                    ) {
+                        Icon(
+                            imageVector = if (search != null) SharedIcons.Outlined.Cancel else SharedIcons.Outlined.Refresh,
+                            contentDescription = stringResource(
+                                if (search != null) Res.string.book_cover_stop else Res.string.book_cover_search,
+                            ),
+                        )
+                    }
+                }
+                IconButton(
                     onClick = {
-                        graph.books.setBookCover(book.bookUrl, null)
+                        search?.cancel()
                         onDismiss()
                     },
                 ) {
-                    Text(stringResource(Res.string.book_cover_original))
+                    Icon(
+                        imageVector = SharedIcons.Outlined.Close,
+                        contentDescription = stringResource(Res.string.action_close),
+                    )
                 }
-                TextButton(onClick = onDismiss) {
+            }
+
+            if (busy || search != null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            errorRes?.let { res ->
+                Text(
+                    text = stringResource(res),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            val coverGridState = rememberLazyGridState()
+            LazyVerticalGrid(
+                state = coverGridState,
+                columns = GridCells.Adaptive(100.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 260.dp, max = 520.dp)
+                    .xmVerticalScrollbar(coverGridState),
+                contentPadding = PaddingValues(end = 12.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Album switcher row
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val homeLabel = stringResource(Res.string.book_cover_presets)
+                        if (albums.isEmpty()) {
+                            Text(
+                                text = homeLabel,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(
+                                onClick = {
+                                    rename = false
+                                    naming = true
+                                },
+                                enabled = !busy,
+                            ) {
+                                Icon(SharedIcons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(Res.string.book_cover_create))
+                            }
+                        } else {
+                            if (albums.size <= 2) {
+                                SharedSlidingSegments(
+                                    labels = listOf(homeLabel) + albums.map { it.name },
+                                    selected = albums.indexOf(album) + 1,
+                                    onSelect = { albumId = albums.getOrNull(it - 1)?.id },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SharedBrowseChip(
+                                        label = homeLabel,
+                                        selected = album == null,
+                                        onClick = { albumId = null },
+                                    )
+                                    albums.forEach { option ->
+                                        SharedBrowseChip(
+                                            label = option.name,
+                                            selected = albumId == option.id,
+                                            onClick = { albumId = option.id },
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    rename = false
+                                    naming = true
+                                },
+                                enabled = !busy,
+                            ) {
+                                Icon(
+                                    SharedIcons.Outlined.Add,
+                                    contentDescription = stringResource(Res.string.book_cover_create),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Local image pick / album management row
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (album == null) {
+                            if (imagePicker != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        runAction {
+                                            val picked = imagePicker.invoke() ?: return@runAction
+                                            val pinned = graph.books.pinCoverImageBytes(picked.first, picked.second)
+                                            if (pinned != null) {
+                                                applyCover(pinned)
+                                            } else {
+                                                errorRes = Res.string.book_cover_error
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                ) {
+                                    Text(stringResource(Res.string.book_cover_pick))
+                                }
+                            }
+                        } else {
+                            if (multiImagePicker != null || imagePicker != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val targetAlbumId = album.id
+                                        runAction {
+                                            val pickedList = when {
+                                                multiImagePicker != null -> multiImagePicker.invoke()
+                                                imagePicker != null -> listOfNotNull(imagePicker.invoke())
+                                                else -> emptyList()
+                                            }
+                                            if (pickedList.isNotEmpty()) {
+                                                val failures = graph.books.addCoverAlbumImages(targetAlbumId, pickedList)
+                                                albums = graph.books.listCoverAlbums()
+                                                albumId = targetAlbumId
+                                                if (failures > 0) errorRes = Res.string.book_cover_error
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                ) {
+                                    Text(stringResource(Res.string.book_cover_add))
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(
+                                onClick = {
+                                    rename = true
+                                    naming = true
+                                },
+                                enabled = !busy,
+                            ) {
+                                Icon(
+                                    SharedIcons.Outlined.Edit,
+                                    contentDescription = stringResource(Res.string.book_cover_rename),
+                                )
+                            }
+                            IconButton(
+                                onClick = { deleteAlbum = true },
+                                enabled = !busy,
+                            ) {
+                                Icon(
+                                    SharedIcons.Outlined.Delete,
+                                    contentDescription = stringResource(Res.string.book_cover_delete_album),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val extra = candidates.filter { it.coverUrl != book.coverUrl }
+                if (album == null) {
+                    item(key = "original") {
+                        SharedCoverOptionTile(
+                            book = book,
+                            url = book.coverUrl,
+                            label = stringResource(Res.string.book_cover_original),
+                            selected = book.customCoverUrl == null,
+                            enabled = !busy,
+                            onSelect = { applyCover(null) },
+                        )
+                    }
+                    item(key = "default") {
+                        SharedCoverOptionTile(
+                            book = book,
+                            url = null,
+                            label = stringResource(Res.string.book_cover_default),
+                            selected = book.customCoverUrl == Book.DEFAULT_COVER,
+                            enabled = !busy,
+                            onSelect = { applyCover(Book.DEFAULT_COVER) },
+                        )
+                    }
+                    val custom = book.customCoverUrl
+                    if (custom != null && custom != Book.DEFAULT_COVER && extra.none { it.coverUrl == custom }) {
+                        item(key = "current") {
+                            SharedCoverOptionTile(
+                                book = book,
+                                url = custom,
+                                label = stringResource(Res.string.book_cover_current),
+                                selected = true,
+                                enabled = !busy,
+                                onSelect = onDismiss,
+                            )
+                        }
+                    }
+                } else {
+                    if (album.imagePaths.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = stringResource(Res.string.book_cover_album_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                    items(album.imagePaths, key = { it }) { imagePath ->
+                        SharedCoverOptionTile(
+                            book = book,
+                            url = imagePath,
+                            label = null,
+                            selected = false,
+                            enabled = !busy,
+                            onSelect = {
+                                runAction {
+                                    val pinned = graph.books.pinCoverAlbumImage(album.id, imagePath)
+                                    if (pinned != null) {
+                                        applyCover(pinned)
+                                    } else {
+                                        errorRes = Res.string.book_cover_write_error
+                                    }
+                                }
+                            },
+                            onRemove = { deletingImagePath = imagePath },
+                            requireLoaded = true,
+                        )
+                    }
+                }
+
+                // Online book-source covers section
+                if (sources.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.book_cover_online),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(
+                                onClick = { showScope = true },
+                                enabled = !busy && filter != null,
+                            ) {
+                                Icon(SharedIcons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(
+                                        Res.string.book_cover_range,
+                                        sources.count { filter?.includes(it) == true },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    items(extra, key = { "web:${it.coverUrl}" }) { option ->
+                        key(revision) {
+                            SharedCoverOptionTile(
+                                book = book,
+                                url = option.coverUrl,
+                                label = option.originName,
+                                selected = book.customCoverUrl == option.coverUrl,
+                                enabled = !busy,
+                                onSelect = { applyCover(option.coverUrl) },
+                                requireLoaded = true,
+                            )
+                        }
+                    }
+                    if (search == null && filter != null && extra.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                text = stringResource(Res.string.book_cover_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showScope) {
+        SharedCoverScopeDialog(
+            sources = sources,
+            initial = filter ?: SharedCoverScope(),
+            onDismiss = { showScope = false },
+            onApply = { nextScope ->
+                showScope = false
+                runAction {
+                    graph.books.saveCoverScope(nextScope)
+                    startSearch(nextScope, refresh = true)
+                }
+            },
+        )
+    }
+
+    if (naming) {
+        var name by rememberSaveable { mutableStateOf(if (rename) album?.name.orEmpty() else "") }
+        XmAlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text(stringResource(if (rename) Res.string.book_cover_rename else Res.string.book_cover_create)) },
+            text = {
+                SharedXmTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(Res.string.book_cover_album_name),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { naming = false }) {
                     Text(stringResource(Res.string.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank() && albums.none { it.name == name.trim() },
+                    onClick = {
+                        naming = false
+                        val targetId = if (rename) album?.id else null
+                        editAlbums { graph.books.saveCoverAlbumName(targetId, name) }
+                    },
+                ) {
+                    Text(stringResource(Res.string.settings_action_done))
+                }
+            },
+        )
+    }
+
+    if (album != null && (deleteAlbum || deletingImagePath != null)) {
+        val targetImage = deletingImagePath
+        val closeConfirm = {
+            deleteAlbum = false
+            deletingImagePath = null
+        }
+        XmAlertDialog(
+            onDismissRequest = closeConfirm,
+            title = {
+                Text(
+                    stringResource(
+                        if (targetImage == null) Res.string.book_cover_delete_album else Res.string.book_cover_delete_image,
+                    ),
+                )
+            },
+            text = { Text(stringResource(Res.string.book_cover_remove_confirm, album.name)) },
+            dismissButton = {
+                TextButton(onClick = closeConfirm) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        closeConfirm()
+                        editAlbums {
+                            if (targetImage == null) {
+                                graph.books.removeCoverAlbum(album.id)
+                                null
+                            } else {
+                                graph.books.removeCoverAlbumImage(album.id, targetImage)
+                                album.id
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(Res.string.book_sources_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SharedCoverOptionTile(
+    book: Book,
+    url: String?,
+    label: String?,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+    requireLoaded: Boolean = false,
+) {
+    val resolvedUri = remember(url) { normalizeSharedMediaImageUri(url) }
+    var loaded by remember(resolvedUri) { mutableStateOf(false) }
+    var failed by remember(resolvedUri) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(3f / 4f)
+                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                .padding(3.dp)
+                .sharedPressable(
+                    onClick = onSelect,
+                    enabled = enabled && (!requireLoaded || loaded),
+                    onClickLabel = stringResource(Res.string.book_cover_change),
+                    hoverShape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (requireLoaded) {
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.matchParentSize(),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (resolvedUri != null) {
+                            AsyncImage(
+                                model = resolvedUri,
+                                contentDescription = label ?: book.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(shape),
+                                onSuccess = {
+                                    loaded = true
+                                    failed = false
+                                },
+                                onError = {
+                                    failed = true
+                                    loaded = false
+                                },
+                            )
+                        }
+                        if (failed || resolvedUri == null) {
+                            Icon(
+                                imageVector = SharedIcons.Outlined.ErrorOutline,
+                                contentDescription = stringResource(Res.string.book_cover_error),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                BookCoverPreviewBox(
+                    bookName = book.name,
+                    coverUrl = url,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            if (selected) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                ) {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.Check,
+                        contentDescription = stringResource(Res.string.book_cover_current),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(4.dp).size(14.dp),
+                    )
+                }
+            }
+            if (onRemove != null) {
+                FilledTonalIconButton(
+                    onClick = onRemove,
+                    enabled = enabled,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.Delete,
+                        contentDescription = stringResource(Res.string.book_cover_delete_image),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        if (label != null) {
+            Text(
+                text = label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SharedCoverScopeDialog(
+    sources: List<BookSource>,
+    initial: SharedCoverScope,
+    onDismiss: () -> Unit,
+    onApply: (SharedCoverScope) -> Unit,
+) {
+    val groups = remember(sources) { sources.flatMap { it.groups() }.distinct().sorted() }
+    var byGroup by rememberSaveable { mutableStateOf(initial.byGroup && groups.isNotEmpty()) }
+    var selected by rememberSaveable {
+        val available = if (byGroup) groups else sources.map { it.bookSourceUrl }
+        mutableStateOf(initial.selected.filter { it in available })
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    val options = remember(byGroup, query, sources) {
+        val entries = if (byGroup) groups.map { it to it } else sources.map { it.bookSourceUrl to it.bookSourceName }
+        val q = query.trim()
+        if (q.isEmpty()) entries else entries.filter { it.second.contains(q, ignoreCase = true) }
+    }
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.book_cover_scope)) },
+        text = {
+            val scopeListState = rememberLazyListState()
+            LazyColumn(
+                state = scopeListState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).xmVerticalScrollbar(scopeListState),
+                contentPadding = PaddingValues(end = 10.dp),
+            ) {
+                if (groups.isNotEmpty()) {
+                    item {
+                        SharedSlidingSegments(
+                            labels = listOf(
+                                stringResource(Res.string.book_sources_title),
+                                stringResource(Res.string.book_sources_edit_group),
+                            ),
+                            selected = if (byGroup) 1 else 0,
+                            onSelect = {
+                                if (byGroup != (it == 1)) {
+                                    byGroup = it == 1
+                                    selected = emptyList()
+                                    query = ""
+                                }
+                            },
+                        )
+                    }
+                }
+                item {
+                    SharedXmTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(Res.string.book_cover_filter),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                    )
+                    SharedCoverScopeRow(
+                        label = stringResource(Res.string.book_sources_all_groups),
+                        checked = selected.isEmpty(),
+                        onClick = { selected = emptyList() },
+                    )
+                }
+                items(options, key = { it.first }) { (id, name) ->
+                    SharedCoverScopeRow(
+                        label = name,
+                        checked = id in selected,
+                        onClick = {
+                            selected = if (id in selected) selected - id else selected + id
+                        },
+                    )
                 }
             }
         },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.action_cancel))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(SharedCoverScope(byGroup = byGroup, selected = selected.toSet())) }) {
+                Text(stringResource(Res.string.book_cover_search))
+            }
+        },
     )
+}
+
+@Composable
+private fun SharedCoverScopeRow(
+    label: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .sharedQuietToggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
