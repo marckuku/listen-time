@@ -13,6 +13,8 @@ import io.github.marckuku.listentime.shared.book.SharedReaderCommand
 /** Window-scoped keyboard shortcuts defined in `docs/MULTIPLATFORM.md` §5.2. */
 enum class DesktopShortcutAction {
     TogglePlayPause,
+    MediaPreviousItem,
+    MediaNextItem,
     PreviousItem,
     NextItem,
     SeekBackward15s,
@@ -37,6 +39,9 @@ fun resolveDesktopShortcut(
     isTextInputFocused: Boolean,
 ): DesktopShortcutAction? {
     if (key == Key.Escape) return DesktopShortcutAction.DismissOrBack
+    if (key == Key.MediaPlayPause) return DesktopShortcutAction.TogglePlayPause
+    if (key == Key.MediaPrevious) return DesktopShortcutAction.MediaPreviousItem
+    if (key == Key.MediaNext) return DesktopShortcutAction.MediaNextItem
     if (isPrimaryModifier && isShiftPressed) {
         return when (key) {
             Key.L -> DesktopShortcutAction.ToggleDesktopLyrics

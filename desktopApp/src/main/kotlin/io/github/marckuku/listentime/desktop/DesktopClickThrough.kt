@@ -77,6 +77,12 @@ internal object DesktopClickThrough {
         // Floating lyrics must never steal keyboard/IME focus from the main window or external apps.
         runCatching {
             window.focusableWindowState = false
+            // X11 does not expose a portable click-through API through AWT. Disabling the
+            // overlay window is the safe fallback on Linux, and keeps it from consuming
+            // keyboard focus while the native X11 shape bridge is unavailable.
+            if (DesktopOs.current == DesktopOs.Linux) {
+                window.isEnabled = !locked
+            }
         }
         when (DesktopOs.current) {
             DesktopOs.Windows -> applyWindowsClickThrough(windowTitle, locked)

@@ -30,6 +30,8 @@ import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.desktop.native.DesktopAudioClipPlayer
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
+import io.github.marckuku.listentime.desktop.native.DesktopMediaControlCallbacks
+import io.github.marckuku.listentime.desktop.native.createDesktopSystemMediaBridge
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
 import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
 import io.github.marckuku.listentime.shared.AppGraph
@@ -109,9 +111,11 @@ fun main() {
     val kvFactory = desktopKeyValueStoreFactory(directories)
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
     val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
+    val mediaBridge = createDesktopSystemMediaBridge()
     val audioEngine = createDesktopAudioEngine(
         episodeCache = graph.episodeStreamCache,
         musicCache = graph.musicStreamCache,
+        mediaBridge = mediaBridge,
     )
     val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
     val systemTts = DesktopSystemTts()
@@ -136,6 +140,13 @@ fun main() {
             bookNarration.stop()
         }
     }
+    mediaBridge.bindControls(
+        DesktopMediaControlCallbacks(
+            onPlayPause = playback::togglePlayPause,
+            onPrevious = playback::previous,
+            onNext = playback::next,
+        ),
+    )
     val shuttingDown = AtomicBoolean(false)
 
     fun performGracefulShutdown() {
@@ -484,6 +495,8 @@ fun main() {
                                 playback.previous()
                             }
                         }
+                        DesktopShortcutAction.MediaPreviousItem -> playback.previous()
+                        DesktopShortcutAction.MediaNextItem -> playback.next()
                         DesktopShortcutAction.NextItem -> {
                             if (narrationState.active) {
                                 bookNarration.nextParagraph()

@@ -28,6 +28,8 @@ private class DesktopSharedSpeechGateway(
     override val refiningStates: StateFlow<Map<String, TranscriptRefineState>> get() = manager.refiningStates
     override val glossaryExtractStates: StateFlow<Map<String, GlossaryExtractState>> get() = manager.glossaryExtractStates
     override val glossaries: StateFlow<Map<String, AlbumGlossary>> get() = manager.glossaries.glossaries
+    override fun exportGlossaries(): List<AlbumGlossary> = manager.glossaries.allModified()
+    override fun replaceGlossaries(glossaries: List<AlbumGlossary>) = manager.glossaries.replaceAll(glossaries)
 
     override fun isModelInstalled(): Boolean = manager.models.isInstalled()
     override fun startModelDownload() = manager.models.startDownload()

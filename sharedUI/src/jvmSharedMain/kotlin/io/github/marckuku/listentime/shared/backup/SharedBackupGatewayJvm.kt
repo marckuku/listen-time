@@ -17,9 +17,12 @@ import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.plugin.files
+import io.github.marckuku.listentime.core.speech.AlbumGlossary
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.book.JvmSharedBookGateway
 import io.github.marckuku.listentime.shared.settings.SharedAggregateSearchSource
+import io.github.marckuku.listentime.shared.settings.SharedContentModule
+import io.github.marckuku.listentime.shared.settings.SharedContentModules
 import io.github.marckuku.listentime.shared.settings.SharedMusicBrowsePrefsSnapshot
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -50,6 +53,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.builtins.ListSerializer
 
 private data class JvmBackupSettings(
     val musicPlayQuality: MusicQuality? = null,
@@ -60,6 +64,10 @@ private data class JvmBackupSettings(
     val albumSkips: Map<String, AlbumSkip>? = null,
     val albumAudio: Map<String, AlbumAudio>? = null,
     val aiConfig: AiConfig? = null,
+    val glossaries: List<AlbumGlossary>? = null,
+    val autoTranscribe: Boolean? = null,
+    val contentModules: Set<SharedContentModule>? = null,
+    val firstContentModule: SharedContentModule? = null,
 )
 
 private class JvmSharedBackupDraft(
@@ -147,6 +155,18 @@ private class JvmSharedBackupGateway(
             }
             val aiConfig = graph.aiSettings.exportForBackup(includeApiKey = includeAccounts)
             put("aiConfig", BackupJson.encodeToJsonElement(AiConfig.serializer(), aiConfig))
+            put("autoTranscribe", graph.speech.autoTranscribe.value)
+            putJsonArray("contentModules") {
+                graph.contentModules.state.value.enabled.forEach { add(JsonPrimitive(it.id)) }
+            }
+            put("firstContentModule", graph.contentModules.state.value.first.id)
+            put(
+                "glossaries",
+                BackupJson.encodeToJsonElement(
+                    ListSerializer(AlbumGlossary.serializer()),
+                    graph.speech.exportGlossaries(),
+                ),
+            )
         }
 
         val listens = graph.listens.exportAll()
@@ -290,6 +310,16 @@ private class JvmSharedBackupGateway(
                 s.albumSkips?.let(graph.albumSkips::replaceAll)
                 s.albumAudio?.let(graph.albumAudio::replaceAll)
                 s.aiConfig?.let(graph.aiSettings::restoreFromBackup)
+                s.autoTranscribe?.let(graph.speech::setAutoTranscribe)
+                s.glossaries?.let(graph.speech::replaceGlossaries)
+                if (s.contentModules != null && s.firstContentModule != null) {
+                    graph.contentModules.set(
+                        SharedContentModules(
+                            enabled = s.contentModules,
+                            first = s.firstContentModule,
+                        ),
+                    )
+                }
             }
 
             jvmDraft.listens?.let { graph.listens.replaceAll(it) }
@@ -482,6 +512,18 @@ private class JvmSharedBackupGateway(
         val ai = (root["aiConfig"] as? JsonObject)?.let { obj ->
             runCatching { BackupJson.decodeFromJsonElement(AiConfig.serializer(), obj) }.getOrNull()
         }
+        val glossaries = (root["glossaries"] as? JsonArray)?.let {
+            runCatching {
+                BackupJson.decodeFromJsonElement(ListSerializer(AlbumGlossary.serializer()), it)
+            }.getOrNull()
+        }
+        val autoTranscribe = (root["autoTranscribe"] as? JsonPrimitive)?.booleanOrNull
+        val contentModules = (root["contentModules"] as? JsonArray)?.mapNotNull {
+            SharedContentModule.fromId((it as? JsonPrimitive)?.contentOrNull)
+        }?.toSet()
+        val firstContentModule = SharedContentModule.fromId(
+            (root["firstContentModule"] as? JsonPrimitive)?.contentOrNull,
+        )
         return JvmBackupSettings(
             musicPlayQuality = mq?.str("play")?.let(MusicQuality::fromKey),
             musicDownloadQuality = mq?.str("download")?.let(MusicQuality::fromKey),
@@ -491,6 +533,10 @@ private class JvmSharedBackupGateway(
             albumSkips = skips,
             albumAudio = audio,
             aiConfig = ai,
+            glossaries = glossaries,
+            autoTranscribe = autoTranscribe,
+            contentModules = contentModules,
+            firstContentModule = firstContentModule,
         )
     }
 

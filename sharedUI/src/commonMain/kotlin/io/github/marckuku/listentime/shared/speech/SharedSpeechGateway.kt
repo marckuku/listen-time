@@ -30,6 +30,9 @@ interface SharedSpeechGateway {
     val glossaryExtractStates: StateFlow<Map<String, GlossaryExtractState>>
     val glossaries: StateFlow<Map<String, AlbumGlossary>>
 
+    fun exportGlossaries(): List<AlbumGlossary>
+    fun replaceGlossaries(glossaries: List<AlbumGlossary>)
+
     fun isModelInstalled(): Boolean
     fun startModelDownload()
     fun cancelModelDownload()
@@ -111,6 +114,8 @@ internal object UnsupportedSharedSpeechGateway : SharedSpeechGateway {
     override val refiningStates: StateFlow<Map<String, TranscriptRefineState>> = MutableStateFlow(emptyMap())
     override val glossaryExtractStates: StateFlow<Map<String, GlossaryExtractState>> = MutableStateFlow(emptyMap())
     override val glossaries: StateFlow<Map<String, AlbumGlossary>> = MutableStateFlow(emptyMap())
+    override fun exportGlossaries(): List<AlbumGlossary> = emptyList()
+    override fun replaceGlossaries(glossaries: List<AlbumGlossary>) = Unit
 
     override fun isModelInstalled(): Boolean = false
     override fun startModelDownload() = Unit

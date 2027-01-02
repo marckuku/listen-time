@@ -125,6 +125,8 @@ class AppGraph(
         )
     }
 
+    private val rewardScheduler by lazy { SharedRewardScheduler(accounts, processScope) }
+
     val usage: UsageLedger by lazy {
         UsageLedger(
             store = accounts,
@@ -236,6 +238,7 @@ class AppGraph(
 
     /** Recovers persisted accounts, interrupted usage debits, paused downloads, and installed music plugins. */
     suspend fun startup() {
+        rewardScheduler
         accounts.load()
         usage.load()
         downloads.start()
