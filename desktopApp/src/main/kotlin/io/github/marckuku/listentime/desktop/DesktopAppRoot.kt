@@ -275,7 +275,7 @@ import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-internal const val DesktopAppVersionName = "0.4.0-rc.1"
+internal const val DesktopAppVersionName = "0.4.0-rc.2"
 
 /** Signals composables to suspend non-essential frame requests when the window is minimized or hidden to tray (§6.3). */
 val LocalDesktopRenderingPaused = staticCompositionLocalOf { false }
