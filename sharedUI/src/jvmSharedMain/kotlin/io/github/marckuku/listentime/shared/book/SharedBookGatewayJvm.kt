@@ -449,6 +449,10 @@ class JvmSharedBookGateway(
             }
         }
 
+    override fun recordRssRead(article: RssArticle) {
+        manager.subscriptions.record(article, toggleFavorite = false)
+    }
+
     override fun toggleRssFavorite(article: RssArticle) {
         manager.subscriptions.record(article, toggleFavorite = true)
     }

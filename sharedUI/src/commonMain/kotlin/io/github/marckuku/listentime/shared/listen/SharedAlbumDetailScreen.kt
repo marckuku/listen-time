@@ -248,7 +248,7 @@ fun SharedAlbumDetailScreen(
     var repliesLoading by remember(albumId) { mutableStateOf(false) }
     var repliesErrorCode by remember(albumId) { mutableStateOf<String?>(null) }
 
-    var tab by rememberSaveable(albumId) { mutableStateOf(SharedAlbumTab.Episodes) }
+    var tab by rememberSaveable(albumId) { mutableStateOf(SharedAlbumTab.Introduction) }
 
     // Hoisted per-tab scroll states so switching tabs preserves scroll position.
     val introListState = rememberLazyListState()
@@ -1617,7 +1617,7 @@ private fun SharedDownloadStateIcon(state: DownloadState?) {
 }
 
 @Composable
-private fun SharedPagingFooter(
+internal fun SharedPagingFooter(
     loading: Boolean,
     onLoadMore: () -> Unit,
 ) {

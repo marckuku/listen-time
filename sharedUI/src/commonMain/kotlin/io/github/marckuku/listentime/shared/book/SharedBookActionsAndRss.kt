@@ -111,11 +111,13 @@ import io.github.marckuku.listentime.shared.generated.resources.rss_invalid
 import io.github.marckuku.listentime.shared.generated.resources.rss_more
 import io.github.marckuku.listentime.shared.generated.resources.rss_no_sources
 import io.github.marckuku.listentime.shared.generated.resources.rss_open_browser
+import io.github.marckuku.listentime.shared.generated.resources.rss_open_webview
 import io.github.marckuku.listentime.shared.generated.resources.rss_refresh
 import io.github.marckuku.listentime.shared.generated.resources.rss_search
 import io.github.marckuku.listentime.shared.generated.resources.rss_search_sources
 import io.github.marckuku.listentime.shared.generated.resources.rss_sources
 import io.github.marckuku.listentime.shared.generated.resources.rss_unstar
+import io.github.marckuku.listentime.shared.generated.resources.rss_web_snapshot_view
 import io.github.marckuku.listentime.shared.generated.resources.rss_web_source_hint
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
@@ -180,6 +182,7 @@ private fun isDirectSourceImportUrl(url: String): Boolean {
 fun SharedRssSubscriptionsPanel(
     graph: AppGraph,
     onOpenExternalUrl: ((String) -> Unit)? = null,
+    onOpenRssWeb: ((SharedRssWebRequest) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -218,8 +221,16 @@ fun SharedRssSubscriptionsPanel(
             }
             return
         }
-        openedArticle = article
         val src = feeds.firstOrNull { it.sourceUrl == article.origin }
+        val webOnlyArticle = article.body.isBlank() &&
+            (src == null || src.ruleContent.isNullOrBlank()) &&
+            article.link.startsWith("http", ignoreCase = true)
+        if (webOnlyArticle && onOpenRssWeb != null) {
+            val effectiveSrc = src ?: RssSource(article.origin, article.title, enableJs = false)
+            onOpenRssWeb(SharedRssWebRequest(source = effectiveSrc, article = article))
+            return
+        }
+        openedArticle = article
         if (src != null) {
             openingArticle = true
             scope.launch {
@@ -254,6 +265,17 @@ fun SharedRssSubscriptionsPanel(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (onOpenRssWeb != null) {
+                    val originSource = feeds.firstOrNull { it.sourceUrl == currentArticle.origin }
+                        ?: RssSource(currentArticle.origin, currentArticle.title, enableJs = false)
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.rss_open_webview),
+                        primary = true,
+                        onClick = {
+                            onOpenRssWeb(SharedRssWebRequest(source = originSource, article = currentArticle))
+                        },
+                    )
+                }
                 if (onOpenExternalUrl != null && currentArticle.link.startsWith("http", ignoreCase = true)) {
                     SharedSettingsPillButton(
                         label = stringResource(Res.string.rss_open_browser),
@@ -316,6 +338,7 @@ fun SharedRssSubscriptionsPanel(
                 graph = graph,
                 onBack = { openedFeedUrl = null },
                 onOpenExternalUrl = onOpenExternalUrl,
+                onOpenRssWeb = onOpenRssWeb?.let { open -> { open(SharedRssWebRequest(source = activeFeed)) } },
                 modifier = modifier,
             )
         } else {
@@ -478,9 +501,26 @@ fun SharedRssSubscriptionsPanel(
                 ) {
                     itemsIndexed(filteredFeeds, key = { _, feed -> feed.sourceUrl }) { index, feed ->
                         if (index > 0) SharedMediaHairlineDivider(startIndent = 56.dp)
+                        val isWebFeed = feed.singleUrl || !feed.startHtml.isNullOrBlank()
                         SharedRssSourceListRow(
                             feed = feed,
-                            onOpen = { openedFeedUrl = feed.sourceUrl },
+                            onOpen = {
+                                if (isWebFeed && onOpenRssWeb != null) {
+                                    onOpenRssWeb(SharedRssWebRequest(source = feed))
+                                } else {
+                                    openedFeedUrl = feed.sourceUrl
+                                }
+                            },
+                            onOpenWebView = if (isWebFeed && onOpenRssWeb != null) {
+                                { onOpenRssWeb(SharedRssWebRequest(source = feed)) }
+                            } else {
+                                null
+                            },
+                            onInspectSnapshot = if (isWebFeed) {
+                                { openedFeedUrl = feed.sourceUrl }
+                            } else {
+                                null
+                            },
                             onOpenBrowser = onOpenExternalUrl?.takeIf { feed.sourceUrl.startsWith("http", ignoreCase = true) }?.let { open ->
                                 { open(feed.sourceUrl) }
                             },
@@ -498,6 +538,7 @@ fun SharedRssSubscriptionsPanel(
         var editGroup by remember(feed.sourceUrl) { mutableStateOf(feed.sourceGroup.orEmpty()) }
         XmAlertDialog(
             onDismissRequest = { editingFeed = null },
+            maxWidth = 480.dp,
             title = { Text(stringResource(Res.string.rss_sources)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -563,6 +604,7 @@ fun SharedRssSubscriptionsPanel(
         }
         XmAlertDialog(
             onDismissRequest = { if (!importBusy) showImportDialog = false },
+            maxWidth = 480.dp,
             title = { Text(stringResource(Res.string.rss_import)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -604,6 +646,8 @@ fun SharedRssSubscriptionsPanel(
 private fun SharedRssSourceListRow(
     feed: RssSource,
     onOpen: () -> Unit,
+    onOpenWebView: (() -> Unit)? = null,
+    onInspectSnapshot: (() -> Unit)? = null,
     onOpenBrowser: (() -> Unit)?,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -656,6 +700,20 @@ private fun SharedRssSourceListRow(
                     )
                 }
                 SharedMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (onOpenWebView != null) {
+                        SharedMenuItem(
+                            text = stringResource(Res.string.rss_open_webview),
+                            icon = SharedIcons.Outlined.Language,
+                            onClick = { menuOpen = false; onOpenWebView() },
+                        )
+                    }
+                    if (onInspectSnapshot != null) {
+                        SharedMenuItem(
+                            text = stringResource(Res.string.rss_web_snapshot_view),
+                            icon = SharedIcons.Outlined.Link,
+                            onClick = { menuOpen = false; onInspectSnapshot() },
+                        )
+                    }
                     if (onOpenBrowser != null) {
                         SharedMenuItem(
                             text = stringResource(Res.string.rss_open_browser),
@@ -686,6 +744,7 @@ private fun SharedRssWebSourceDetail(
     graph: AppGraph,
     onBack: () -> Unit,
     onOpenExternalUrl: ((String) -> Unit)?,
+    onOpenRssWeb: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -729,10 +788,17 @@ private fun SharedRssWebSourceDetail(
                 contentDescription = stringResource(Res.string.rss_refresh),
                 onClick = { refreshNonce++ },
             )
+            if (onOpenRssWeb != null) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.rss_open_webview),
+                    primary = true,
+                    onClick = onOpenRssWeb,
+                )
+            }
             if (onOpenExternalUrl != null && effectiveUrl.startsWith("http", ignoreCase = true)) {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.rss_open_browser),
-                    primary = true,
+                    primary = onOpenRssWeb == null,
                     onClick = { onOpenExternalUrl(effectiveUrl) },
                 )
             }

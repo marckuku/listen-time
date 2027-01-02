@@ -88,6 +88,22 @@ compose.desktop {
             macOS {
                 bundleID = "io.github.marckuku.listentime"
                 dockName = "Listen Time"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>io.github.marckuku.listentime.source-import</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>legado</string>
+                                    <string>yuedu</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
             }
 
             windows {
@@ -160,7 +176,69 @@ private fun hostNativePrefixes(): Pair<String, String>? {
     }
 }
 
-private fun slimDistributableNativeJars(distDir: File) {
+private val macosHelperSource = layout.projectDirectory.file("native/macos/RssWebViewHelper.m")
+private val macosHelperArch: String
+    get() {
+        val arch = System.getProperty("os.arch").orEmpty().lowercase()
+        return if (arch.contains("aarch64") || arch.contains("arm64")) "arm64" else "x64"
+    }
+private val macosHelperGenRoot = layout.buildDirectory.dir("generated/macos-webview-helper")
+private val macosHelperOutput = macosHelperGenRoot.map {
+    it.file("native/macos/$macosHelperArch/listentime-rss-webview")
+}
+
+val compileMacosRssWebViewHelper = tasks.register<Exec>("compileMacosRssWebViewHelper") {
+    val isMacHost = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+    onlyIf { isMacHost && macosHelperSource.asFile.isFile }
+    inputs.file(macosHelperSource)
+    outputs.file(macosHelperOutput)
+    doFirst {
+        macosHelperOutput.get().asFile.parentFile.mkdirs()
+    }
+    commandLine(
+        "clang",
+        "-O2",
+        "-fobjc-arc",
+        "-framework", "Cocoa",
+        "-framework", "WebKit",
+        macosHelperSource.asFile.absolutePath,
+        "-o", macosHelperOutput.get().asFile.absolutePath,
+    )
+    doLast {
+        val outFile = macosHelperOutput.get().asFile
+        if (outFile.isFile) {
+            outFile.setExecutable(true, false)
+        }
+    }
+}
+
+sourceSets.named("main") {
+    resources.srcDir(macosHelperGenRoot)
+}
+
+tasks.named("processResources") {
+    dependsOn(compileMacosRssWebViewHelper)
+}
+
+private fun installMacosWebViewHelper(distDir: File, helperBinary: File): File? {
+    if (!System.getProperty("os.name").orEmpty().lowercase().contains("mac")) return null
+    if (!helperBinary.isFile) return null
+    var macApp: File? = null
+    distDir.walkTopDown()
+        .filter { it.isDirectory && it.extension == "app" }
+        .forEach { appBundle ->
+            val macOsDir = File(appBundle, "Contents/MacOS")
+            if (macOsDir.isDirectory) {
+                val target = File(macOsDir, "listentime-rss-webview")
+                Files.copy(helperBinary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                target.setExecutable(true, false)
+                macApp = appBundle
+            }
+        }
+    return macApp
+}
+
+private fun slimDistributableNativeJars(distDir: File, macosHelperBinary: File) {
     val (sqliteKeep, quickjsKeep) = hostNativePrefixes() ?: return
     val appDirs = distDir.walkTopDown()
         .filter { it.isDirectory && it.name == "app" }
@@ -183,7 +261,8 @@ private fun slimDistributableNativeJars(distDir: File) {
             modifiedMacApp = appDir.parentFile.parentFile
         }
     }
-    val macApp = modifiedMacApp
+    val helperApp = installMacosWebViewHelper(distDir, macosHelperBinary)
+    val macApp = modifiedMacApp ?: helperApp
     if (macApp != null && System.getProperty("os.name").orEmpty().lowercase().contains("mac")) {
         val exitCode = ProcessBuilder("codesign", "--force", "--deep", "--sign", "-", macApp.absolutePath)
             .inheritIO()
@@ -216,11 +295,14 @@ private fun recompressDmgWithUlmo(dmgDir: File) {
 
 afterEvaluate {
     listOf("createReleaseDistributableImpl", "createDistributableImpl").forEach { taskName ->
-        tasks.findByName(taskName)?.doLast {
-            val variant = if (taskName.contains("Release")) "main-release" else "main"
-            val distDir = layout.buildDirectory.dir("compose/binaries/$variant/app").get().asFile
-            if (distDir.isDirectory) {
-                slimDistributableNativeJars(distDir)
+        tasks.findByName(taskName)?.apply {
+            dependsOn(compileMacosRssWebViewHelper)
+            doLast {
+                val variant = if (taskName.contains("Release")) "main-release" else "main"
+                val distDir = layout.buildDirectory.dir("compose/binaries/$variant/app").get().asFile
+                if (distDir.isDirectory) {
+                    slimDistributableNativeJars(distDir, macosHelperOutput.get().asFile)
+                }
             }
         }
     }

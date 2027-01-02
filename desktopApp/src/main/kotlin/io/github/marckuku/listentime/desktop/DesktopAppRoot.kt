@@ -121,6 +121,7 @@ import io.github.marckuku.listentime.shared.book.SharedReaderCommand
 import io.github.marckuku.listentime.shared.book.SharedBookSearchScreen
 import io.github.marckuku.listentime.shared.book.SharedBookShelfScreen
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
+import io.github.marckuku.listentime.shared.book.SharedRssWebRequest
 import io.github.marckuku.listentime.shared.downloads.SharedDownloadsScreen
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
@@ -353,6 +354,7 @@ fun WindowScope.DesktopAppRoot(
     onRequestImportBookSourceFile: () -> Unit,
     onRequestImportPluginFile: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
+    onOpenRssWeb: ((SharedRssWebRequest) -> Unit)? = null,
     onRevealPath: (String) -> Unit = {},
     onPickBackupExportPath: suspend () -> String?,
     onPickBackupImportPath: suspend () -> String?,
@@ -1339,6 +1341,7 @@ fun WindowScope.DesktopAppRoot(
                                                     onOpenSources = { onPushBookRoute(DesktopBookRoute.Sources) },
                                                     onRequestImportLocal = onRequestImportLocalBook,
                                                     onOpenExternalUrl = onOpenExternalUrl,
+                                                    onOpenRssWeb = onOpenRssWeb,
                                                 )
                                                 DesktopBookRoute.Sources -> SharedBookSourcesScreen(
                                                     graph = graph,

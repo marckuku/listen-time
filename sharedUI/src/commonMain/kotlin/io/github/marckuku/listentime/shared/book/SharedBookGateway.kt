@@ -180,6 +180,12 @@ data class SharedRssDetectedLink(
     val url: String,
 )
 
+/** Request to open an RSS web source or article in a platform-native WebView / browser bridge. */
+data class SharedRssWebRequest(
+    val source: RssSource,
+    val article: RssArticle? = null,
+)
+
 /** Snapshot of a direct single-URL or startHtml web RSS source on desktop/shared platforms. */
 data class SharedRssWebSnapshot(
     val title: String,
@@ -308,6 +314,7 @@ interface SharedBookGateway {
     suspend fun loadRssPage(source: RssSource, url: String? = null, page: Int = 1, search: String = ""): Result<SharedRssPage>
     suspend fun loadRssWebSnapshot(source: RssSource): Result<SharedRssWebSnapshot>
     suspend fun loadRssArticleContent(source: RssSource, article: RssArticle): Result<String>
+    fun recordRssRead(article: RssArticle) = Unit
     fun toggleRssFavorite(article: RssArticle)
 
     fun saveHttpTtsSource(source: HttpTtsSource)

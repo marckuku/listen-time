@@ -144,6 +144,7 @@ fun SharedBookShelfScreen(
     onOpenSources: () -> Unit,
     onRequestImportLocal: (() -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
+    onOpenRssWeb: ((SharedRssWebRequest) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalWindowSpec.current
@@ -334,6 +335,7 @@ fun SharedBookShelfScreen(
             SharedRssSubscriptionsPanel(
                 graph = graph,
                 onOpenExternalUrl = onOpenExternalUrl,
+                onOpenRssWeb = onOpenRssWeb,
                 modifier = Modifier.weight(1f),
             )
             return@Column

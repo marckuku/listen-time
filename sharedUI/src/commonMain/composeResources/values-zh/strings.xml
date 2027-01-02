@@ -1742,6 +1742,12 @@
     <string name="captcha_browser_start">开始验证</string>
     <string name="captcha_browser_fail">安全验证加载失败，请返回 Listen Time 重试</string>
     <string name="rss_open_browser">在浏览器中打开</string>
+    <string name="rss_open_webview">打开网页</string>
+    <string name="rss_web_snapshot_view">查看源链接</string>
+    <string name="rss_webview_forward">前进</string>
+    <string name="rss_webview_importing">正在导入源…</string>
+    <string name="rss_webview_import_failed">未能导入该链接</string>
+    <string name="rss_webview_open_failed">无法打开该网页</string>
     <string name="rss_web_source_hint">网页类订阅源，可在浏览器中打开或直接导入页面中的源链接</string>
     <string name="rss_detected_sources">发现可导入源链接（%1$d）</string>
     <string name="rss_import_link_done">已导入 %1$d 个源</string>

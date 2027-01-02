@@ -29,6 +29,7 @@ import io.github.marckuku.listentime.core.plugin.InstallFailure
 import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.desktop.native.DesktopAudioClipPlayer
 import io.github.marckuku.listentime.desktop.native.DesktopOs
+import io.github.marckuku.listentime.desktop.native.DesktopRssWebBridge
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.DesktopMediaControlCallbacks
 import io.github.marckuku.listentime.desktop.native.createDesktopSystemMediaBridge
@@ -79,6 +80,8 @@ import io.github.marckuku.listentime.shared.generated.resources.plugin_install_s
 import io.github.marckuku.listentime.shared.generated.resources.plugin_installed
 import io.github.marckuku.listentime.shared.generated.resources.music_next
 import io.github.marckuku.listentime.shared.generated.resources.music_previous
+import io.github.marckuku.listentime.shared.generated.resources.rss_import_link_done
+import io.github.marckuku.listentime.shared.generated.resources.rss_webview_import_failed
 import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedBackDispatcher
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
@@ -96,16 +99,35 @@ import java.io.File
 import java.io.FilenameFilter
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-fun main() {
+fun main(args: Array<String>) {
     if (DesktopOs.current == DesktopOs.Mac) {
         System.setProperty("apple.awt.application.appearance", "system")
+    }
+
+    val incomingSourceUris = MutableSharedFlow<String>(replay = 4, extraBufferCapacity = 16)
+    args.forEach { arg ->
+        if (DesktopRssWebBridge.isSupportedImportScheme(arg)) {
+            incomingSourceUris.tryEmit(arg.trim())
+        }
+    }
+    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_OPEN_URI)) {
+        runCatching {
+            Desktop.getDesktop().setOpenURIHandler { event ->
+                val raw = event.uri?.toString()?.trim().orEmpty()
+                if (DesktopRssWebBridge.isSupportedImportScheme(raw)) {
+                    incomingSourceUris.tryEmit(raw)
+                }
+            }
+        }
     }
 
     val directories = desktopAppDirectories()
@@ -155,9 +177,11 @@ fun main() {
         ),
     )
     val shuttingDown = AtomicBoolean(false)
+    val rssWebBridgeRef = AtomicReference<DesktopRssWebBridge?>(null)
 
     fun performGracefulShutdown() {
         if (!shuttingDown.compareAndSet(false, true)) return
+        runCatching { rssWebBridgeRef.getAndSet(null)?.shutdown() }
         runCatching { bookNarration.stop() }
         runCatching { runBlocking { playback.shutdown() } }
         runCatching { systemTts.release() }
@@ -211,6 +235,30 @@ fun main() {
         var clearFocusNonce by remember { mutableIntStateOf(0) }
         val snackbarHostState = remember { SnackbarHostState() }
         val uiScope = rememberCoroutineScope()
+        val rssWebBridge = remember(graph) {
+            DesktopRssWebBridge(
+                graph = graph,
+                cacheDir = directories.cacheDir,
+                scope = graph.processScope,
+                onShowSnackbar = { msg ->
+                    uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                },
+            ).also { rssWebBridgeRef.set(it) }
+        }
+        DisposableEffect(rssWebBridge) {
+            onDispose { rssWebBridge.shutdown() }
+        }
+        LaunchedEffect(Unit) {
+            incomingSourceUris.collect { rawUri ->
+                mainWindowVisible = true
+                mainWindowMinimized = false
+                val msg = graph.books.importSourceLink(rawUri).fold(
+                    onSuccess = { count -> getString(Res.string.rss_import_link_done, count) },
+                    onFailure = { getString(Res.string.rss_webview_import_failed) },
+                )
+                snackbarHostState.showSnackbar(msg)
+            }
+        }
 
         val closeBehavior by windowStore.closeBehavior.collectAsState()
         val themeMode by windowStore.themeMode.collectAsState()
@@ -707,6 +755,7 @@ fun main() {
                 onRequestImportBookSourceFile = { pickBookSourceFile(window) },
                 onRequestImportPluginFile = { pickPluginFile(window) },
                 onOpenExternalUrl = ::openExternalUrl,
+                onOpenRssWeb = rssWebBridge::open,
                 onRevealPath = ::revealPathInFileManager,
                 onPickBackupExportPath = {
                     val title = getString(Res.string.backup_save_dialog_title)
