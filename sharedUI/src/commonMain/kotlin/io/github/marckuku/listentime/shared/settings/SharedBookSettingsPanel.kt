@@ -65,6 +65,8 @@ import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.SharedReaderPaperBackground
+import io.github.marckuku.listentime.shared.book.ReaderSettingsInspectorContent
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
 import io.github.marckuku.listentime.shared.book.SharedPurifyRule
@@ -505,11 +507,17 @@ fun SharedBookSettingsPanel(
                                             pageAnim = cur.pageAnim,
                                             readMode = cur.readMode,
                                             twoPageMode = cur.twoPageMode,
+                                            followSystemBrightness = cur.followSystemBrightness,
+                                            brightness = cur.brightness,
+                                            volumeKeyTurnPage = cur.volumeKeyTurnPage,
                                             keepScreenOn = cur.keepScreenOn,
                                             immersiveStatusBar = cur.immersiveStatusBar,
                                             prefetchChapterCount = cur.prefetchChapterCount,
                                             cacheConcurrency = cur.cacheConcurrency,
+                                            ttsHighlightColor = cur.ttsHighlightColor,
                                             ttsEngineType = cur.ttsEngineType,
+                                            ttsSystemEnginePkg = cur.ttsSystemEnginePkg,
+                                            ttsSystemVoiceName = cur.ttsSystemVoiceName,
                                             ttsHttpSourceId = cur.ttsHttpSourceId,
                                             ttsSpeechRate = cur.ttsSpeechRate,
                                             ttsPitch = cur.ttsPitch,
@@ -589,132 +597,31 @@ fun SharedBookSettingsPanel(
     }
 
     if (showTypographyDialog) {
-        XmAlertDialog(
+        SharedFloatingDialog(
             onDismissRequest = { showTypographyDialog = false },
-            title = { Text(stringResource(Res.string.book_settings_section_layout)) },
-            text = {
-                Column(
-                    modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    val fontSizeLabel = stringResource(Res.string.book_reader_font_size)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = fontSizeLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = "${settings.fontSizeSp.toInt()} sp", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
-                    }
-                    SharedThinSlider(
-                        value = settings.fontSizeSp.coerceIn(12f, 36f),
-                        onValueChange = { next ->
-                            graph.books.updateReaderSettings { it.copy(fontSizeSp = next.coerceIn(12f, 36f)) }
-                        },
-                        valueRange = 12f..36f,
-                        label = fontSizeLabel,
-                    )
-
-                    Text(text = stringResource(Res.string.book_reader_weight), style = MaterialTheme.typography.labelLarge)
-                    SharedSlidingSegments(
-                        labels = listOf(
-                            stringResource(Res.string.book_reader_weight_light),
-                            stringResource(Res.string.book_reader_weight_normal),
-                            stringResource(Res.string.book_reader_weight_medium),
-                            stringResource(Res.string.book_reader_weight_bold),
-                        ),
-                        selected = ReaderFontWeight.entries.indexOf(settings.fontWeight).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            graph.books.updateReaderSettings { it.copy(fontWeight = ReaderFontWeight.entries[idx]) }
-                        },
-                    )
-
-                    val lineSpacingLabel = stringResource(Res.string.book_reader_line_spacing)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = lineSpacingLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = "${formatOneDecimalLocal(settings.lineHeightMultiplier.toDouble())}×", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
-                    }
-                    SharedThinSlider(
-                        value = settings.lineHeightMultiplier.coerceIn(1.2f, 2.4f),
-                        onValueChange = { next ->
-                            graph.books.updateReaderSettings { it.copy(lineHeightMultiplier = next.coerceIn(1.2f, 2.4f)) }
-                        },
-                        valueRange = 1.2f..2.4f,
-                        label = lineSpacingLabel,
-                    )
-
-                    val paraLabel = stringResource(Res.string.book_reader_paragraph_spacing)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = paraLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = "${settings.paragraphSpacingDp.toInt()} dp", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
-                    }
-                    SharedThinSlider(
-                        value = settings.paragraphSpacingDp.coerceIn(0f, 32f),
-                        onValueChange = { next ->
-                            graph.books.updateReaderSettings { it.copy(paragraphSpacingDp = next.coerceIn(0f, 32f)) }
-                        },
-                        valueRange = 0f..32f,
-                        label = paraLabel,
-                    )
-
-                    val letterLabel = stringResource(Res.string.book_reader_letter_spacing)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = letterLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = "${formatOneDecimalLocal((settings.letterSpacingEm * 10f).toDouble())}", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
-                    }
-                    SharedThinSlider(
-                        value = settings.letterSpacingEm.coerceIn(0f, 0.2f),
-                        onValueChange = { next ->
-                            graph.books.updateReaderSettings { it.copy(letterSpacingEm = next.coerceIn(0f, 0.2f)) }
-                        },
-                        valueRange = 0f..0.2f,
-                        label = letterLabel,
-                    )
-
-                    val marginLabel = stringResource(Res.string.book_reader_margin_horizontal)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = marginLabel, style = MaterialTheme.typography.labelLarge)
-                        Text(text = "${settings.horizontalPaddingDp.toInt()} dp", style = MaterialTheme.typography.labelLarge.sharedTabular()) // ui-text: data
-                    }
-                    SharedThinSlider(
-                        value = settings.horizontalPaddingDp.coerceIn(8f, 48f),
-                        onValueChange = { next ->
-                            graph.books.updateReaderSettings { it.copy(horizontalPaddingDp = next.coerceIn(8f, 48f)) }
-                        },
-                        valueRange = 8f..48f,
-                        label = marginLabel,
-                    )
-
-                    Text(text = stringResource(Res.string.book_reader_indent), style = MaterialTheme.typography.labelLarge)
-                    SharedSlidingSegments(
-                        labels = listOf(
-                            stringResource(Res.string.book_reader_indent_none),
-                            stringResource(Res.string.book_reader_indent_one),
-                            stringResource(Res.string.book_reader_indent_two),
-                        ),
-                        selected = settings.paragraphIndent.coerceIn(0, 2),
-                        onSelect = { idx ->
-                            graph.books.updateReaderSettings { it.copy(paragraphIndent = idx) }
-                        },
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(text = stringResource(Res.string.book_reader_justify), style = MaterialTheme.typography.bodyMedium)
-                        SharedXmSwitch(
-                            checked = settings.justifyText,
-                            onCheckedChange = { on -> graph.books.updateReaderSettings { it.copy(justifyText = on) } },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
-                    onClick = { showTypographyDialog = false },
+            maxWidth = 620.dp,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SharedDialogHeader(
+                    title = stringResource(Res.string.book_settings_section_layout),
+                    onDismiss = { showTypographyDialog = false },
                 )
-            },
-        )
+                SharedReaderLayoutSampleBox(settings = settings)
+                ReaderSettingsInspectorContent(
+                    graph = graph,
+                    settings = settings,
+                    purificationEnabled = purifyEnabled,
+                    isDesktopInspector = true,
+                    showPurifySection = false,
+                    showCloseButton = false,
+                    onShowMessage = onShowMessage,
+                    onClose = { showTypographyDialog = false },
+                )
+            }
+        }
     }
 
     if (showAnimDialog) {
@@ -808,6 +715,62 @@ fun SharedBookSettingsPanel(
 }
 
 @Composable
+private fun SharedReaderLayoutSampleBox(
+    settings: ReaderSettings,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val preset = remember(settings.activePresetId, settings.themePresets) {
+        settings.activePreset()
+    }
+    val systemDark = scheme.background.luminance() < 0.5f
+    val paperBg = preset?.let { Color(it.bgColor) } ?: scheme.surface
+    val paperText = preset?.let { Color(it.textColor) } ?: scheme.onSurface
+    val isDarkPaper = preset?.isDark ?: systemDark
+    val indent = when (settings.paragraphIndent) {
+        1 -> "\u3000"
+        2 -> "\u3000\u3000"
+        else -> ""
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(
+                width = 1.dp,
+                color = scheme.outlineVariant.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(14.dp),
+            ),
+    ) {
+        SharedReaderPaperBackground(
+            bgColor = paperBg,
+            bgImagePath = preset?.bgImagePath,
+            bgDimAlpha = preset?.bgDimAlpha ?: 0.12f,
+            isDark = isDarkPaper,
+            decodeSizePx = 512,
+            modifier = Modifier.matchParentSize(),
+        )
+        val previewSize = settings.fontSizeSp.coerceIn(12f, 24f)
+        val previewWeight = when (settings.fontWeight) {
+            ReaderFontWeight.Light -> FontWeight.Light
+            ReaderFontWeight.Normal -> FontWeight.Normal
+            ReaderFontWeight.Medium -> FontWeight.Medium
+            ReaderFontWeight.Bold -> FontWeight.Bold
+        }
+        Text(
+            text = indent + stringResource(Res.string.book_settings_preview_sample),
+            color = paperText,
+            fontSize = previewSize.sp,
+            fontWeight = previewWeight,
+            lineHeight = (previewSize * settings.lineHeightMultiplier).sp,
+            letterSpacing = settings.letterSpacingEm.em,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
 private fun SharedReaderLayoutPreviewCard(
     shape: Shape,
     settings: ReaderSettings,
@@ -815,20 +778,6 @@ private fun SharedReaderLayoutPreviewCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
-    val preset = remember(settings.activePresetId, settings.themePresets) {
-        settings.activePreset()
-    }
-    val isDark = scheme.background.luminance() < 0.5f
-    val paperBg = if (preset == null) {
-        if (isDark) Color(0xFF16191D) else Color(0xFFF8F9FA)
-    } else {
-        Color(preset.bgColor.toInt())
-    }
-    val paperText = if (preset == null) {
-        if (isDark) Color(0xFFE6E9EE) else Color(0xFF1B1F23)
-    } else {
-        Color(preset.textColor.toInt())
-    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -857,34 +806,7 @@ private fun SharedReaderLayoutPreviewCard(
                     onClick = onAdjust,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(paperBg)
-                    .border(
-                        width = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                val previewSize = settings.fontSizeSp.coerceIn(12f, 24f)
-                val previewWeight = when (settings.fontWeight) {
-                    ReaderFontWeight.Light -> FontWeight.Light
-                    ReaderFontWeight.Normal -> FontWeight.Normal
-                    ReaderFontWeight.Medium -> FontWeight.Medium
-                    ReaderFontWeight.Bold -> FontWeight.Bold
-                }
-                Text(
-                    text = stringResource(Res.string.book_settings_preview_sample),
-                    color = paperText,
-                    fontSize = previewSize.sp,
-                    fontWeight = previewWeight,
-                    lineHeight = (previewSize * settings.lineHeightMultiplier).sp,
-                    letterSpacing = settings.letterSpacingEm.em,
-                )
-            }
+            SharedReaderLayoutSampleBox(settings = settings)
         }
     }
 }

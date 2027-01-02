@@ -133,6 +133,7 @@ import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.SharedReaderPaperBackground
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -684,8 +685,12 @@ fun SharedBookReaderScreen(
     val paperBg = activePreset?.let { Color(it.bgColor) } ?: MaterialTheme.colorScheme.surface
     val paperFg = activePreset?.let { Color(it.textColor) } ?: MaterialTheme.colorScheme.onSurface
     val isDarkPaper = activePreset?.isDark ?: systemDark
+    val paperBgImagePath = activePreset?.bgImagePath?.takeIf { it.isNotBlank() }
+    val paperBgDimAlpha = activePreset?.bgDimAlpha ?: 0.12f
     val chromeBg = when {
         activePreset == null -> MaterialTheme.colorScheme.surfaceContainerHigh
+        paperBgImagePath != null && activePreset.isDark -> Color(0xFF1F2126)
+        paperBgImagePath != null -> Color(0xFFF6F5F2)
         activePreset.isDark -> lerp(paperBg, Color.White, 0.08f)
         else -> lerp(paperBg, Color.Black, 0.05f)
     }
@@ -810,6 +815,13 @@ fun SharedBookReaderScreen(
             .fillMaxSize()
             .background(paperBg),
     ) {
+        SharedReaderPaperBackground(
+            bgColor = paperBg,
+            bgImagePath = paperBgImagePath,
+            bgDimAlpha = paperBgDimAlpha,
+            isDark = isDarkPaper,
+            modifier = Modifier.fillMaxSize(),
+        )
         val readerWindowWidth = maxWidth
         val isDesktopReader = readerWindowWidth >= 900.dp
         if (!isDesktopReader && tocPinned) {
@@ -2146,6 +2158,15 @@ fun SharedBookReaderScreen(
                 }
             }
         }
+        // Software brightness dimming layer when user overrides system brightness in reader settings.
+        if (!settings.followSystemBrightness && settings.brightness < 0.99f) {
+            val dimAlpha = ((1f - settings.brightness.coerceIn(0.05f, 1f)) * 0.72f).coerceIn(0f, 0.72f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha)),
+            )
+        }
     }
 
     // Dialogs
@@ -2540,8 +2561,7 @@ private fun PagedReaderStage(
             else -> findSpreadIndexForCharOffset(pages, anchorCharOffset, useTwoPage)
         }
 
-        var hoverLeftEdge by remember { mutableStateOf(false) }
-        var hoverRightEdge by remember { mutableStateOf(false) }
+        var hoverStage by remember { mutableStateOf(false) }
         var lastWheelTurnMs by remember { mutableLongStateOf(0L) }
 
         key(chapter.index, chapter.body, geometryKey, prevOffset, hasNextChapter) {
@@ -2662,25 +2682,20 @@ private fun PagedReaderStage(
                                             event.changes.forEach { it.consume() }
                                         }
                                     }
-                                    PointerEventType.Move -> {
-                                        if (isDesktopMode) {
-                                            val pos = event.changes.firstOrNull()?.position ?: continue
-                                            val w = size.width.toFloat().coerceAtLeast(1f)
-                                            val relX = pos.x / w
-                                            hoverLeftEdge = relX <= 0.11f
-                                            hoverRightEdge = relX >= 0.89f
-                                        }
+                                    PointerEventType.Enter, PointerEventType.Move -> {
+                                        if (isDesktopMode) hoverStage = true
                                     }
                                     PointerEventType.Exit -> {
-                                        hoverLeftEdge = false
-                                        hoverRightEdge = false
+                                        hoverStage = false
                                     }
                                 }
                             }
                         }
                     }
-                    // Lightweight tap detection that NEVER steals drag-to-select gestures
-                    .pointerInput(isDesktopMode, pagerState) {
+                    // Lightweight tap detection that NEVER steals drag-to-select gestures:
+                    // - When menus/panels are open, tapping anywhere dismisses chrome first;
+                    // - Otherwise left 30% turns prev, right 30% turns next, middle 40% toggles menus (desktop & compact).
+                    .pointerInput(chromeBlockingEdges, pagerState) {
                         val slop = viewConfiguration.touchSlop
                         awaitEachGesture {
                             val down = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.pressed && !it.previousPressed }
@@ -2693,11 +2708,15 @@ private fun PagedReaderStage(
                                 if ((ch.position - startPos).getDistance() > slop) moved = true
                                 if (!ch.pressed) {
                                     if (!moved && !ch.isConsumed) {
-                                        val relX = startPos.x / size.width.coerceAtLeast(1)
-                                        when {
-                                            !isDesktopMode && relX < 0.28f -> turnBy(-1, manual = true)
-                                            !isDesktopMode && relX > 0.72f -> turnBy(+1, manual = true)
-                                            else -> onTapCenter()
+                                        if (chromeBlockingEdges) {
+                                            onTapCenter()
+                                        } else {
+                                            val relX = startPos.x / size.width.coerceAtLeast(1)
+                                            when {
+                                                relX < 0.30f -> turnBy(-1, manual = true)
+                                                relX > 0.70f -> turnBy(+1, manual = true)
+                                                else -> onTapCenter()
+                                            }
                                         }
                                     }
                                     break
@@ -2872,18 +2891,19 @@ private fun PagedReaderStage(
                         }
                     }
 
-                    // Desktop hover edge page-turn arrows (< / >)
+                    // Desktop symmetric left/right page-turn arrows (< / >) when hovering over reading canvas
                     if (isDesktopMode && !chromeBlockingEdges) {
                         val canGoPrev = pagerState.currentPage > 0 || hasPrevChapter
                         val canGoNext = pagerState.currentPage < totalPagerPages - 1 || hasNextChapter
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = hoverLeftEdge && canGoPrev,
+                            visible = hoverStage,
                             enter = fadeIn(tween(140)),
                             exit = fadeOut(tween(180)),
                             modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
                         ) {
                             ReaderEdgeArrowButton(
                                 isNext = false,
+                                enabled = canGoPrev,
                                 overlayBg = overlayBg,
                                 overlayFg = overlayFg,
                                 overlayBorder = overlayBorder,
@@ -2892,13 +2912,14 @@ private fun PagedReaderStage(
                             )
                         }
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = hoverRightEdge && canGoNext,
+                            visible = hoverStage,
                             enter = fadeIn(tween(140)),
                             exit = fadeOut(tween(180)),
                             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp),
                         ) {
                             ReaderEdgeArrowButton(
                                 isNext = true,
+                                enabled = canGoNext,
                                 overlayBg = overlayBg,
                                 overlayFg = overlayFg,
                                 overlayBorder = overlayBorder,
@@ -3385,12 +3406,13 @@ private fun ScrollReaderStage(
                         }
 
                         item(key = "stream_footer") {
-                            Box(
+                            Column(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
-                                contentAlignment = Alignment.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                when {
-                                    loadingNext -> Row(
+                                if (loadingNext) {
+                                    Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -3401,14 +3423,34 @@ private fun ScrollReaderStage(
                                             color = paperFg.copy(alpha = 0.62f),
                                         )
                                     }
-                                    hasNextChapter -> FilledTonalButton(onClick = onRequestAppendNext) {
-                                        Text(stringResource(Res.string.book_reader_next_chapter))
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = onRequestPrependPrev,
+                                            enabled = hasPrevChapter && !loadingPrev,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text(stringResource(Res.string.book_reader_prev_chapter))
+                                        }
+                                        Button(
+                                            onClick = onRequestAppendNext,
+                                            enabled = hasNextChapter && !loadingNext,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text(stringResource(Res.string.book_reader_next_chapter))
+                                        }
                                     }
-                                    else -> Text(
-                                        text = stringResource(Res.string.book_reader_scroll_end),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = paperFg.copy(alpha = 0.50f),
-                                    )
+                                    if (!hasNextChapter) {
+                                        Text(
+                                            text = stringResource(Res.string.book_reader_scroll_end),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = paperFg.copy(alpha = 0.50f),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3447,6 +3489,7 @@ private fun ScrollReaderStage(
 @Composable
 private fun ReaderEdgeArrowButton(
     isNext: Boolean,
+    enabled: Boolean = true,
     overlayBg: Color,
     overlayFg: Color,
     overlayBorder: Color,
@@ -3455,14 +3498,14 @@ private fun ReaderEdgeArrowButton(
 ) {
     Surface(
         shape = CircleShape,
-        color = overlayBg.copy(alpha = 0.88f),
-        contentColor = overlayFg,
-        border = BorderStroke(0.5.dp, overlayBorder),
+        color = overlayBg.copy(alpha = if (enabled) 0.88f else 0.42f),
+        contentColor = overlayFg.copy(alpha = if (enabled) 1f else 0.34f),
+        border = BorderStroke(0.5.dp, overlayBorder.copy(alpha = if (enabled) 1f else 0.4f)),
         modifier = Modifier
             .size(44.dp)
             .xmShadow(XmShadowLevel.Floating, CircleShape, darkOverride = isDark)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .sharedPressable(onClick = onClick),
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .sharedPressable(enabled = enabled, onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

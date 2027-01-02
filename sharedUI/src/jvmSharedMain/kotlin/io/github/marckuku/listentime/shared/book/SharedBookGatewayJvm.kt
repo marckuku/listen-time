@@ -919,6 +919,15 @@ class JvmSharedBookGateway(
     override fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) =
         manager.updateReaderSettings(transform)
 
+    override fun saveThemeBackgroundImage(bytes: ByteArray, extension: String): String? =
+        runCatching { manager.readerSettingsStore.saveBackgroundImage(bytes, extension) }.getOrNull()
+
+    override fun deleteThemeBackgroundImage(path: String?) {
+        if (!path.isNullOrBlank()) {
+            runCatching { manager.readerSettingsStore.deleteBackgroundImage(path) }
+        }
+    }
+
     override fun setPurificationEnabled(enabled: Boolean) {
         manager.replaceRules.update { it.copy(enabled = enabled) }
     }

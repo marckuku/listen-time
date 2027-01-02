@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,8 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.window.WindowDraggableArea
@@ -35,10 +39,12 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -114,9 +120,9 @@ fun DesktopLyricOverlayWindow(
     if (!state.visible) return
 
     val windowTitle = stringResource(Res.string.desktop_lyrics_title)
-    val dynamicHeight = (state.fontSizeSp * 3.4f + 64f).dp.coerceIn(132.dp, 196.dp)
+    val dynamicHeight = (state.fontSizeSp * 3.5f + 74f).dp.coerceIn(144.dp, 212.dp)
     val windowState = rememberWindowState(
-        size = DpSize(660.dp, dynamicHeight),
+        size = DpSize(740.dp, dynamicHeight),
         position = if (state.x != null && state.y != null) {
             WindowPosition(state.x.dp, state.y.dp)
         } else {
@@ -176,56 +182,37 @@ fun DesktopLyricOverlayWindow(
         val animated = rememberPlatformAnimationsEnabled()
         val motion = MaterialTheme.motionScheme
         val showChrome = !state.locked && hovered
-        val shape = RoundedCornerShape(22.dp)
+        val canvasShape = RoundedCornerShape(24.dp)
 
-        // When locked, drop to a feather-light translucent scrim so shadowed text floats directly over wallpapers;
-        // when hovering unlocked, elevate to a crisp static Liquid Glass pill with 1px top specular rim.
-        val glassBg = animateSharedColor(
-            when {
-                showChrome -> Color(0xD814171C)
-                state.locked -> Color(0x36101216)
-                else -> Color(0x8A121417)
-            },
-            label = "desktopLyricsBg",
+        // Pure frameless text when idle or locked (zero distracting dark box over the desktop);
+        // reveal a whisper-light translucent cushion + floating Liquid Glass toolbar pill only on hover.
+        val hoverCushion = animateSharedColor(
+            if (showChrome) Color(0x52101318) else Color.Transparent,
+            label = "desktopLyricsCushion",
         )
-        val rimColor = animateSharedColor(
-            when {
-                showChrome -> Color.White.copy(alpha = 0.24f)
-                state.locked -> Color.White.copy(alpha = 0f)
-                else -> Color.White.copy(alpha = 0.11f)
-            },
+        val hoverRim = animateSharedColor(
+            if (showChrome) Color.White.copy(alpha = 0.14f) else Color.Transparent,
             label = "desktopLyricsRim",
         )
-        val topSpecular = animateSharedColor(
-            if (showChrome) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0f),
-            label = "desktopLyricsSpecular",
-        )
+        val pillBrush = remember {
+            Brush.verticalGradient(
+                listOf(Color(0xE01C2028), Color(0xD412151C)),
+            )
+        }
 
         val contentBlock: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(6.dp)
-                    .clip(shape)
-                    .background(glassBg)
-                    .border(0.75.dp, rimColor, shape)
-                    .drawWithContent {
-                        drawContent()
-                        if (topSpecular.alpha > 0.01f) {
-                            val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
-                            drawLine(
-                                color = topSpecular,
-                                start = Offset(inset, 0.75.dp.toPx()),
-                                end = Offset(size.width - inset, 0.75.dp.toPx()),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                        }
-                    }
+                    .clip(canvasShape)
+                    .background(hoverCushion)
+                    .border(0.6.dp, hoverRim, canvasShape)
                     .onPointerEvent(PointerEventType.Enter) { if (!state.locked) hovered = true }
                     .onPointerEvent(PointerEventType.Exit) { hovered = false }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
             ) {
-                // Lyric lines occupy a stable centered canvas with fixed top reserve so hover chrome never shifts text.
+                // Lyric lines occupy a stable centered area below the reserved top toolbar slot (zero vertical jump).
                 DesktopLyricLines(
                     state = state,
                     nowPlaying = nowPlaying,
@@ -236,17 +223,30 @@ fun DesktopLyricOverlayWindow(
                     renderingPaused = renderingPaused,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 24.dp),
+                        .padding(top = 34.dp),
                 )
 
-                // Overlay hover control bar pinned at top-center (zero vertical displacement on enter/exit).
+                // Compact static Liquid Glass floating toolbar capsule visible only on unlocked hover.
                 AnimatedVisibility(
                     visible = showChrome,
-                    enter = if (animated) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
-                    exit = if (animated) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
+                    enter = if (animated) {
+                        fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { -it / 3 }
+                    } else {
+                        fadeIn(snap())
+                    },
+                    exit = if (animated) {
+                        fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { -it / 3 }
+                    } else {
+                        fadeOut(snap())
+                    },
                     modifier = Modifier.align(Alignment.TopCenter),
                 ) {
                     Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(pillBrush)
+                            .border(0.65.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -261,7 +261,7 @@ fun DesktopLyricOverlayWindow(
                             contentDescription = stringResource(
                                 if (isPlaying) Res.string.action_pause else Res.string.action_play,
                             ),
-                            iconSize = 20.dp,
+                            iconSize = 19.dp,
                             onClick = onPlayPause,
                         )
                         LyricChromeIconButton(
@@ -270,12 +270,19 @@ fun DesktopLyricOverlayWindow(
                             enabled = canNext,
                             onClick = onNext,
                         )
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .width(1.dp)
+                                .height(14.dp)
+                                .background(Color.White.copy(alpha = 0.16f)),
+                        )
                         if (nowPlaying.translations.isNotEmpty()) {
                             LyricChromeIconButton(
                                 icon = SharedIcons.Outlined.Translate,
                                 contentDescription = stringResource(Res.string.desktop_lyrics_show_translation),
                                 active = state.showTranslation,
-                                iconSize = 16.dp,
+                                iconSize = 15.dp,
                                 onClick = onToggleTranslation,
                             )
                         }
@@ -283,26 +290,26 @@ fun DesktopLyricOverlayWindow(
                             icon = SharedIcons.Filled.Remove,
                             contentDescription = stringResource(Res.string.desktop_lyrics_font_smaller),
                             enabled = state.fontSizeSp > 14,
-                            iconSize = 16.dp,
+                            iconSize = 15.dp,
                             onClick = { onFontSizeChange(state.fontSizeSp - 2) },
                         )
                         LyricChromeIconButton(
                             icon = SharedIcons.Outlined.Add,
                             contentDescription = stringResource(Res.string.desktop_lyrics_font_larger),
                             enabled = state.fontSizeSp < 34,
-                            iconSize = 16.dp,
+                            iconSize = 15.dp,
                             onClick = { onFontSizeChange(state.fontSizeSp + 2) },
                         )
                         LyricChromeIconButton(
                             icon = SharedIcons.Outlined.Lock,
                             contentDescription = stringResource(Res.string.desktop_tray_lyrics_lock),
-                            iconSize = 16.dp,
+                            iconSize = 15.dp,
                             onClick = onToggleLock,
                         )
                         LyricChromeIconButton(
                             icon = SharedIcons.Outlined.Close,
                             contentDescription = stringResource(Res.string.desktop_window_close),
-                            iconSize = 16.dp,
+                            iconSize = 15.dp,
                             onClick = onClose,
                         )
                     }
@@ -408,23 +415,26 @@ private fun DesktopLyricLines(
 
     val animated = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
-    val contentAlpha = animateSharedFloat(if (isPlaying || snapshot.primary.isBlank()) 1f else 0.72f, "lyricsPlayAlpha")
-    val textShadow = remember {
+    val contentAlpha = animateSharedFloat(if (isPlaying || snapshot.primary.isBlank()) 1f else 0.78f, "lyricsPlayAlpha")
+    val primaryShadow = remember {
         Shadow(
-            color = Color.Black.copy(alpha = 0.75f),
+            color = Color(0xC8000000),
+            offset = Offset(0f, 2f),
+            blurRadius = 11f,
+        )
+    }
+    val secondaryShadow = remember {
+        Shadow(
+            color = Color(0xB8000000),
             offset = Offset(0f, 1.5f),
-            blurRadius = 6f,
+            blurRadius = 8f,
         )
     }
 
     val emptyFallback = stringResource(Res.string.desktop_lyrics_empty)
     val lockHint = stringResource(Res.string.desktop_lyrics_lock_hint)
     val resolvedPrimary = snapshot.primary.ifBlank { emptyFallback }
-    val resolvedSecondary = when {
-        showLockToast -> lockHint
-        snapshot.secondary.isNotBlank() -> snapshot.secondary
-        else -> ""
-    }
+    val resolvedSecondary = snapshot.secondary
 
     Column(
         modifier = modifier.alpha(contentAlpha),
@@ -435,45 +445,113 @@ private fun DesktopLyricLines(
             targetState = resolvedPrimary,
             transitionSpec = {
                 if (animated) {
-                    fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                    (fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 }) togetherWith
+                        (fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { -it / 4 })
                 } else {
                     fadeIn(snap()) togetherWith fadeOut(snap())
                 }
             },
             label = "desktopLyricsPrimary",
         ) { line ->
-            Text(
+            OutlinedFloatingLyricText(
                 text = line,
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = state.fontSizeSp.sp,
-                    lineHeight = (state.fontSizeSp + 6).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    shadow = textShadow,
-                    textAlign = TextAlign.Center,
-                ),
+                fontSizeSp = state.fontSizeSp,
+                lineHeightSp = state.fontSizeSp + 7,
+                fontWeight = FontWeight.Bold,
+                fillColor = Color(0xFFFAFBFD),
+                strokeWidthPx = 3.4f,
+                shadow = primaryShadow,
                 maxLines = if (snapshot.allowTwoPrimaryLines) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (resolvedSecondary.isNotBlank()) {
-            val subSize = (state.fontSizeSp - 5).coerceIn(11, 20)
-            Text(
+        if (showLockToast) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xD6151920))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = lockHint,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else if (resolvedSecondary.isNotBlank()) {
+            val subSize = (state.fontSizeSp - 6).coerceIn(12, 19)
+            OutlinedFloatingLyricText(
                 text = resolvedSecondary,
-                style = TextStyle(
-                    color = if (showLockToast) MaterialTheme.colorScheme.primaryContainer else Color.White.copy(alpha = 0.78f),
-                    fontSize = subSize.sp,
-                    lineHeight = (subSize + 4).sp,
-                    fontWeight = if (showLockToast) FontWeight.Medium else FontWeight.Normal,
-                    shadow = textShadow,
-                    textAlign = TextAlign.Center,
-                ),
+                fontSizeSp = subSize,
+                lineHeightSp = subSize + 5,
+                fontWeight = FontWeight.Medium,
+                fillColor = Color(0xEBEEF3F8),
+                strokeWidthPx = 2.6f,
+                shadow = secondaryShadow,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
             )
         }
+    }
+}
+
+/**
+ * Dual-pass outlined floating lyric text (crisp dark halo stroke + soft ambient shadow beneath bright fill)
+ * so lyrics stay effortlessly legible directly over both bright white documents and dark wallpapers
+ * without requiring an intrusive opaque background rectangle.
+ */
+@Composable
+private fun OutlinedFloatingLyricText(
+    text: String,
+    fontSizeSp: Int,
+    lineHeightSp: Int,
+    fontWeight: FontWeight,
+    fillColor: Color,
+    strokeWidthPx: Float,
+    shadow: Shadow,
+    maxLines: Int,
+    modifier: Modifier = Modifier,
+) {
+    val strokeStyle = remember(fontSizeSp, lineHeightSp, fontWeight, strokeWidthPx, shadow) {
+        TextStyle(
+            color = Color(0xC80B0D12),
+            fontSize = fontSizeSp.sp,
+            lineHeight = lineHeightSp.sp,
+            fontWeight = fontWeight,
+            drawStyle = Stroke(width = strokeWidthPx, join = StrokeJoin.Round),
+            shadow = shadow,
+            textAlign = TextAlign.Center,
+        )
+    }
+    val fillStyle = remember(fontSizeSp, lineHeightSp, fontWeight, fillColor) {
+        TextStyle(
+            color = fillColor,
+            fontSize = fontSizeSp.sp,
+            lineHeight = lineHeightSp.sp,
+            fontWeight = fontWeight,
+            textAlign = TextAlign.Center,
+        )
+    }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = strokeStyle,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = text,
+            style = fillStyle,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

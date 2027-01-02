@@ -3,6 +3,8 @@ package io.github.marckuku.listentime.shared.listen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,10 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -62,19 +68,24 @@ import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_add
+import io.github.marckuku.listentime.shared.generated.resources.account_checked
+import io.github.marckuku.listentime.shared.generated.resources.account_device
 import io.github.marckuku.listentime.shared.generated.resources.account_empty
 import io.github.marckuku.listentime.shared.generated.resources.account_expired
 import io.github.marckuku.listentime.shared.generated.resources.account_hide_info
 import io.github.marckuku.listentime.shared.generated.resources.account_import
 import io.github.marckuku.listentime.shared.generated.resources.account_import_detail
 import io.github.marckuku.listentime.shared.generated.resources.account_import_privacy
+import io.github.marckuku.listentime.shared.generated.resources.account_input_too_long
 import io.github.marckuku.listentime.shared.generated.resources.account_invalid_info
 import io.github.marckuku.listentime.shared.generated.resources.account_login_info
 import io.github.marckuku.listentime.shared.generated.resources.account_make_primary
 import io.github.marckuku.listentime.shared.generated.resources.account_manage
 import io.github.marckuku.listentime.shared.generated.resources.account_mismatched_info
+import io.github.marckuku.listentime.shared.generated.resources.account_name
 import io.github.marckuku.listentime.shared.generated.resources.account_network_error
 import io.github.marckuku.listentime.shared.generated.resources.account_operation_error
+import io.github.marckuku.listentime.shared.generated.resources.account_options
 import io.github.marckuku.listentime.shared.generated.resources.account_primary
 import io.github.marckuku.listentime.shared.generated.resources.account_quota_duration
 import io.github.marckuku.listentime.shared.generated.resources.account_quota_less_minute
@@ -82,13 +93,17 @@ import io.github.marckuku.listentime.shared.generated.resources.account_quota_va
 import io.github.marckuku.listentime.shared.generated.resources.account_rate_limited
 import io.github.marckuku.listentime.shared.generated.resources.account_read_error
 import io.github.marckuku.listentime.shared.generated.resources.account_refresh
+import io.github.marckuku.listentime.shared.generated.resources.account_reimport
 import io.github.marckuku.listentime.shared.generated.resources.account_remove
 import io.github.marckuku.listentime.shared.generated.resources.account_remove_detail
 import io.github.marckuku.listentime.shared.generated.resources.account_remove_title
 import io.github.marckuku.listentime.shared.generated.resources.account_show_info
+import io.github.marckuku.listentime.shared.generated.resources.account_uncertain
 import io.github.marckuku.listentime.shared.generated.resources.account_verification_error
 import io.github.marckuku.listentime.shared.generated.resources.account_verifying
+import io.github.marckuku.listentime.shared.generated.resources.account_write_error
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
+import io.github.marckuku.listentime.shared.generated.resources.action_retry
 import io.github.marckuku.listentime.shared.generated.resources.action_send
 import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_done
 import io.github.marckuku.listentime.shared.generated.resources.captcha_browser_fail
@@ -118,11 +133,24 @@ import io.github.marckuku.listentime.shared.generated.resources.login_send
 import io.github.marckuku.listentime.shared.generated.resources.login_send_confirm_detail
 import io.github.marckuku.listentime.shared.generated.resources.login_send_confirm_title
 import io.github.marckuku.listentime.shared.generated.resources.reward_auto
+import io.github.marckuku.listentime.shared.generated.resources.reward_auto_detail
+import io.github.marckuku.listentime.shared.generated.resources.reward_auto_enable
 import io.github.marckuku.listentime.shared.generated.resources.reward_auto_summary
+import io.github.marckuku.listentime.shared.generated.resources.reward_auto_title
 import io.github.marckuku.listentime.shared.generated.resources.reward_claim
 import io.github.marckuku.listentime.shared.generated.resources.reward_claim_detail
 import io.github.marckuku.listentime.shared.generated.resources.reward_claim_title
+import io.github.marckuku.listentime.shared.generated.resources.reward_paused
+import io.github.marckuku.listentime.shared.generated.resources.reward_paused_error
+import io.github.marckuku.listentime.shared.generated.resources.reward_rejected_error
+import io.github.marckuku.listentime.shared.generated.resources.reward_resume
+import io.github.marckuku.listentime.shared.generated.resources.reward_resume_confirm
+import io.github.marckuku.listentime.shared.generated.resources.reward_resume_detail
+import io.github.marckuku.listentime.shared.generated.resources.reward_resume_title
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
+import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.SharedSettingsAvatarBadge
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -131,17 +159,21 @@ import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private enum class AddAccountMethod { Phone, Import }
+private enum class AccountRewardPrompt { Claim, Resume, AutoClaim }
 
 private const val MaxMobileLength = 19
 private const val MaxCodeLength = 8
@@ -202,11 +234,34 @@ fun SharedXimalayaAccountPanel(
     // Import credentials state
     var importText by remember { mutableStateOf("") }
     var showRawInput by remember { mutableStateOf(false) }
+    var recoveryTarget by remember { mutableStateOf<AccountSummary?>(null) }
 
     var busy by remember { mutableStateOf(false) }
     var feedbackError by remember { mutableStateOf<StringResource?>(null) }
     var pendingRemove by remember { mutableStateOf<AccountSummary?>(null) }
-    var pendingClaim by remember { mutableStateOf<AccountSummary?>(null) }
+    var pendingRewardPrompt by remember { mutableStateOf<Pair<AccountRewardPrompt, AccountSummary?>?>(null) }
+
+    // Lazy session avatar cache matching Android AccountViewModel
+    val avatars = remember { mutableStateMapOf<String, String>() }
+    val requestedAvatars = remember { mutableSetOf<String>() }
+    LaunchedEffect(state) {
+        val ready = state as? AccountsState.Ready ?: return@LaunchedEffect
+        val present = ready.accounts.map { it.identity }.toSet()
+        avatars.keys.retainAll(present)
+        requestedAvatars.retainAll(present)
+        for (account in ready.accounts) {
+            if (account.expired || !requestedAvatars.add(account.identity)) continue
+            val credentials = graph.accounts.credentials(account.identity) ?: continue
+            launch {
+                val url = runCatching {
+                    withContext(Dispatchers.Default) { graph.profile.avatar(credentials) }
+                }.getOrNull()
+                if (!url.isNullOrBlank() && account.identity in requestedAvatars) {
+                    avatars[account.identity] = url
+                }
+            }
+        }
+    }
 
     fun clearPhoneSession() {
         captchaJob?.cancel()
@@ -247,10 +302,17 @@ fun SharedXimalayaAccountPanel(
     fun mapAccountError(code: String?): StringResource = when (code) {
         "invalid_credentials" -> Res.string.account_invalid_info
         "credential_mismatch" -> Res.string.account_mismatched_info
+        "input_too_long" -> Res.string.account_input_too_long
         "rate_limited", "sms_cooldown" -> Res.string.account_rate_limited
-        "network", "timeout" -> Res.string.account_network_error
-        "login_expired" -> Res.string.account_expired
-        "verification_failed" -> Res.string.account_verification_error
+        "network", "network_error", "http_error", "timeout" -> Res.string.account_network_error
+        "login_expired", "login_required" -> Res.string.account_expired
+        "uncertain" -> Res.string.account_uncertain
+        "reward_paused" -> Res.string.reward_paused_error
+        "reward_rejected" -> Res.string.reward_rejected_error
+        "verification_failed", "invalid_quota", "invalid_json", "invalid_response", "protocol", "response_too_large" ->
+            Res.string.account_verification_error
+        "account_read_failed" -> Res.string.account_read_error
+        "account_write_failed" -> Res.string.account_write_error
         "invalid_mobile" -> Res.string.login_error_mobile
         "invalid_code" -> Res.string.login_error_code
         "sms_verify_rejected" -> Res.string.login_error_sms_verify
@@ -346,7 +408,7 @@ fun SharedXimalayaAccountPanel(
         }
     }
 
-    val formVisible = showAddForm || (state is AccountsState.Ready && !hasAccounts)
+    val formVisible = showAddForm || recoveryTarget != null || (state is AccountsState.Ready && !hasAccounts)
 
     val bottomInset = LocalSharedBottomInset.current
     SharedDetailScrollColumn(
@@ -368,8 +430,14 @@ fun SharedXimalayaAccountPanel(
             if (hasAccounts) {
                 Button(
                     onClick = {
-                        showAddForm = !showAddForm
-                        if (!showAddForm) clearPhoneSession()
+                        if (recoveryTarget != null) {
+                            recoveryTarget = null
+                            importText = ""
+                            showAddForm = false
+                        } else {
+                            showAddForm = !showAddForm
+                            if (!showAddForm) clearPhoneSession()
+                        }
                         feedbackError = null
                     },
                     enabled = !busy,
@@ -381,47 +449,74 @@ fun SharedXimalayaAccountPanel(
             }
         }
 
+        if (busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
         if (feedbackError != null) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = stringResource(feedbackError!!),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                Row(
                     modifier = Modifier.padding(12.dp),
-                )
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        SharedIcons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(feedbackError!!),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
             }
         }
 
         if (formVisible) {
+            val activeRecovery = recoveryTarget
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = palette.cardSurface,
-                modifier = Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SharedSlidingSegments(
-                        labels = listOf(
-                            stringResource(Res.string.login_phone_title),
-                            stringResource(Res.string.account_import),
-                        ),
-                        selected = if (addMethod == AddAccountMethod.Phone) 0 else 1,
-                        onSelect = { idx ->
-                            if (!busy) {
-                                addMethod = if (idx == 0) AddAccountMethod.Phone else AddAccountMethod.Import
-                                feedbackError = null
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (activeRecovery != null) {
+                        val reimportLabel = stringResource(Res.string.account_reimport)
+                        val recoveryAccountLabel = stringResource(Res.string.account_name, activeRecovery.uid)
+                        val recoveryHeader = "$reimportLabel · $recoveryAccountLabel"
+                        Text(
+                            text = recoveryHeader,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    } else {
+                        SharedSlidingSegments(
+                            labels = listOf(
+                                stringResource(Res.string.login_phone_title),
+                                stringResource(Res.string.account_import),
+                            ),
+                            selected = if (addMethod == AddAccountMethod.Phone) 0 else 1,
+                            onSelect = { idx ->
+                                if (!busy) {
+                                    addMethod = if (idx == 0) AddAccountMethod.Phone else AddAccountMethod.Import
+                                    feedbackError = null
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
-                    when (addMethod) {
+                    when (if (activeRecovery != null) AddAccountMethod.Import else addMethod) {
                         AddAccountMethod.Phone -> {
                             val awaitingCode = smsChallenge != null
                             val signInPending = verifiedCandidate != null
@@ -579,6 +674,26 @@ fun SharedXimalayaAccountPanel(
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            if (hasAccounts && activeRecovery == null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .sharedQuietClickable(enabled = !busy) { makePrimary = !makePrimary }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Checkbox(
+                                        checked = makePrimary,
+                                        onCheckedChange = null,
+                                        enabled = !busy,
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.account_make_primary),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
                             Text(
                                 text = stringResource(Res.string.account_import_privacy),
                                 style = MaterialTheme.typography.labelSmall,
@@ -597,11 +712,12 @@ fun SharedXimalayaAccountPanel(
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
-                                if (hasAccounts) {
+                                if (hasAccounts || activeRecovery != null) {
                                     TextButton(
                                         onClick = {
                                             importText = ""
                                             showAddForm = false
+                                            recoveryTarget = null
                                             feedbackError = null
                                         },
                                         enabled = !busy,
@@ -616,10 +732,16 @@ fun SharedXimalayaAccountPanel(
                                             busy = true
                                             feedbackError = null
                                             try {
-                                                onBeforeAccountMutation(null)
-                                                graph.accounts.importCredentials(importText.trim(), makePrimary = true)
+                                                val recId = activeRecovery?.identity
+                                                onBeforeAccountMutation(recId)
+                                                graph.accounts.importCredentials(
+                                                    input = importText.trim(),
+                                                    makePrimary = if (recId != null) false else (!hasAccounts || makePrimary),
+                                                    recoveryIdentity = recId,
+                                                )
                                                 importText = ""
                                                 showAddForm = false
+                                                recoveryTarget = null
                                             } catch (e: XmlyException) {
                                                 feedbackError = mapAccountError(e.code)
                                             } catch (_: Throwable) {
@@ -652,19 +774,43 @@ fun SharedXimalayaAccountPanel(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = stringResource(Res.string.account_read_error),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
                     modifier = Modifier.padding(16.dp),
-                )
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.account_read_error),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                feedbackError = null
+                                try {
+                                    graph.accounts.load()
+                                } catch (e: XmlyException) {
+                                    feedbackError = mapAccountError(e.code)
+                                } catch (_: Throwable) {
+                                    feedbackError = Res.string.account_read_error
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) {
+                        Text(stringResource(Res.string.action_retry))
+                    }
+                }
             }
             is AccountsState.Ready -> {
                 if (current.accounts.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = stringResource(Res.string.account_empty),
@@ -676,28 +822,39 @@ fun SharedXimalayaAccountPanel(
                 } else {
                     SharedSplicedSettingsGroup {
                         item { shape ->
+                            val toggleAutoClaim: (Boolean) -> Unit = { enabled ->
+                                if (enabled) {
+                                    pendingRewardPrompt = AccountRewardPrompt.AutoClaim to null
+                                } else {
+                                    scope.launch {
+                                        busy = true
+                                        feedbackError = null
+                                        try {
+                                            graph.accounts.setAutoClaim(false)
+                                        } catch (e: XmlyException) {
+                                            feedbackError = mapAccountError(e.code)
+                                        } catch (_: Throwable) {
+                                            feedbackError = Res.string.account_operation_error
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                }
+                            }
                             SharedSplicedSettingsRow(
                                 shape = shape,
-                                icon = SharedIcons.Outlined.AutoAwesome,
-                                tone = SharedSettingsTone.Amber,
+                                icon = SharedIcons.Outlined.Redeem,
+                                tone = SharedSettingsTone.Listen,
                                 title = stringResource(Res.string.reward_auto),
                                 supporting = stringResource(Res.string.reward_auto_summary),
                                 checked = current.autoClaim,
                                 enabled = !busy,
-                                onClick = {
-                                    scope.launch {
-                                        runCatching { graph.accounts.setAutoClaim(!current.autoClaim) }
-                                    }
-                                },
+                                onClick = { toggleAutoClaim(!current.autoClaim) },
                                 trailing = {
                                     SharedXmSwitch(
                                         checked = current.autoClaim,
                                         enabled = !busy,
-                                        onCheckedChange = { enabled ->
-                                            scope.launch {
-                                                runCatching { graph.accounts.setAutoClaim(enabled) }
-                                            }
-                                        },
+                                        onCheckedChange = null,
                                     )
                                 },
                             )
@@ -707,6 +864,7 @@ fun SharedXimalayaAccountPanel(
                     for (account in current.accounts) {
                         AccountSummaryCard(
                             account = account,
+                            avatarUrl = avatars[account.identity],
                             busy = busy,
                             onRefresh = {
                                 scope.launch {
@@ -737,7 +895,15 @@ fun SharedXimalayaAccountPanel(
                                     }
                                 }
                             },
-                            onClaim = { pendingClaim = account },
+                            onClaim = { pendingRewardPrompt = AccountRewardPrompt.Claim to account },
+                            onResume = { pendingRewardPrompt = AccountRewardPrompt.Resume to account },
+                            onReimport = {
+                                clearPhoneSession()
+                                recoveryTarget = account
+                                importText = ""
+                                showAddForm = true
+                                feedbackError = null
+                            },
                             onRemove = { pendingRemove = account },
                         )
                     }
@@ -799,20 +965,43 @@ fun SharedXimalayaAccountPanel(
         )
     }
 
-    pendingClaim?.let { target ->
+    pendingRewardPrompt?.let { (prompt, target) ->
+        val (titleRes, detailText, actionRes) = when (prompt) {
+            AccountRewardPrompt.AutoClaim -> Triple(
+                Res.string.reward_auto_title,
+                stringResource(Res.string.reward_auto_detail),
+                Res.string.reward_auto_enable,
+            )
+            AccountRewardPrompt.Claim -> Triple(
+                Res.string.reward_claim_title,
+                stringResource(Res.string.reward_claim_detail, target?.uid.orEmpty()),
+                Res.string.reward_claim,
+            )
+            AccountRewardPrompt.Resume -> Triple(
+                Res.string.reward_resume_title,
+                stringResource(Res.string.reward_resume_detail, target?.uid.orEmpty()),
+                Res.string.reward_resume_confirm,
+            )
+        }
         XmAlertDialog(
-            onDismissRequest = { pendingClaim = null },
-            title = { Text(stringResource(Res.string.reward_claim_title)) },
-            text = { Text(stringResource(Res.string.reward_claim_detail, target.uid)) },
+            onDismissRequest = { pendingRewardPrompt = null },
+            title = { Text(stringResource(titleRes)) },
+            text = { Text(detailText) },
             confirmButton = {
-                TextButton(
+                SharedSettingsPillButton(
+                    label = stringResource(actionRes),
+                    primary = true,
                     onClick = {
-                        pendingClaim = null
+                        pendingRewardPrompt = null
                         scope.launch {
                             busy = true
                             feedbackError = null
                             try {
-                                graph.accounts.claimOnce(target.identity)
+                                when (prompt) {
+                                    AccountRewardPrompt.AutoClaim -> graph.accounts.setAutoClaim(true)
+                                    AccountRewardPrompt.Claim -> target?.let { graph.accounts.claimOnce(it.identity) }
+                                    AccountRewardPrompt.Resume -> target?.let { graph.accounts.resumeRewards(it.identity) }
+                                }
                             } catch (e: XmlyException) {
                                 feedbackError = mapAccountError(e.code)
                             } catch (_: Throwable) {
@@ -822,25 +1011,28 @@ fun SharedXimalayaAccountPanel(
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(Res.string.reward_claim))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { pendingClaim = null }) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    onClick = { pendingRewardPrompt = null },
+                )
             },
         )
     }
 
     pendingRemove?.let { target ->
+        val targetDisplayName = stringResource(Res.string.account_name, target.uid)
         XmAlertDialog(
             onDismissRequest = { pendingRemove = null },
             title = { Text(stringResource(Res.string.account_remove_title)) },
-            text = { Text(stringResource(Res.string.account_remove_detail, target.uid)) },
+            text = { Text(stringResource(Res.string.account_remove_detail, targetDisplayName)) },
             confirmButton = {
-                TextButton(
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.account_remove),
+                    danger = true,
+                    enabled = !busy,
                     onClick = {
                         pendingRemove = null
                         scope.launch {
@@ -856,32 +1048,34 @@ fun SharedXimalayaAccountPanel(
                             }
                         }
                     },
-                ) {
-                    Text(
-                        text = stringResource(Res.string.account_remove),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { pendingRemove = null }) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    onClick = { pendingRemove = null },
+                )
             },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountSummaryCard(
     account: AccountSummary,
+    avatarUrl: String?,
     busy: Boolean,
     onRefresh: () -> Unit,
     onSetPrimary: () -> Unit,
     onClaim: () -> Unit,
+    onResume: () -> Unit,
+    onReimport: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val palette = rememberSharedSettingsPalette()
+    var menuExpanded by remember { mutableStateOf(false) }
+    val displayName = stringResource(Res.string.account_name, account.uid)
     val remainingSec = account.quota.remainingSeconds.coerceAtLeast(0L)
     val totalMinutes = remainingSec / 60L
     val quotaText = if (remainingSec in 1L..59L) {
@@ -889,82 +1083,145 @@ private fun AccountSummaryCard(
     } else {
         stringResource(Res.string.account_quota_duration, (totalMinutes / 60L).toString(), (totalMinutes % 60L).toString())
     }
+    val checkedLabel = formatSharedDateTime(account.quota.checkedAt.toEpochMilliseconds())
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = palette.cardSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+            SharedSettingsAvatarBadge(
+                initial = account.uid.take(1),
+                url = avatarUrl,
+                tone = if (account.expired || account.rewardPaused) SharedSettingsTone.Danger else SharedSettingsTone.Listen,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.titleSmall.sharedTabular(),
+                    fontWeight = FontWeight.Medium,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (account.primary) {
                         Text(
-                            text = account.uid,
-                            style = MaterialTheme.typography.titleSmall.sharedTabular(),
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(Res.string.account_primary),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        if (account.primary) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.account_primary),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
                     }
+                    if (account.deviceHint.isNotBlank()) {
+                        Text(
+                            text = stringResource(Res.string.account_device, account.deviceHint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(Res.string.account_quota_value, quotaText),
+                    style = MaterialTheme.typography.bodyMedium.sharedTabular(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (account.expired) {
                     Text(
-                        text = stringResource(Res.string.account_quota_value, quotaText),
+                        text = stringResource(Res.string.account_expired),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (checkedLabel.isNotBlank()) {
+                    Text(
+                        text = stringResource(Res.string.account_checked, checkedLabel),
                         style = MaterialTheme.typography.bodySmall.sharedTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (account.expired) {
-                        Text(
-                            text = stringResource(Res.string.account_expired),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
-                IconButton(onClick = onRefresh, enabled = !busy) {
-                    Icon(
-                        SharedIcons.Outlined.Refresh,
-                        contentDescription = stringResource(Res.string.account_refresh),
-                    )
-                }
-                IconButton(onClick = onRemove, enabled = !busy) {
-                    Icon(
-                        SharedIcons.Outlined.Delete,
-                        contentDescription = stringResource(Res.string.account_remove),
-                        tint = MaterialTheme.colorScheme.error,
+                if (account.rewardPaused) {
+                    Text(
+                        text = stringResource(Res.string.reward_paused),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!account.primary) {
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.account_make_primary),
-                        neutral = true,
-                        enabled = !busy,
-                        onClick = onSetPrimary,
+            Box {
+                IconButton(onClick = { menuExpanded = true }, enabled = !busy) {
+                    Icon(
+                        SharedIcons.Outlined.MoreVert,
+                        contentDescription = stringResource(Res.string.account_options, displayName),
                     )
                 }
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.reward_claim),
-                    enabled = !busy,
-                    onClick = onClaim,
-                )
+                SharedMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    if (!account.primary) {
+                        SharedMenuItem(
+                            text = stringResource(Res.string.account_make_primary),
+                            icon = SharedIcons.Outlined.Star,
+                            onClick = {
+                                menuExpanded = false
+                                onSetPrimary()
+                            },
+                        )
+                    }
+                    SharedMenuItem(
+                        text = stringResource(Res.string.account_refresh),
+                        icon = SharedIcons.Outlined.Refresh,
+                        onClick = {
+                            menuExpanded = false
+                            onRefresh()
+                        },
+                    )
+                    if (account.rewardPaused) {
+                        SharedMenuItem(
+                            text = stringResource(Res.string.reward_resume),
+                            icon = SharedIcons.Filled.PlayArrow,
+                            onClick = {
+                                menuExpanded = false
+                                onResume()
+                            },
+                        )
+                    } else {
+                        SharedMenuItem(
+                            text = stringResource(Res.string.reward_claim),
+                            icon = SharedIcons.Outlined.Redeem,
+                            onClick = {
+                                menuExpanded = false
+                                onClaim()
+                            },
+                        )
+                    }
+                    SharedMenuItem(
+                        text = stringResource(Res.string.account_reimport),
+                        icon = SharedIcons.Outlined.Key,
+                        onClick = {
+                            menuExpanded = false
+                            onReimport()
+                        },
+                    )
+                    SharedMenuItem(
+                        text = stringResource(Res.string.account_remove),
+                        icon = SharedIcons.Outlined.Delete,
+                        destructive = true,
+                        onClick = {
+                            menuExpanded = false
+                            onRemove()
+                        },
+                    )
+                }
             }
         }
     }

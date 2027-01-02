@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -81,6 +82,67 @@ fun SharedArtworkImage(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+private fun normalizeLocalFileUri(path: String?): String? {
+    val trimmed = path?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    if (trimmed.startsWith("file://") || trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        return trimmed
+    }
+    val unix = trimmed.replace('\\', '/')
+    return if (unix.startsWith("/")) "file://$unix" else "file:///$unix"
+}
+
+/**
+ * Renders the book reader paper background (solid color + optional local texture/image + readability scrim)
+ * matching Android `ReaderPageBackground`, usable across full-screen reader, swatches, and settings previews.
+ */
+@Composable
+fun SharedReaderPaperBackground(
+    bgColor: Color,
+    bgImagePath: String?,
+    bgDimAlpha: Float,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    decodeSizePx: Int? = null,
+) {
+    val uri = remember(bgImagePath) { normalizeLocalFileUri(bgImagePath) }
+    val context = LocalPlatformContext.current
+    val request = remember(context, uri, decodeSizePx) {
+        uri?.let { target ->
+            ImageRequest.Builder(context)
+                .data(target)
+                .crossfade(false)
+                .apply {
+                    if (decodeSizePx != null && decodeSizePx > 0) {
+                        size(decodeSizePx, decodeSizePx)
+                        precision(Precision.INEXACT)
+                    }
+                }
+                .build()
+        }
+    }
+    Box(modifier = modifier.background(bgColor)) {
+        if (request != null) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (bgDimAlpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            (if (isDark) Color.Black else bgColor)
+                                .copy(alpha = bgDimAlpha.coerceIn(0f, 0.85f)),
+                        ),
+                )
+            }
         }
     }
 }

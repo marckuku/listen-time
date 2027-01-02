@@ -123,6 +123,20 @@ fun formatSharedDate(epochMillis: Long): String {
     return "$year-$mm-$dd"
 }
 
+/**
+ * Pure Kotlin cross-platform short date-time formatter (`YYYY-MM-DD HH:mm`, UTC+8 default offset).
+ */
+fun formatSharedDateTime(epochMillis: Long, tzOffsetMillis: Long = 8L * 3_600_000L): String {
+    if (epochMillis <= 0L) return ""
+    val localMs = epochMillis + tzOffsetMillis
+    val date = formatSharedDate(localMs)
+    if (date.isBlank()) return ""
+    val dayMs = ((localMs % 86_400_000L) + 86_400_000L) % 86_400_000L
+    val hour = (dayMs / 3_600_000L).toInt().toString().padStart(2, '0')
+    val minute = ((dayMs % 3_600_000L) / 60_000L).toInt().toString().padStart(2, '0')
+    return "$date $hour:$minute"
+}
+
 /** Circular user/anchor avatar backed by Coil 3 with quiet Person fallback. */
 @Composable
 fun SharedAvatar(

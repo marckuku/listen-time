@@ -424,6 +424,8 @@ interface SharedBookGateway {
     ): VoiceRef? = null
 
     fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings)
+    fun saveThemeBackgroundImage(bytes: ByteArray, extension: String = "jpg"): String? = null
+    fun deleteThemeBackgroundImage(path: String?) {}
     fun setPurificationEnabled(enabled: Boolean)
     fun setRemoveDuplicateTitle(enabled: Boolean)
     fun savePurifyRule(rule: SharedPurifyRule)

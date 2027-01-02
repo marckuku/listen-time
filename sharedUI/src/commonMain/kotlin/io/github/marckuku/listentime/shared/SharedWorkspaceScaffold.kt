@@ -200,6 +200,12 @@ data class SharedDetailPaneLayout(
 val LocalSharedDetailPaneLayout = compositionLocalOf { SharedDetailPaneLayout() }
 
 /**
+ * Optional platform image picker hook (returns raw image bytes + file extension) used by the
+ * reader custom theme editor to choose local paper/background textures.
+ */
+val LocalSharedImageFilePicker = compositionLocalOf<(suspend () -> Pair<ByteArray, String>?)?> { null }
+
+/**
  * Full-pane vertical scroll column that keeps the scrollbar flush to the viewport's right edge
  * while applying [LocalSharedDetailPaneLayout] max-width and gutters to its inner content.
  */

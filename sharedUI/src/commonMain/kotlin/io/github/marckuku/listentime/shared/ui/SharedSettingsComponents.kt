@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear_cache
@@ -246,6 +247,7 @@ fun SharedSettingsToneBadge(
 @Composable
 fun SharedSettingsAvatarBadge(
     initial: String?,
+    url: String? = null,
     fallbackIcon: ImageVector = SharedIcons.Outlined.Person,
     tone: SharedSettingsTone = SharedSettingsTone.Listen,
     modifier: Modifier = Modifier,
@@ -275,6 +277,16 @@ fun SharedSettingsAvatarBadge(
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
                 tint = fg,
+            )
+        }
+        if (!url.isNullOrBlank()) {
+            SharedArtworkImage(
+                url = url,
+                shape = CircleShape,
+                fallbackIcon = fallbackIcon,
+                fallbackIconSize = 18.dp,
+                decodeSizePx = 128,
+                modifier = Modifier.matchParentSize(),
             )
         }
     }

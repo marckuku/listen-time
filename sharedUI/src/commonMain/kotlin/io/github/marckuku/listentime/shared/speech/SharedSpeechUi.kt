@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,8 +61,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -2244,58 +2252,34 @@ private fun SyncedTranscriptCueList(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 76.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, topPadding = 44.dp, bottomPadding = 64.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .xmVerticalScrollbar(listState, topPadding = 44.dp, bottomPadding = 64.dp)
+                .sharedTranscriptFade(),
         ) {
             itemsIndexed(cues, key = { idx, cue -> "${cue.startMs}-${cue.endMs}-$idx" }) { idx, cue ->
-                val isCurrent = idx == activeIndex
-                val distance = if (activeIndex >= 0) abs(idx - activeIndex) else 0
-                val lineAlpha = when {
-                    isCurrent -> 1f
-                    distance == 1 -> 0.78f
-                    distance == 2 -> 0.62f
-                    else -> 0.48f
+                val cueSpeakers = cue.allSpeakers
+                val prevSpeakers = if (idx > 0) cues[idx - 1].allSpeakers else emptyList()
+                val displaySpeakers = if (cueSpeakers.size == 1 && prevSpeakers == cueSpeakers) {
+                    emptyList()
+                } else {
+                    cueSpeakers
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .onSecondaryClick { onQuickFix(cue) }
-                        .sharedQuietClickable(
-                            hoverShape = RoundedCornerShape(10.dp),
-                            onLongClick = { onQuickFix(cue) },
-                            onClick = {
-                                userHoldAutoScroll = false
-                                onSeekTo(cue.startMs)
-                            },
-                        )
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    val speakers = cue.allSpeakers
-                    if (speakers.isNotEmpty()) {
-                        Text(
-                            text = speakers.joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = lineAlpha),
-                        )
-                    }
-                    Text(
-                        text = cue.text,
-                        style = if (isCurrent) {
-                            MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 26.sp)
-                        } else {
-                            MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 24.sp)
-                        },
-                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isCurrent) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = lineAlpha)
-                        },
-                    )
-                }
+                val distance = if (activeIndex >= 0) abs(idx - activeIndex) else Int.MAX_VALUE
+                SharedTranscriptCueRow(
+                    text = cue.text,
+                    speakers = displaySpeakers,
+                    distance = distance,
+                    hasActive = activeIndex >= 0,
+                    browsing = userHoldAutoScroll,
+                    animated = animated,
+                    onClick = {
+                        userHoldAutoScroll = false
+                        onSeekTo(cue.startMs)
+                    },
+                    onQuickFix = { onQuickFix(cue) },
+                )
             }
         }
 
@@ -2319,6 +2303,110 @@ private fun SyncedTranscriptCueList(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SharedTranscriptCueRow(
+    text: String,
+    speakers: List<String>,
+    distance: Int,
+    hasActive: Boolean,
+    browsing: Boolean,
+    animated: Boolean,
+    onClick: () -> Unit,
+    onQuickFix: () -> Unit,
+) {
+    val active = hasActive && distance == 0
+    val motion = MaterialTheme.motionScheme
+    val targetAlpha = when {
+        active -> 1f
+        browsing -> 0.78f
+        !hasActive -> 0.68f
+        distance == 1 -> 0.66f
+        distance == 2 -> 0.54f
+        else -> 0.42f
+    }
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = if (animated) motion.defaultEffectsSpec() else snap(),
+        label = "sharedTranscriptAlpha",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.02f else 1f,
+        animationSpec = if (animated) motion.defaultSpatialSpec() else snap(),
+        label = "sharedTranscriptScale",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = if (animated) motion.defaultEffectsSpec() else snap(),
+        label = "sharedTranscriptColor",
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .onSecondaryClick { onQuickFix() }
+            .sharedQuietClickable(
+                hoverShape = RoundedCornerShape(10.dp),
+                onLongClick = onQuickFix,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (speakers.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.graphicsLayer { this.alpha = alpha },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                speakers.forEach { name ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (active) 0.9f else 0.6f),
+                    ) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.5.sp, lineHeight = 27.sp),
+            color = textColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    this.alpha = alpha
+                },
+        )
+    }
+}
+
+private fun Modifier.sharedTranscriptFade(): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.08f to Color.Black,
+                    0.92f to Color.Black,
+                    1f to Color.Transparent,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
 
 private fun findActiveCueIndex(cues: List<TranscriptCue>, positionMs: Long): Int {
     if (cues.isEmpty()) return -1

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +49,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -82,7 +87,9 @@ import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedImageFilePicker
 import io.github.marckuku.listentime.shared.SharedIcons
+import io.github.marckuku.listentime.shared.SharedReaderPaperBackground
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_close
@@ -98,16 +105,38 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_pi
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_manage_engines
 import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.book_cache_title
+import io.github.marckuku.listentime.shared.generated.resources.book_color_blue
+import io.github.marckuku.listentime.shared.generated.resources.book_color_green
+import io.github.marckuku.listentime.shared.generated.resources.book_color_red
 import io.github.marckuku.listentime.shared.generated.resources.book_detail_toc_title
+import io.github.marckuku.listentime.shared.generated.resources.book_manage_themes
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_bg_color
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_bg_dim
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_bg_image
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_bg_solid
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_clear_image
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_dark_mode
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_default_name
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_edit
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_fine_tune
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_manage
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_move_down
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_move_up
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_name_hint
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_new
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_pick_image
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_preview_body
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_preview_title
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_save
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_save_as_new
+import io.github.marckuku.listentime.shared.generated.resources.book_preset_text_color
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_cover
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_fade
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_none
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_scroll
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_slide
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_brightness
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_brightness_auto
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_desktop_shortcuts
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_font_size
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent
@@ -115,6 +144,7 @@ import io.github.marckuku.listentime.shared.generated.resources.book_reader_inde
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent_one
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_indent_two
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_justify
+import io.github.marckuku.listentime.shared.generated.resources.book_reader_keep_screen_on
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_letter_spacing
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_line_spacing
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_margin_bottom
@@ -158,13 +188,16 @@ import io.github.marckuku.listentime.shared.generated.resources.book_reader_weig
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_light
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_medium
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_weight_normal
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_immersive
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_page_anim
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch_count
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_prefetch_off
+import io.github.marckuku.listentime.shared.generated.resources.book_settings_reset_done
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_reset_reader
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_show_footer
 import io.github.marckuku.listentime.shared.generated.resources.book_settings_show_header
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_delete
 import io.github.marckuku.listentime.shared.generated.resources.book_toc_cached
 import io.github.marckuku.listentime.shared.generated.resources.book_toc_jump_bottom
 import io.github.marckuku.listentime.shared.generated.resources.book_toc_jump_top
@@ -638,25 +671,77 @@ internal fun ReaderTocSidebarContent(
     }
 }
 
+private val SharedCuratedTextColors = listOf(
+    0xFF1F1F1FL, 0xFF2B2620L, 0xFF3A2E1EL, 0xFF203324L, 0xFF243447L,
+    0xFF5C4B3BL, 0xFFD6DAE0L, 0xFFC9CDD3L, 0xFFA8AEB8L, 0xFFE6DCC8L,
+)
+
+private val SharedCuratedBgColors = listOf(
+    0xFFFFFFFFL, 0xFFF8F4ECL, 0xFFEEE2CAL, 0xFFF6F1D8L, 0xFFE1EFE3L,
+    0xFFECEFF1L, 0xFFF2E6E6L, 0xFF24272CL, 0xFF1C1D20L, 0xFF000000L,
+)
+
+private val SharedCuratedHighlightColors = listOf(
+    0xFF00796BL, 0xFF1976D2L, 0xFF7442B9L, 0xFFBB355EL, 0xFFC25408L,
+    0xFF79D9C8L, 0xFF92C9FFL, 0xFFE1B8FFL, 0xFFFFB1C4L, 0xFFFFCA85L,
+)
+
 @Composable
-internal fun ReaderSettingsInspectorContent(
+private fun sharedPresetDisplayName(preset: ReaderThemePreset): String {
+    if (preset.name.isNotBlank()) return preset.name
+    val builtInRes = when (preset.id) {
+        "paper" -> Res.string.book_reader_theme_paper
+        "warm" -> Res.string.book_reader_theme_warm
+        "cream" -> Res.string.book_reader_theme_cream
+        "green" -> Res.string.book_reader_theme_green
+        "mist" -> Res.string.book_reader_theme_mist
+        "dark" -> Res.string.book_reader_theme_dark
+        "amoled" -> Res.string.book_reader_theme_amoled
+        else -> null
+    }
+    return builtInRes?.let { stringResource(it) } ?: preset.id
+}
+
+@Composable
+fun ReaderSettingsInspectorContent(
     graph: AppGraph,
     settings: ReaderSettings,
     purificationEnabled: Boolean,
     isDesktopInspector: Boolean,
-    onOpenPurifyManager: () -> Unit,
+    onOpenPurifyManager: () -> Unit = {},
     onScanChapterPurify: (() -> Unit)? = null,
+    showPurifySection: Boolean = true,
+    showCloseButton: Boolean = true,
+    onShowMessage: ((String) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf(ReaderSettingsTab.Style) }
     var editingPreset by remember { mutableStateOf<ReaderThemePreset?>(null) }
     var creatingNewPreset by remember { mutableStateOf(false) }
+    var managingThemes by remember { mutableStateOf(false) }
+    val presets = remember(settings.themePresets) { settings.resolvedPresets() }
+
+    fun createNewPresetFromActive() {
+        val base = settings.activePreset()
+        creatingNewPreset = true
+        editingPreset = ReaderThemePreset(
+            id = "custom-${currentTimeMillis()}",
+            name = "",
+            textColor = base?.textColor ?: 0xFF2B2620L,
+            bgColor = base?.bgColor ?: 0xFFF5EFE6L,
+            bgImagePath = base?.bgImagePath,
+            bgDimAlpha = base?.bgDimAlpha ?: 0.12f,
+            isDark = base?.isDark ?: false,
+            builtIn = false,
+        )
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (isDesktopInspector) Modifier.heightIn(max = 560.dp) else Modifier.heightIn(max = 380.dp))
-            .padding(16.dp),
+            .then(if (isDesktopInspector) Modifier.heightIn(max = 560.dp) else Modifier.heightIn(max = 400.dp))
+            .padding(if (showCloseButton) 16.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -674,12 +759,14 @@ internal fun ReaderSettingsInspectorContent(
                     showDivider = false,
                 )
             }
-            IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    SharedIcons.Outlined.Close,
-                    contentDescription = stringResource(Res.string.action_close),
-                    modifier = Modifier.size(18.dp),
-                )
+            if (showCloseButton) {
+                IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        SharedIcons.Outlined.Close,
+                        contentDescription = stringResource(Res.string.action_close),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
@@ -689,19 +776,67 @@ internal fun ReaderSettingsInspectorContent(
         ) {
             when (activeTab) {
                 ReaderSettingsTab.Style -> {
-                    val presetLabels = mapOf(
-                        "paper" to Res.string.book_reader_theme_paper,
-                        "warm" to Res.string.book_reader_theme_warm,
-                        "cream" to Res.string.book_reader_theme_cream,
-                        "green" to Res.string.book_reader_theme_green,
-                        "mist" to Res.string.book_reader_theme_mist,
-                        "dark" to Res.string.book_reader_theme_dark,
-                        "amoled" to Res.string.book_reader_theme_amoled,
-                    )
+                    // Brightness + follow system
                     ReaderInspectorSectionCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.book_reader_brightness),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SharedSettingsPillButton(
+                                label = stringResource(Res.string.book_reader_brightness_auto),
+                                primary = settings.followSystemBrightness,
+                                neutral = !settings.followSystemBrightness,
+                                onClick = {
+                                    graph.books.updateReaderSettings {
+                                        it.copy(followSystemBrightness = !it.followSystemBrightness)
+                                    }
+                                },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                SharedIcons.Outlined.LightMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            SharedThinSlider(
+                                value = settings.brightness.coerceIn(0.05f, 1f),
+                                onValueChange = { next ->
+                                    graph.books.updateReaderSettings {
+                                        it.copy(
+                                            followSystemBrightness = false,
+                                            brightness = next.coerceIn(0.05f, 1f),
+                                        )
+                                    }
+                                },
+                                valueRange = 0.05f..1f,
+                                label = stringResource(Res.string.book_reader_brightness),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${(settings.brightness.coerceIn(0.05f, 1f) * 100f).roundToInt()}%", // ui-text: data
+                                style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+
+                    ReaderInspectorSectionCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = stringResource(Res.string.book_reader_theme),
@@ -710,42 +845,63 @@ internal fun ReaderSettingsInspectorContent(
                             )
                             val activePreset = settings.activePreset()
                             if (activePreset != null) {
-                                IconButton(
+                                TextButton(
                                     onClick = {
                                         creatingNewPreset = false
                                         editingPreset = activePreset
                                     },
-                                    modifier = Modifier.size(30.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                 ) {
-                                    Icon(
-                                        SharedIcons.Outlined.Edit,
-                                        contentDescription = stringResource(Res.string.book_preset_edit),
-                                        modifier = Modifier.size(17.dp),
-                                    )
+                                    Text(stringResource(Res.string.book_preset_edit))
                                 }
+                            }
+                            TextButton(
+                                onClick = { managingThemes = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(stringResource(Res.string.book_preset_manage))
                             }
                         }
 
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val themeRowState = rememberLazyListState()
+                        LaunchedEffect(settings.activePresetId, presets.size) {
+                            val idx = if (settings.activePresetId == DefaultReaderPresets.SYSTEM_ID) {
+                                0
+                            } else {
+                                val found = presets.indexOfFirst { it.id == settings.activePresetId }
+                                if (found >= 0) found + 1 else 0
+                            }
+                            themeRowState.scrollToItem(idx)
+                        }
+                        LazyRow(
+                            state = themeRowState,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             item(key = DefaultReaderPresets.SYSTEM_ID) {
                                 ReaderThemeSwatchCard(
                                     label = stringResource(Res.string.book_reader_theme_system),
                                     sample = stringResource(Res.string.book_reader_theme_sample),
                                     bgColor = MaterialTheme.colorScheme.surface,
                                     fgColor = MaterialTheme.colorScheme.onSurface,
+                                    bgImagePath = null,
+                                    bgDimAlpha = 0f,
+                                    isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
                                     selected = settings.activePresetId == DefaultReaderPresets.SYSTEM_ID,
                                     onClick = {
                                         graph.books.updateReaderSettings { it.copy(activePresetId = DefaultReaderPresets.SYSTEM_ID) }
                                     },
                                 )
                             }
-                            items(settings.resolvedPresets(), key = { it.id }) { preset ->
-                                val label = presetLabels[preset.id]?.let { stringResource(it) } ?: preset.name.ifBlank { preset.id }
+                            items(presets, key = { it.id }) { preset ->
+                                val label = sharedPresetDisplayName(preset)
                                 ReaderThemeSwatchCard(
                                     label = label,
                                     sample = stringResource(Res.string.book_reader_theme_sample),
                                     bgColor = Color(preset.bgColor),
                                     fgColor = Color(preset.textColor),
+                                    bgImagePath = preset.bgImagePath,
+                                    bgDimAlpha = preset.bgDimAlpha,
+                                    isDark = preset.isDark,
                                     selected = settings.activePresetId == preset.id,
                                     onClick = {
                                         graph.books.updateReaderSettings { it.copy(activePresetId = preset.id) }
@@ -758,17 +914,7 @@ internal fun ReaderSettingsInspectorContent(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .sharedQuietClickable {
-                                            creatingNewPreset = true
-                                            editingPreset = ReaderThemePreset(
-                                                id = "custom-${currentTimeMillis()}",
-                                                name = "",
-                                                textColor = 0xFF2B2620L,
-                                                bgColor = 0xFFF5EFE6L,
-                                                isDark = false,
-                                                builtIn = false,
-                                            )
-                                        }
+                                        .sharedQuietClickable { createNewPresetFromActive() }
                                         .padding(2.dp),
                                 ) {
                                     Box(
@@ -800,7 +946,7 @@ internal fun ReaderSettingsInspectorContent(
                         }
                     }
 
-                    // Narration highlight accent
+                    // Narration highlight accent (10 curated swatches + expandable RGB fine-tuning)
                     ReaderInspectorSectionCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -819,55 +965,34 @@ internal fun ReaderSettingsInspectorContent(
                                 Text(stringResource(Res.string.appearance_color_default))
                             }
                         }
-                        val accentChoices = listOf(
-                            0xFF00796BL, 0xFF1976D2L, 0xFF7442B9L, 0xFFBB355EL, 0xFFC25408L,
-                            0xFF2E7D32L, 0xFF00838FL, 0xFFAD1457L,
-                        )
                         val activeAccent = settings.ttsHighlightColor
                             ?: (MaterialTheme.colorScheme.primary.toArgb().toLong() and 0xFFFFFFFFL)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(accentChoices) { colorLong ->
-                                val picked = activeAccent == colorLong
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(colorLong))
-                                        .border(
-                                            width = if (picked) 2.dp else 1.dp,
-                                            color = if (picked) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.35f),
-                                            shape = CircleShape,
-                                        )
-                                        .sharedQuietClickable {
-                                            graph.books.updateReaderSettings { it.copy(ttsHighlightColor = colorLong) }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (picked) {
-                                        Icon(
-                                            SharedIcons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = if (Color(colorLong).luminance() > 0.5f) Color.Black else Color.White,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                }
-                            }
+                        val onHighlightChange: (Long) -> Unit = { colorLong ->
+                            graph.books.updateReaderSettings { it.copy(ttsHighlightColor = colorLong) }
                         }
+                        ReaderColorSwatchStrip(
+                            colors = SharedCuratedHighlightColors,
+                            selected = activeAccent,
+                            onSelect = onHighlightChange,
+                        )
+                        ReaderRgbFineTuneSliders(
+                            colorLong = activeAccent,
+                            onChange = onHighlightChange,
+                        )
                     }
 
-                    // Page turn animation
+                    // Page turn animation with icons
                     ReaderInspectorSectionCard {
                         Text(
                             text = stringResource(Res.string.book_settings_page_anim),
                             style = MaterialTheme.typography.titleSmall,
                         )
                         val anims = listOf(
-                            PageAnimMode.Cover to Res.string.book_reader_anim_cover,
-                            PageAnimMode.Slide to Res.string.book_reader_anim_slide,
-                            PageAnimMode.Fade to Res.string.book_reader_anim_fade,
-                            PageAnimMode.Scroll to Res.string.book_reader_anim_scroll,
-                            PageAnimMode.None to Res.string.book_reader_anim_none,
+                            Triple(PageAnimMode.Cover, Res.string.book_reader_anim_cover, SharedIcons.Outlined.FlipToFront),
+                            Triple(PageAnimMode.Slide, Res.string.book_reader_anim_slide, SharedIcons.Outlined.ViewCarousel),
+                            Triple(PageAnimMode.Fade, Res.string.book_reader_anim_fade, SharedIcons.Outlined.BlurOn),
+                            Triple(PageAnimMode.Scroll, Res.string.book_reader_anim_scroll, SharedIcons.Outlined.SwapVert),
+                            Triple(PageAnimMode.None, Res.string.book_reader_anim_none, SharedIcons.Outlined.Block),
                         )
                         val selectedAnim = if (settings.readMode == ReadMode.Scroll) PageAnimMode.Scroll else settings.pageAnim
                         ReaderChoiceRow(
@@ -875,6 +1000,9 @@ internal fun ReaderSettingsInspectorContent(
                             selected = selectedAnim,
                             label = { mode ->
                                 stringResource(anims.first { it.first == mode }.second)
+                            },
+                            icon = { mode ->
+                                anims.first { it.first == mode }.third
                             },
                             onSelect = { animMode ->
                                 graph.books.updateReaderSettings {
@@ -1099,26 +1227,28 @@ internal fun ReaderSettingsInspectorContent(
 
                 ReaderSettingsTab.More -> {
                     ReaderInspectorSectionCard {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .sharedQuietClickable(onClick = onOpenPurifyManager),
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.book_reader_purify_toggle),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                Text(
-                                    text = stringResource(Res.string.book_reader_purify_summary),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (showPurifySection) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .sharedQuietClickable(onClick = onOpenPurifyManager),
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.book_reader_purify_toggle),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.book_reader_purify_summary),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                SharedXmSwitch(
+                                    checked = purificationEnabled,
+                                    onCheckedChange = graph.books::setPurificationEnabled,
                                 )
                             }
-                            SharedXmSwitch(
-                                checked = purificationEnabled,
-                                onCheckedChange = graph.books::setPurificationEnabled,
-                            )
                         }
 
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1145,6 +1275,34 @@ internal fun ReaderSettingsInspectorContent(
                                 checked = settings.showFooterInfo,
                                 onCheckedChange = { show ->
                                     graph.books.updateReaderSettings { it.copy(showFooterInfo = show) }
+                                },
+                            )
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(Res.string.book_reader_keep_screen_on),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SharedXmSwitch(
+                                checked = settings.keepScreenOn,
+                                onCheckedChange = { on ->
+                                    graph.books.updateReaderSettings { it.copy(keepScreenOn = on) }
+                                },
+                            )
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(Res.string.book_settings_immersive),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SharedXmSwitch(
+                                checked = settings.immersiveStatusBar,
+                                onCheckedChange = { on ->
+                                    graph.books.updateReaderSettings { it.copy(immersiveStatusBar = on) }
                                 },
                             )
                         }
@@ -1181,8 +1339,10 @@ internal fun ReaderSettingsInspectorContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onOpenPurifyManager) {
-                                Text(stringResource(Res.string.purify_title))
+                            if (showPurifySection) {
+                                TextButton(onClick = onOpenPurifyManager) {
+                                    Text(stringResource(Res.string.purify_title))
+                                }
                             }
                             if (onScanChapterPurify != null) {
                                 SharedSettingsPillButton(
@@ -1192,6 +1352,7 @@ internal fun ReaderSettingsInspectorContent(
                                 )
                             }
                         }
+                        val resetDoneMsg = stringResource(Res.string.book_settings_reset_done)
                         TextButton(
                             onClick = {
                                 // Reset typography/layout fields only, preserving themes, prefetch, and TTS settings.
@@ -1202,6 +1363,7 @@ internal fun ReaderSettingsInspectorContent(
                                         themePresets = cur.themePresets,
                                         pageAnim = cur.pageAnim,
                                         readMode = cur.readMode,
+                                        twoPageMode = cur.twoPageMode,
                                         followSystemBrightness = cur.followSystemBrightness,
                                         brightness = cur.brightness,
                                         volumeKeyTurnPage = cur.volumeKeyTurnPage,
@@ -1220,6 +1382,7 @@ internal fun ReaderSettingsInspectorContent(
                                         ttsFollowPage = cur.ttsFollowPage,
                                     )
                                 }
+                                onShowMessage?.invoke(resetDoneMsg)
                             },
                         ) {
                             Text(stringResource(Res.string.book_settings_reset_reader))
@@ -1230,12 +1393,48 @@ internal fun ReaderSettingsInspectorContent(
         }
     }
 
+    if (managingThemes) {
+        SharedThemePresetManageDialog(
+            presets = presets,
+            activeId = settings.activePresetId,
+            onReorder = { reordered ->
+                graph.books.updateReaderSettings { it.copy(themePresets = reordered) }
+            },
+            onEdit = { preset ->
+                managingThemes = false
+                creatingNewPreset = false
+                editingPreset = preset
+            },
+            onDelete = { preset ->
+                graph.books.deleteThemeBackgroundImage(preset.bgImagePath)
+                graph.books.updateReaderSettings { cur ->
+                    val nextList = cur.resolvedPresets().filterNot { it.id == preset.id }
+                    val nextActive = if (cur.activePresetId == preset.id) {
+                        nextList.firstOrNull()?.id ?: DefaultReaderPresets.SYSTEM_ID
+                    } else {
+                        cur.activePresetId
+                    }
+                    cur.copy(activePresetId = nextActive, themePresets = nextList)
+                }
+            },
+            onCreateNew = {
+                managingThemes = false
+                createNewPresetFromActive()
+            },
+            onDismiss = { managingThemes = false },
+        )
+    }
+
     editingPreset?.let { preset ->
         ReaderThemePresetDialog(
+            graph = graph,
             initial = preset,
             isNew = creatingNewPreset,
             onDismiss = { editingPreset = null },
             onSave = { updated, asNew ->
+                if (!asNew && preset.bgImagePath != null && preset.bgImagePath != updated.bgImagePath) {
+                    graph.books.deleteThemeBackgroundImage(preset.bgImagePath)
+                }
                 graph.books.updateReaderSettings { cur ->
                     val existing = cur.resolvedPresets()
                     val nextList = if (asNew || existing.none { it.id == updated.id }) {
@@ -1251,7 +1450,8 @@ internal fun ReaderSettingsInspectorContent(
                 }
                 editingPreset = null
             },
-            onDelete = if (!creatingNewPreset && !preset.builtIn) ({
+            onDelete = if (!creatingNewPreset && !preset.builtIn && presets.size > 1) ({
+                graph.books.deleteThemeBackgroundImage(preset.bgImagePath)
                 graph.books.updateReaderSettings { cur ->
                     val nextList = cur.resolvedPresets().filterNot { it.id == preset.id }
                     val nextActive = if (cur.activePresetId == preset.id) {
@@ -1273,6 +1473,9 @@ private fun ReaderThemeSwatchCard(
     sample: String,
     bgColor: Color,
     fgColor: Color,
+    bgImagePath: String?,
+    bgDimAlpha: Float,
+    isDark: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -1288,7 +1491,6 @@ private fun ReaderThemeSwatchCard(
             modifier = Modifier
                 .size(width = 62.dp, height = 46.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(bgColor)
                 .border(
                     width = if (selected) 2.dp else 1.dp,
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -1296,6 +1498,14 @@ private fun ReaderThemeSwatchCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            SharedReaderPaperBackground(
+                bgColor = bgColor,
+                bgImagePath = bgImagePath,
+                bgDimAlpha = bgDimAlpha,
+                isDark = isDark,
+                decodeSizePx = 192,
+                modifier = Modifier.fillMaxSize(),
+            )
             Text(
                 text = sample,
                 style = MaterialTheme.typography.titleSmall,
@@ -1334,6 +1544,107 @@ private fun ReaderThemeSwatchCard(
 }
 
 @Composable
+private fun ReaderColorSwatchStrip(
+    colors: List<Long>,
+    selected: Long,
+    onSelect: (Long) -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(colors, key = { it }) { colorLong ->
+            val picked = (selected and 0x00FFFFFFL) == (colorLong and 0x00FFFFFFL)
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(colorLong))
+                    .border(
+                        width = if (picked) 2.dp else 1.dp,
+                        color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                        shape = CircleShape,
+                    )
+                    .sharedQuietClickable { onSelect(colorLong) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (picked) {
+                    Icon(
+                        SharedIcons.Outlined.Check,
+                        contentDescription = null,
+                        tint = if (Color(colorLong).luminance() > 0.5f) Color.Black else Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderRgbFineTuneSliders(
+    colorLong: Long,
+    onChange: (Long) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val red = ((colorLong shr 16) and 0xFF).toInt()
+    val green = ((colorLong shr 8) and 0xFF).toInt()
+    val blue = (colorLong and 0xFF).toInt()
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .sharedQuietClickable { expanded = !expanded }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.book_preset_fine_tune),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatHexColor(colorLong),
+                style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Icon(
+                imageVector = if (expanded) SharedIcons.Filled.KeyboardArrowUp else SharedIcons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        if (expanded) {
+            fun pack(r: Int, g: Int, b: Int): Long =
+                0xFF000000L or ((r.coerceIn(0, 255).toLong() shl 16) or (g.coerceIn(0, 255).toLong() shl 8) or b.coerceIn(0, 255).toLong())
+            ReaderSliderSettingRow(
+                label = stringResource(Res.string.book_color_red),
+                valueText = red.toString(),
+                value = red.toFloat(),
+                valueRange = 0f..255f,
+                onValueChange = { onChange(pack(it.roundToInt(), green, blue)) },
+            )
+            ReaderSliderSettingRow(
+                label = stringResource(Res.string.book_color_green),
+                valueText = green.toString(),
+                value = green.toFloat(),
+                valueRange = 0f..255f,
+                onValueChange = { onChange(pack(red, it.roundToInt(), blue)) },
+            )
+            ReaderSliderSettingRow(
+                label = stringResource(Res.string.book_color_blue),
+                valueText = blue.toString(),
+                value = blue.toFloat(),
+                valueRange = 0f..255f,
+                onValueChange = { onChange(pack(red, green, it.roundToInt())) },
+            )
+        }
+    }
+}
+
+@Composable
 private fun ReaderInspectorSectionCard(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
@@ -1355,6 +1666,7 @@ private fun <T> ReaderChoiceRow(
     options: List<T>,
     selected: T,
     label: @Composable (T) -> String,
+    icon: (@Composable (T) -> ImageVector)? = null,
     weight: (T) -> FontWeight = { FontWeight.Medium },
     onSelect: (T) -> Unit,
 ) {
@@ -1383,15 +1695,28 @@ private fun <T> ReaderChoiceRow(
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label(option),
-                    color = fg,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (active) FontWeight.SemiBold else weight(option),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon(option),
+                            contentDescription = null,
+                            tint = fg,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Text(
+                        text = label(option),
+                        color = fg,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else weight(option),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -1429,72 +1754,229 @@ private fun ReaderSliderSettingRow(
 
 @Composable
 private fun ReaderThemePresetDialog(
+    graph: AppGraph,
     initial: ReaderThemePreset,
     isNew: Boolean,
     onDismiss: () -> Unit,
     onSave: (ReaderThemePreset, Boolean) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
-    var name by remember(initial) { mutableStateOf(initial.name) }
-    var bgHex by remember(initial) { mutableStateOf(formatHexColor(initial.bgColor)) }
-    var fgHex by remember(initial) { mutableStateOf(formatHexColor(initial.textColor)) }
-    var darkPaper by remember(initial) { mutableStateOf(initial.isDark) }
-    val bgColorLong = parseHexColorOrNull(bgHex)
-    val fgColorLong = parseHexColorOrNull(fgHex)
-    val canSubmit = name.isNotBlank() && bgColorLong != null && fgColorLong != null
+    val defaultDisplayName = sharedPresetDisplayName(initial)
+    val fallbackCustomName = stringResource(Res.string.book_preset_default_name)
+    var name by remember(initial.id) { mutableStateOf(if (isNew) "" else defaultDisplayName) }
+    var textColorLong by remember(initial.id) { mutableLongStateOf(initial.textColor) }
+    var bgColorLong by remember(initial.id) { mutableLongStateOf(initial.bgColor) }
+    var bgImagePath by remember(initial.id) { mutableStateOf(initial.bgImagePath) }
+    var bgDimAlpha by remember(initial.id) { mutableFloatStateOf(initial.bgDimAlpha) }
+    var darkPaper by remember(initial.id) { mutableStateOf(initial.isDark) }
+    var useImageBg by remember(initial.id) { mutableStateOf(!initial.bgImagePath.isNullOrBlank()) }
+    val imagePicker = LocalSharedImageFilePicker.current
+    val scope = rememberCoroutineScope()
+
+    fun commit(asNew: Boolean) {
+        val finalName = name.trim().ifEmpty { fallbackCustomName }
+        onSave(
+            initial.copy(
+                name = finalName,
+                textColor = textColorLong,
+                bgColor = bgColorLong,
+                bgImagePath = if (useImageBg) bgImagePath else null,
+                bgDimAlpha = bgDimAlpha,
+                isDark = darkPaper,
+                builtIn = if (asNew) false else initial.builtIn,
+            ),
+            asNew,
+        )
+    }
 
     XmAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                stringResource(if (isNew) Res.string.book_reader_theme_custom_new else Res.string.book_preset_edit),
+                stringResource(if (isNew) Res.string.book_preset_new else Res.string.book_preset_edit),
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (bgColorLong != null && fgColorLong != null) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(bgColorLong),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 380.dp)
+                    .heightIn(max = 520.dp)
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Live 104dp typography + background texture preview card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(
+                            0.5.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            RoundedCornerShape(16.dp),
+                        ),
+                ) {
+                    SharedReaderPaperBackground(
+                        bgColor = Color(bgColorLong),
+                        bgImagePath = if (useImageBg) bgImagePath else null,
+                        bgDimAlpha = bgDimAlpha,
+                        isDark = darkPaper,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = name.ifBlank { stringResource(Res.string.book_reader_theme_custom_new) },
-                            color = Color(fgColorLong),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(14.dp),
+                            text = stringResource(Res.string.book_preset_preview_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(textColorLong),
+                        )
+                        Text(
+                            text = stringResource(Res.string.book_preset_preview_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(textColorLong),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+
                 SharedXmTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = stringResource(Res.string.book_reader_theme_name),
+                    placeholder = stringResource(Res.string.book_preset_name_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                SharedXmTextField(
-                    value = bgHex,
-                    onValueChange = { bgHex = it },
-                    label = stringResource(Res.string.book_reader_theme_bg),
-                    isError = bgColorLong == null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SharedXmTextField(
-                    value = fgHex,
-                    onValueChange = { fgHex = it },
-                    label = stringResource(Res.string.book_reader_theme_fg),
-                    isError = fgColorLong == null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+
+                // Text color swatches + RGB fine-tune
+                ReaderInspectorSectionCard {
                     Text(
-                        text = stringResource(Res.string.book_reader_theme_is_dark),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
+                        text = stringResource(Res.string.book_preset_text_color),
+                        style = MaterialTheme.typography.titleSmall,
                     )
-                    SharedXmSwitch(checked = darkPaper, onCheckedChange = { darkPaper = it })
+                    ReaderColorSwatchStrip(
+                        colors = SharedCuratedTextColors,
+                        selected = textColorLong,
+                        onSelect = { textColorLong = it },
+                    )
+                    ReaderRgbFineTuneSliders(
+                        colorLong = textColorLong,
+                        onChange = { textColorLong = it },
+                    )
                 }
+
+                // Background solid color or image picker + dim scrim
+                ReaderInspectorSectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.book_preset_bg_color),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SharedSlidingSegments(
+                            labels = listOf(
+                                stringResource(Res.string.book_preset_bg_solid),
+                                stringResource(Res.string.book_preset_bg_image),
+                            ),
+                            selected = if (useImageBg) 1 else 0,
+                            onSelect = { useImageBg = it == 1 },
+                            modifier = Modifier.width(176.dp),
+                        )
+                    }
+
+                    if (!useImageBg) {
+                        ReaderColorSwatchStrip(
+                            colors = SharedCuratedBgColors,
+                            selected = bgColorLong,
+                            onSelect = {
+                                bgColorLong = it
+                                darkPaper = Color(it).luminance() < 0.35f
+                            },
+                        )
+                        ReaderRgbFineTuneSliders(
+                            colorLong = bgColorLong,
+                            onChange = {
+                                bgColorLong = it
+                                darkPaper = Color(it).luminance() < 0.35f
+                            },
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilledTonalButton(
+                                enabled = imagePicker != null,
+                                onClick = {
+                                    val picker = imagePicker ?: return@FilledTonalButton
+                                    scope.launch {
+                                        val picked = picker() ?: return@launch
+                                        val saved = graph.books.saveThemeBackgroundImage(picked.first, picked.second)
+                                        if (!saved.isNullOrBlank()) {
+                                            bgImagePath = saved
+                                            useImageBg = true
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(Res.string.book_preset_pick_image))
+                            }
+                            if (!bgImagePath.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        bgImagePath = null
+                                        useImageBg = false
+                                    },
+                                ) {
+                                    Text(stringResource(Res.string.book_preset_clear_image))
+                                }
+                            }
+                        }
+                        if (!bgImagePath.isNullOrBlank()) {
+                            ReaderSliderSettingRow(
+                                label = stringResource(Res.string.book_preset_bg_dim),
+                                valueText = "${(bgDimAlpha * 100f).roundToInt()}%",
+                                value = bgDimAlpha,
+                                valueRange = 0f..0.75f,
+                                onValueChange = { bgDimAlpha = it },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.book_preset_dark_mode),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SharedXmSwitch(checked = darkPaper, onCheckedChange = { darkPaper = it })
+                    }
+                }
+
+                if (!isNew) {
+                    FilledTonalButton(
+                        onClick = { commit(asNew = true) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(SharedIcons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(Res.string.book_preset_save_as_new))
+                    }
+                }
+
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
                         Text(
@@ -1506,48 +1988,167 @@ private fun ReaderThemePresetDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!isNew && initial.builtIn) {
-                    TextButton(
-                        enabled = canSubmit,
-                        onClick = {
-                            onSave(
-                                initial.copy(
-                                    name = name.trim(),
-                                    bgColor = bgColorLong ?: return@TextButton,
-                                    textColor = fgColorLong ?: return@TextButton,
-                                    isDark = darkPaper,
-                                    builtIn = false,
-                                ),
-                                true,
-                            )
-                        },
-                    ) {
-                        Text(stringResource(Res.string.book_preset_save_as_new))
-                    }
-                }
-                Button(
-                    enabled = canSubmit,
-                    onClick = {
-                        onSave(
-                            initial.copy(
-                                name = name.trim(),
-                                bgColor = bgColorLong ?: return@Button,
-                                textColor = fgColorLong ?: return@Button,
-                                isDark = darkPaper,
-                            ),
-                            isNew,
-                        )
-                    },
-                ) {
-                    Text(stringResource(if (isNew) Res.string.action_confirm else Res.string.book_preset_save))
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.book_preset_save),
+                primary = true,
+                onClick = { commit(asNew = isNew) },
+            )
+        },
+        dismissButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun SharedThemePresetManageDialog(
+    presets: List<ReaderThemePreset>,
+    activeId: String,
+    onReorder: (List<ReaderThemePreset>) -> Unit,
+    onEdit: (ReaderThemePreset) -> Unit,
+    onDelete: (ReaderThemePreset) -> Unit,
+    onCreateNew: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.book_manage_themes),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onCreateNew) {
+                    Text(stringResource(Res.string.book_preset_new))
                 }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(Res.string.action_cancel))
+        text = {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .widthIn(min = 360.dp)
+                    .heightIn(max = 400.dp)
+                    .xmVerticalScrollbar(listState),
+                contentPadding = PaddingValues(end = 10.dp, top = 2.dp, bottom = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                itemsIndexed(presets, key = { _, p -> p.id }) { idx, preset ->
+                    val topR = if (idx == 0) 18.dp else 5.dp
+                    val bottomR = if (idx == presets.lastIndex) 18.dp else 5.dp
+                    val rowShape = RoundedCornerShape(topR, topR, bottomR, bottomR)
+                    Surface(
+                        shape = rowShape,
+                        color = if (preset.id == activeId) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .sharedQuietClickable { onEdit(preset) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SharedReaderPaperBackground(
+                                    bgColor = Color(preset.bgColor),
+                                    bgImagePath = preset.bgImagePath,
+                                    bgDimAlpha = preset.bgDimAlpha,
+                                    isDark = preset.isDark,
+                                    decodeSizePx = 128,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Text(
+                                    text = stringResource(Res.string.book_reader_theme_sample),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(preset.textColor),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = sharedPresetDisplayName(preset),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        val copy = presets.toMutableList()
+                                        val moved = copy.removeAt(idx)
+                                        copy.add(idx - 1, moved)
+                                        onReorder(copy)
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    SharedIcons.Filled.KeyboardArrowUp,
+                                    contentDescription = stringResource(Res.string.book_preset_move_up),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < presets.lastIndex) {
+                                        val copy = presets.toMutableList()
+                                        val moved = copy.removeAt(idx)
+                                        copy.add(idx + 1, moved)
+                                        onReorder(copy)
+                                    }
+                                },
+                                enabled = idx < presets.lastIndex,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    SharedIcons.Filled.KeyboardArrowDown,
+                                    contentDescription = stringResource(Res.string.book_preset_move_down),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (!preset.builtIn && presets.size > 1) {
+                                IconButton(
+                                    onClick = { onDelete(preset) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        SharedIcons.Outlined.Delete,
+                                        contentDescription = stringResource(Res.string.book_sources_delete),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        },
+        confirmButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_close),
+                primary = true,
+                onClick = onDismiss,
+            )
         },
     )
 }
