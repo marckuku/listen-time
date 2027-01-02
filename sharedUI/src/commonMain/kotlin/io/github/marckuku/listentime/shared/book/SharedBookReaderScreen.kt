@@ -185,8 +185,13 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_title
 import io.github.marckuku.listentime.shared.generated.resources.bookmark_add
 import io.github.marckuku.listentime.shared.generated.resources.narration_expand
 import io.github.marckuku.listentime.shared.generated.resources.player_open
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_scan_action
 import io.github.marckuku.listentime.shared.generated.resources.purify_short
 import io.github.marckuku.listentime.shared.generated.resources.purify_title
+import io.github.marckuku.listentime.shared.ui.LocalSharedOpenAiSettings
+import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
+import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
@@ -356,6 +361,8 @@ fun SharedBookReaderScreen(
     var showCacheDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var purifyDraftPattern by remember { mutableStateOf<String?>(null) }
+    var showSmartPurifyScan by remember { mutableStateOf(false) }
+    var smartPurifyAiPrompt by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
     var showExitAddShelfDialog by remember { mutableStateOf(false) }
     var showConfirmRemoveLocal by remember { mutableStateOf(false) }
     var resplittingLocal by remember { mutableStateOf(false) }
@@ -1626,6 +1633,20 @@ fun SharedBookReaderScreen(
                                                     purifyDraftPattern = ""
                                                 },
                                             )
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.ai_purify_scan_action),
+                                                icon = SharedIcons.Outlined.AutoAwesome,
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    val cfg = graph.aiSettings.config.value
+                                                    val reason = sharedAiRequirementReason(cfg, featureEnabled = cfg.smartPurifyEnabled)
+                                                    if (reason != null) {
+                                                        smartPurifyAiPrompt = reason
+                                                    } else if (displayedChapter != null) {
+                                                        showSmartPurifyScan = true
+                                                    }
+                                                },
+                                            )
                                             if (isDesktopReader) {
                                                 SharedMenuItem(
                                                     text = stringResource(
@@ -1765,6 +1786,16 @@ fun SharedBookReaderScreen(
                                         panelMode = ReaderPanelMode.None
                                         purifyDraftPattern = ""
                                     },
+                                    onScanChapterPurify = {
+                                        panelMode = ReaderPanelMode.None
+                                        val cfg = graph.aiSettings.config.value
+                                        val reason = sharedAiRequirementReason(cfg, featureEnabled = cfg.smartPurifyEnabled)
+                                        if (reason != null) {
+                                            smartPurifyAiPrompt = reason
+                                        } else if (displayedChapter != null) {
+                                            showSmartPurifyScan = true
+                                        }
+                                    },
                                     onClose = { panelMode = ReaderPanelMode.None },
                                 )
                                 ReaderPanelMode.ReadAloud -> ReaderReadAloudInspectorContent(
@@ -1840,6 +1871,16 @@ fun SharedBookReaderScreen(
                                         onOpenPurifyManager = {
                                             panelMode = ReaderPanelMode.None
                                             purifyDraftPattern = ""
+                                        },
+                                        onScanChapterPurify = {
+                                            panelMode = ReaderPanelMode.None
+                                            val cfg = graph.aiSettings.config.value
+                                            val reason = sharedAiRequirementReason(cfg, featureEnabled = cfg.smartPurifyEnabled)
+                                            if (reason != null) {
+                                                smartPurifyAiPrompt = reason
+                                            } else if (displayedChapter != null) {
+                                                showSmartPurifyScan = true
+                                            }
                                         },
                                         onClose = { panelMode = ReaderPanelMode.None },
                                     )
@@ -2146,15 +2187,54 @@ fun SharedBookReaderScreen(
     }
 
     purifyDraftPattern?.let { initialPat ->
+        val activeChapterObj = displayedChapter?.let { chapters.getOrNull(it.index) }
+        val activeChapterRaw = displayedChapter?.paragraphs?.joinToString("\n")
         ReaderQuickPurifyDialog(
             bookName = book.name,
             initialPattern = initialPat,
+            graph = graph,
+            book = book,
+            chapter = activeChapterObj,
+            rawChapterBody = activeChapterRaw,
+            onOpenAiSettings = onOpenAiSettings,
             onSave = { rule ->
                 graph.books.savePurifyRule(rule)
                 graph.books.setPurificationEnabled(true)
                 reloadNonce++
             },
             onDismiss = { purifyDraftPattern = null },
+        )
+    }
+
+    if (showSmartPurifyScan) {
+        val activeChapterObj = displayedChapter?.let { chapters.getOrNull(it.index) }
+        val activeChapterRaw = displayedChapter?.paragraphs?.joinToString("\n").orEmpty()
+        if (activeChapterObj != null && activeChapterRaw.isNotBlank()) {
+            ReaderSmartPurifyScanDialog(
+                graph = graph,
+                book = book,
+                chapter = activeChapterObj,
+                rawChapterBody = activeChapterRaw,
+                onImportRules = { rules ->
+                    rules.forEach { graph.books.savePurifyRule(it) }
+                    if (rules.isNotEmpty()) {
+                        graph.books.setPurificationEnabled(true)
+                        reloadNonce++
+                    }
+                },
+                onDismiss = { showSmartPurifyScan = false },
+            )
+        } else {
+            showSmartPurifyScan = false
+        }
+    }
+
+    smartPurifyAiPrompt?.let { reason ->
+        SharedAiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(Res.string.ai_purify_scan_action),
+            onDismiss = { smartPurifyAiPrompt = null },
+            onOpenSettings = onOpenAiSettings ?: LocalSharedOpenAiSettings.current,
         )
     }
 

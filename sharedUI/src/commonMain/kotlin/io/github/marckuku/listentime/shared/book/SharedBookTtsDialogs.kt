@@ -151,7 +151,11 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_title
 import io.github.marckuku.listentime.shared.generated.resources.purify_delete
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_manage
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_manage_all
+import io.github.marckuku.listentime.shared.ui.LocalSharedOpenAiSettings
+import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
+import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -1828,7 +1832,8 @@ fun SharedBookTtsManagerDialog(
         ).take(CastPreviewChipLimit)
     }
 
-    val multiRoleActive = aiConfig.isConfigured && aiConfig.multiRoleEnabled
+    val aiReason = sharedAiRequirementReason(aiConfig)
+    val multiRoleActive = aiReason == null && aiConfig.multiRoleEnabled
     val hasLinkedSources = remember(httpSources) { httpSources.any { it.hasImportUrl() } }
     var view by rememberSaveable { mutableStateOf(TtsManagerView.ModeHome) }
     var singleEngineTab by rememberSaveable {
@@ -1838,7 +1843,7 @@ fun SharedBookTtsManagerDialog(
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var refreshingLinked by remember { mutableStateOf(false) }
 
-    var showAiRequiredDialog by remember { mutableStateOf(false) }
+    var aiPromptReason by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
     var editingPoolSlot by remember { mutableStateOf<SharedVoicePoolSlot?>(null) }
     var loginConfigSource by remember { mutableStateOf<HttpTtsSource?>(null) }
     var speakerPickerSource by remember { mutableStateOf<HttpTtsSource?>(null) }
@@ -2211,8 +2216,8 @@ fun SharedBookTtsManagerDialog(
                                 selected = if (multiRoleActive) 1 else 0,
                                 onSelect = { idx ->
                                     val wantMulti = idx == 1
-                                    if (wantMulti && !aiConfig.isConfigured) {
-                                        showAiRequiredDialog = true
+                                    if (wantMulti && aiReason != null) {
+                                        aiPromptReason = aiReason
                                     } else if (wantMulti != multiRoleActive) {
                                         graph.aiSettings.update { it.copy(multiRoleEnabled = wantMulti) }
                                         narration.refreshMultiRoleBindings(requeue = true)
@@ -2494,38 +2499,13 @@ fun SharedBookTtsManagerDialog(
         confirmButton = {},
     )
 
-    if (showAiRequiredDialog) {
-        XmAlertDialog(
-            onDismissRequest = { showAiRequiredDialog = false },
-            title = { Text(stringResource(Res.string.ai_required_title_unconfigured)) },
-            text = {
-                Text(
-                    stringResource(
-                        Res.string.ai_required_msg_unconfigured,
-                        stringResource(Res.string.ai_multi_role_title),
-                    ),
-                )
-            },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    neutral = true,
-                    onClick = { showAiRequiredDialog = false },
-                )
-            },
-            confirmButton = {
-                if (onOpenAiSettings != null) {
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.ai_required_go_configure),
-                        primary = true,
-                        onClick = {
-                            showAiRequiredDialog = false
-                            onDismiss()
-                            onOpenAiSettings()
-                        },
-                    )
-                }
-            },
+    aiPromptReason?.let { reason ->
+        SharedAiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(Res.string.ai_multi_role_title),
+            onDismiss = { aiPromptReason = null },
+            onBeforeNavigate = onDismiss,
+            onOpenSettings = onOpenAiSettings ?: LocalSharedOpenAiSettings.current,
         )
     }
 

@@ -135,6 +135,15 @@ data class SharedPurifyRule(
     val isRegex: Boolean = true,
 )
 
+/** Verified AI-generated cleanup rule candidate (mirrors `SmartPurifyEngine.CandidatePurifyRule`). */
+data class SharedSmartPurifyCandidate(
+    val rule: SharedPurifyRule,
+    val hitCount: Int,
+    val sampleMatch: String,
+    val previewBefore: String,
+    val previewAfter: String,
+)
+
 enum class SharedBookCacheStatus {
     Running,
     Paused,
@@ -415,6 +424,21 @@ interface SharedBookGateway {
     fun deletePurifyRule(id: Long)
     fun importPurifyRules(rawJson: String): Int = 0
     fun exportPurifyRules(): String = "[]"
+
+    /** AI-powered generalization of a selected ad/watermark snippet into a locally verified regex rule. */
+    suspend fun smartGeneralizePurifyRule(
+        book: Book,
+        chapter: BookChapter,
+        rawChapterBody: String,
+        selectedText: String,
+    ): Result<SharedSmartPurifyCandidate> = Result.failure(UnsupportedOperationException("unsupported"))
+
+    /** AI-powered scan of a chapter for ads/watermarks, returning locally verified candidate rules. */
+    suspend fun smartScanChapterPurify(
+        book: Book,
+        chapter: BookChapter,
+        rawChapterBody: String,
+    ): Result<List<SharedSmartPurifyCandidate>> = Result.failure(UnsupportedOperationException("unsupported"))
 
     suspend fun synthesizeHttpTts(
         source: HttpTtsSource,

@@ -6,10 +6,13 @@ import io.github.marckuku.listentime.core.book.BookCacheStatus
 import io.github.marckuku.listentime.core.book.BookExportFormat
 import io.github.marckuku.listentime.core.book.BookExporter
 import io.github.marckuku.listentime.core.book.BookManager
+import io.github.marckuku.listentime.core.book.ProcessedChapter
 import io.github.marckuku.listentime.core.book.RssReader
 import io.github.marckuku.listentime.core.book.SourceImport
 import io.github.marckuku.listentime.core.book.SourceKind
 import io.github.marckuku.listentime.core.book.SourceLink
+import io.github.marckuku.listentime.core.book.ai.CandidatePurifyRule
+import io.github.marckuku.listentime.core.book.ai.SmartPurifyEngine
 import io.github.marckuku.listentime.core.book.engine.HttpTtsLoginUiEngine
 import io.github.marckuku.listentime.core.book.engine.HttpTtsSynthesizer
 import io.github.marckuku.listentime.core.book.engine.LoginUiRow
@@ -975,6 +978,68 @@ class JvmSharedBookGateway(
 
     override fun exportPurifyRules(): String =
         io.github.marckuku.listentime.core.book.store.ReplaceRuleStore.export(manager.replaceRules.state.value.rules)
+
+    private fun CandidatePurifyRule.toShared(): SharedSmartPurifyCandidate = SharedSmartPurifyCandidate(
+        rule = SharedPurifyRule(
+            id = rule.id,
+            name = rule.name,
+            pattern = rule.pattern,
+            replacement = rule.replacement,
+            scope = rule.scope,
+            isEnabled = rule.isEnabled,
+            isRegex = rule.isRegex,
+        ),
+        hitCount = hitCount,
+        sampleMatch = sampleMatch,
+        previewBefore = preview.original,
+        previewAfter = preview.text,
+    )
+
+    override suspend fun smartGeneralizePurifyRule(
+        book: Book,
+        chapter: BookChapter,
+        rawChapterBody: String,
+        selectedText: String,
+    ): Result<SharedSmartPurifyCandidate> = withContext(Dispatchers.IO) {
+        val client = manager.aiClient ?: return@withContext Result.failure(IllegalStateException("ai_unconfigured"))
+        val baseConfig = manager.replaceRules.state.value
+        val originalBody = runCatching { manager.readCachedChapterContent(book.bookUrl, chapter) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: rawChapterBody
+        val processed = manager.contentProcessor.process(book, chapter, originalBody, baseConfig)
+        SmartPurifyEngine.generalizeSelection(
+            client = client,
+            processor = manager.contentProcessor,
+            book = book,
+            chapter = chapter,
+            content = processed,
+            selectedText = selectedText,
+            baseConfig = baseConfig,
+        ).map { it.toShared() }
+    }
+
+    override suspend fun smartScanChapterPurify(
+        book: Book,
+        chapter: BookChapter,
+        rawChapterBody: String,
+    ): Result<List<SharedSmartPurifyCandidate>> = withContext(Dispatchers.IO) {
+        val client = manager.aiClient ?: return@withContext Result.failure(IllegalStateException("ai_unconfigured"))
+        val baseConfig = manager.replaceRules.state.value
+        val originalBody = runCatching { manager.readCachedChapterContent(book.bookUrl, chapter) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: rawChapterBody
+        val processed = manager.contentProcessor.process(book, chapter, originalBody, baseConfig)
+        SmartPurifyEngine.scanChapter(
+            client = client,
+            processor = manager.contentProcessor,
+            book = book,
+            chapter = chapter,
+            content = processed,
+            baseConfig = baseConfig,
+        ).map { list -> list.map { it.toShared() } }
+    }
 
     override suspend fun synthesizeHttpTts(
         source: HttpTtsSource,

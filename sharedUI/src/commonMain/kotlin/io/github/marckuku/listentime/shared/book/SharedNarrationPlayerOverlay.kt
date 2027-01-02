@@ -595,9 +595,17 @@ fun SharedNarrationPlayerOverlay(
     }
 
     if (showPurifyDialog) {
+        val currentBook = narration.currentBook()
+        val currentChapter = narration.currentChapters().getOrNull(state.chapterIndex)
+        val currentBody = state.paragraphs.joinToString("\n").takeIf { it.isNotBlank() }
         ReaderQuickPurifyDialog(
             bookName = state.bookName,
             initialPattern = "",
+            graph = graph,
+            book = currentBook,
+            chapter = currentChapter,
+            rawChapterBody = currentBody,
+            onOpenAiSettings = onOpenAiSettings,
             onSave = { rule -> graph.books.savePurifyRule(rule) },
             onDismiss = { showPurifyDialog = false },
         )

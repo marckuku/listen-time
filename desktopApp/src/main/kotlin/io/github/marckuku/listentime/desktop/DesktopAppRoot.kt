@@ -235,6 +235,7 @@ import io.github.marckuku.listentime.shared.settings.SharedListenSettingsPanel
 import io.github.marckuku.listentime.shared.settings.SharedMusicSettingsPanel
 import io.github.marckuku.listentime.shared.settings.SharedThemeMode
 import io.github.marckuku.listentime.shared.settings.sharedAiSummaryText
+import io.github.marckuku.listentime.shared.ui.LocalSharedOpenAiSettings
 import io.github.marckuku.listentime.shared.ui.LocalSharedPlaybackRunning
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.LocalSharedTextInputFocusTracker
@@ -423,6 +424,13 @@ fun WindowScope.DesktopAppRoot(
             LocalSharedTextInputFocusTracker provides focusTracker,
             LocalSharedBackDispatcher provides backDispatcher,
             LocalSharedPlaybackRunning provides (nowPlaying.isPlaying || (narrationState.active && narrationState.speaking && !narrationState.paused)),
+            LocalSharedOpenAiSettings provides {
+                onCloseReader()
+                showNarrationOverlay = false
+                onShowPlayerOverlay(false)
+                onSelectTab(DesktopTab.Me)
+                onSelectMeSection(DesktopMeSection.Ai)
+            },
         ) {
             val focusManager = LocalFocusManager.current
             LaunchedEffect(clearFocusNonce) {
@@ -1714,6 +1722,7 @@ private fun DesktopMePane(
     var compactShowingDetail by remember { mutableStateOf(false) }
     var showModulesDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var openBookTtsRequestId by remember { mutableStateOf(0) }
 
     SharedBackHandler(enabled = !spec.isDualPane && compactShowingDetail) {
         compactShowingDetail = false
@@ -2036,6 +2045,7 @@ private fun DesktopMePane(
                         narration = bookNarration,
                         onRequestImportSourceFile = onRequestImportBookSourceFile,
                         onShowMessage = onShowSnackbar,
+                        openTtsRequestId = openBookTtsRequestId,
                     )
                 }
                 DesktopMeSection.Downloads -> {
@@ -2051,7 +2061,14 @@ private fun DesktopMePane(
                     )
                 }
                 DesktopMeSection.Ai -> {
-                    SharedAiSettingsPanel(graph = graph)
+                    SharedAiSettingsPanel(
+                        graph = graph,
+                        onOpenVoicePool = if (SharedContentModule.Book in contentModules.enabled) ({
+                            openBookTtsRequestId++
+                            openSection(DesktopMeSection.Book)
+                        }) else null,
+                        onEnabledChanged = { bookNarration.refreshMultiRoleBindings(requeue = true) },
+                    )
                 }
                 DesktopMeSection.Desktop -> {
                     Column(

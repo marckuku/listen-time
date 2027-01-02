@@ -212,6 +212,7 @@ fun SharedBookSettingsPanel(
     narration: SharedBookNarrationCoordinator? = null,
     onRequestImportSourceFile: (() -> Unit)? = null,
     onShowMessage: ((String) -> Unit)? = null,
+    openTtsRequestId: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val sources by graph.books.sources.collectAsState()
@@ -229,6 +230,13 @@ fun SharedBookSettingsPanel(
     val slideSpec = rememberSharedPageSlideSpec()
 
     var subPage by rememberSaveable { mutableStateOf(BookSettingsSubPage.Overview) }
+    var lastHandledTtsRequest by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(openTtsRequestId) {
+        if (openTtsRequestId > lastHandledTtsRequest) {
+            lastHandledTtsRequest = openTtsRequestId
+            subPage = BookSettingsSubPage.Tts
+        }
+    }
     var cacheBytes by remember { mutableLongStateOf(0L) }
     var showTypographyDialog by rememberSaveable { mutableStateOf(false) }
     var showAnimDialog by rememberSaveable { mutableStateOf(false) }

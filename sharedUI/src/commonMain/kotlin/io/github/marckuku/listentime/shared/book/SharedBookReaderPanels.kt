@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -194,7 +195,17 @@ import io.github.marckuku.listentime.shared.generated.resources.listen_empty_boo
 import io.github.marckuku.listentime.shared.generated.resources.book_toc_refresh
 import io.github.marckuku.listentime.shared.generated.resources.narration_highlight
 import io.github.marckuku.listentime.shared.generated.resources.player_bookmarks
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_generalize
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_generalize_failed
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_generalizing
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_import_count
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_restore_literal
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_scan_action
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_scan_clean
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_scan_failed
+import io.github.marckuku.listentime.shared.generated.resources.ai_purify_scan_title
 import io.github.marckuku.listentime.shared.generated.resources.purify_edit
+import io.github.marckuku.listentime.shared.generated.resources.purify_hits
 import io.github.marckuku.listentime.shared.generated.resources.purify_name
 import io.github.marckuku.listentime.shared.generated.resources.purify_new
 import io.github.marckuku.listentime.shared.generated.resources.purify_pattern
@@ -203,7 +214,11 @@ import io.github.marckuku.listentime.shared.generated.resources.purify_replaceme
 import io.github.marckuku.listentime.shared.generated.resources.purify_scope
 import io.github.marckuku.listentime.shared.generated.resources.purify_scope_hint
 import io.github.marckuku.listentime.shared.generated.resources.purify_title
+import io.github.marckuku.listentime.shared.ui.LocalSharedOpenAiSettings
+import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
+import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedScrollingTabs
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -624,6 +639,7 @@ internal fun ReaderSettingsInspectorContent(
     purificationEnabled: Boolean,
     isDesktopInspector: Boolean,
     onOpenPurifyManager: () -> Unit,
+    onScanChapterPurify: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(ReaderSettingsTab.Style) }
@@ -1158,8 +1174,17 @@ internal fun ReaderSettingsInspectorContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = onOpenPurifyManager) {
-                            Text(stringResource(Res.string.purify_title))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = onOpenPurifyManager) {
+                                Text(stringResource(Res.string.purify_title))
+                            }
+                            if (onScanChapterPurify != null) {
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.ai_purify_scan_action),
+                                    trailingIcon = SharedIcons.Outlined.AutoAwesome,
+                                    onClick = onScanChapterPurify,
+                                )
+                            }
                         }
                         TextButton(
                             onClick = {
@@ -1834,6 +1859,10 @@ internal fun ReaderReadAloudInspectorContent(
             }
         }
 
+        val multiRoleAiReason = sharedAiRequirementReason(aiConfig)
+        val multiRoleActive = multiRoleAiReason == null && aiConfig.multiRoleEnabled
+        var multiRoleAiPrompt by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
+
         ReaderInspectorSectionCard {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1848,10 +1877,14 @@ internal fun ReaderReadAloudInspectorContent(
                     )
                 }
                 SharedXmSwitch(
-                    checked = aiConfig.multiRoleEnabled,
+                    checked = multiRoleActive,
                     onCheckedChange = { enabled ->
-                        graph.aiSettings.update { it.copy(multiRoleEnabled = enabled) }
-                        narration.refreshMultiRoleBindings(requeue = true)
+                        if (enabled && multiRoleAiReason != null) {
+                            multiRoleAiPrompt = multiRoleAiReason
+                        } else {
+                            graph.aiSettings.update { it.copy(multiRoleEnabled = enabled) }
+                            narration.refreshMultiRoleBindings(requeue = true)
+                        }
                     },
                 )
             }
@@ -1872,6 +1905,15 @@ internal fun ReaderReadAloudInspectorContent(
                 )
                 SharedXmSwitch(checked = settings.ttsAutoNextChapter, onCheckedChange = narration::setAutoNextChapter)
             }
+        }
+        multiRoleAiPrompt?.let { reason ->
+            SharedAiRequiredDialog(
+                reason = reason,
+                featureName = stringResource(Res.string.ai_multi_role_title),
+                onDismiss = { multiRoleAiPrompt = null },
+                onBeforeNavigate = onClose,
+                onOpenSettings = onOpenAiSettings ?: LocalSharedOpenAiSettings.current,
+            )
         }
     }
 
@@ -1901,12 +1943,29 @@ internal fun ReaderQuickPurifyDialog(
     initialPattern: String,
     onSave: (SharedPurifyRule) -> Unit,
     onDismiss: () -> Unit,
+    graph: AppGraph? = null,
+    book: Book? = null,
+    chapter: BookChapter? = null,
+    rawChapterBody: String? = null,
+    onOpenAiSettings: (() -> Unit)? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    val aiConfig = graph?.aiSettings?.config?.collectAsState()?.value
+    val smartGenReason = sharedAiRequirementReason(aiConfig, featureEnabled = aiConfig?.smartPurifyEnabled == true)
+    val hasChapterContext = graph != null && book != null && chapter != null && !rawChapterBody.isNullOrBlank()
+
     var name by remember(initialPattern) { mutableStateOf(initialPattern.take(24)) }
     var pattern by remember(initialPattern) { mutableStateOf(initialPattern) }
     var replacement by remember(initialPattern) { mutableStateOf("") }
     var scopeText by remember(bookName) { mutableStateOf(bookName) }
     var isRegex by remember(initialPattern) { mutableStateOf(false) }
+
+    var generalizing by remember(initialPattern) { mutableStateOf(false) }
+    var preGeneralizeSnapshot by remember(initialPattern) { mutableStateOf<SharedPurifyRule?>(null) }
+    var smartResult by remember(initialPattern) { mutableStateOf<SharedSmartPurifyCandidate?>(null) }
+    var smartError by remember(initialPattern) { mutableStateOf(false) }
+    var promptGenReason by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
+
     val patternValid = pattern.isNotEmpty() && (!isRegex || runCatching { Regex(pattern) }.isSuccess)
 
     XmAlertDialog(
@@ -1923,13 +1982,132 @@ internal fun ReaderQuickPurifyDialog(
                     label = stringResource(Res.string.purify_name),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (hasChapterContext) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.purify_pattern),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (generalizing) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = stringResource(Res.string.ai_purify_generalizing),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else if (preGeneralizeSnapshot != null) {
+                            SharedSettingsPillButton(
+                                label = stringResource(Res.string.ai_purify_restore_literal),
+                                neutral = true,
+                                onClick = {
+                                    preGeneralizeSnapshot?.let { snap ->
+                                        name = snap.name
+                                        pattern = snap.pattern
+                                        replacement = snap.replacement
+                                        scopeText = snap.scope.orEmpty()
+                                        isRegex = snap.isRegex
+                                    }
+                                    preGeneralizeSnapshot = null
+                                    smartResult = null
+                                    smartError = false
+                                },
+                            )
+                        } else {
+                            SharedSettingsPillButton(
+                                label = stringResource(Res.string.ai_purify_generalize),
+                                trailingIcon = SharedIcons.Outlined.AutoAwesome,
+                                enabled = smartGenReason != null || pattern.isNotBlank(),
+                                onClick = {
+                                    if (smartGenReason != null) {
+                                        promptGenReason = smartGenReason
+                                        return@SharedSettingsPillButton
+                                    }
+                                    val g = graph ?: return@SharedSettingsPillButton
+                                    val b = book ?: return@SharedSettingsPillButton
+                                    val c = chapter ?: return@SharedSettingsPillButton
+                                    val body = rawChapterBody ?: return@SharedSettingsPillButton
+                                    val snap = SharedPurifyRule(
+                                        name = name,
+                                        pattern = pattern,
+                                        replacement = replacement,
+                                        scope = scopeText,
+                                        isRegex = isRegex,
+                                    )
+                                    generalizing = true
+                                    smartError = false
+                                    scope.launch {
+                                        val res = g.books.smartGeneralizePurifyRule(b, c, body, snap.pattern)
+                                        generalizing = false
+                                        res.onSuccess { verified ->
+                                            preGeneralizeSnapshot = snap
+                                            smartResult = verified
+                                            name = verified.rule.name
+                                            pattern = verified.rule.pattern
+                                            replacement = verified.rule.replacement
+                                            scopeText = verified.rule.scope.orEmpty()
+                                            isRegex = verified.rule.isRegex
+                                        }.onFailure {
+                                            smartError = true
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
                 SharedXmTextField(
                     value = pattern,
-                    onValueChange = { pattern = it },
-                    label = stringResource(Res.string.purify_pattern),
+                    onValueChange = { pattern = it; smartError = false },
+                    label = if (hasChapterContext) null else stringResource(Res.string.purify_pattern),
+                    placeholder = if (hasChapterContext) stringResource(Res.string.purify_pattern) else null,
                     isError = pattern.isNotEmpty() && !patternValid,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (smartError) {
+                    Text(
+                        text = stringResource(Res.string.ai_purify_generalize_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                smartResult?.let { verified ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.purify_hits, verified.hitCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (verified.sampleMatch.isNotBlank()) {
+                                Text(
+                                    text = verified.sampleMatch,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
                 SharedXmTextField(
                     value = replacement,
                     onValueChange = { replacement = it },
@@ -1964,7 +2142,7 @@ internal fun ReaderQuickPurifyDialog(
             SharedSettingsPillButton(
                 label = stringResource(Res.string.action_confirm),
                 primary = true,
-                enabled = patternValid,
+                enabled = patternValid && !generalizing,
                 onClick = {
                     onSave(
                         SharedPurifyRule(
@@ -1979,6 +2157,179 @@ internal fun ReaderQuickPurifyDialog(
                     onDismiss()
                 },
             )
+        },
+    )
+
+    promptGenReason?.let { reason ->
+        SharedAiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(Res.string.ai_purify_generalize),
+            onDismiss = { promptGenReason = null },
+            onBeforeNavigate = onDismiss,
+            onOpenSettings = onOpenAiSettings ?: LocalSharedOpenAiSettings.current,
+        )
+    }
+}
+
+@Composable
+internal fun ReaderSmartPurifyScanDialog(
+    graph: AppGraph,
+    book: Book,
+    chapter: BookChapter,
+    rawChapterBody: String,
+    onImportRules: (List<SharedPurifyRule>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var loading by remember(book.bookUrl, chapter.url) { mutableStateOf(true) }
+    var failed by remember(book.bookUrl, chapter.url) { mutableStateOf(false) }
+    var candidates by remember(book.bookUrl, chapter.url) { mutableStateOf<List<SharedSmartPurifyCandidate>>(emptyList()) }
+    var selectedIds by remember(book.bookUrl, chapter.url) { mutableStateOf<Set<Long>>(emptySet()) }
+    var attempt by remember(book.bookUrl, chapter.url) { mutableIntStateOf(0) }
+
+    LaunchedEffect(book.bookUrl, chapter.url, attempt) {
+        loading = true
+        failed = false
+        val res = graph.books.smartScanChapterPurify(book, chapter, rawChapterBody)
+        loading = false
+        res.onSuccess { list ->
+            candidates = list
+            selectedIds = list.mapTo(linkedSetOf()) { it.rule.id }
+        }.onFailure {
+            failed = true
+        }
+    }
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.ai_purify_scan_title)) },
+        text = {
+            when {
+                loading -> Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(Res.string.ai_purify_generalizing),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                failed -> Text(
+                    text = stringResource(Res.string.ai_purify_scan_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                candidates.isEmpty() -> Text(
+                    text = stringResource(Res.string.ai_purify_scan_clean),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    val scanListState = rememberLazyListState()
+                    LazyColumn(
+                        state = scanListState,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).xmVerticalScrollbar(scanListState),
+                        contentPadding = PaddingValues(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(candidates, key = { it.rule.id }) { item ->
+                            val checked = item.rule.id in selectedIds
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (checked) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .sharedQuietClickable {
+                                        selectedIds = if (checked) selectedIds - item.rule.id else selectedIds + item.rule.id
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Checkbox(checked = checked, onCheckedChange = null)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = item.rule.name.ifBlank { item.rule.pattern.take(24) },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = stringResource(Res.string.purify_hits, item.hitCount),
+                                                style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                        Text(
+                                            text = item.rule.pattern,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (item.sampleMatch.isNotBlank()) {
+                                            Text(
+                                                text = item.sampleMatch,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_cancel),
+                neutral = true,
+                onClick = onDismiss,
+            )
+        },
+        confirmButton = {
+            when {
+                failed -> SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_confirm),
+                    primary = true,
+                    onClick = { attempt++ },
+                )
+                candidates.isNotEmpty() -> SharedSettingsPillButton(
+                    label = stringResource(Res.string.ai_purify_import_count, selectedIds.size),
+                    primary = true,
+                    enabled = selectedIds.isNotEmpty(),
+                    onClick = {
+                        val picked = candidates.filter { it.rule.id in selectedIds }.map { it.rule }
+                        onImportRules(picked)
+                        onDismiss()
+                    },
+                )
+                else -> SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_confirm),
+                    primary = true,
+                    enabled = !loading,
+                    onClick = onDismiss,
+                )
+            }
         },
     )
 }

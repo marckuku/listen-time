@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.ai.AiConfig
 import io.github.marckuku.listentime.core.ai.AiProviderType
 import io.github.marckuku.listentime.core.ai.AiThinkingOffMode
+import io.github.marckuku.listentime.core.book.narration.ExtraVoiceMode
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
@@ -54,6 +55,7 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_api_key_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_asr_auto_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_asr_auto_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_base_url_label
+import io.github.marckuku.listentime.shared.generated.resources.ai_base_url_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_field_unset
 import io.github.marckuku.listentime.shared.generated.resources.ai_master_enable_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_master_enable_title
@@ -64,8 +66,6 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_models_empty
 import io.github.marckuku.listentime.shared.generated.resources.ai_models_fetch_failed
 import io.github.marckuku.listentime.shared.generated.resources.ai_models_fetch_failed_detail
 import io.github.marckuku.listentime.shared.generated.resources.ai_models_fetched_count
-import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_hint
-import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_provider_anthropic
 import io.github.marckuku.listentime.shared.generated.resources.ai_provider_openai
 import io.github.marckuku.listentime.shared.generated.resources.ai_provider_title
@@ -104,6 +104,11 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_off_
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_summary_off
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_summary_on
 import io.github.marckuku.listentime.shared.generated.resources.ai_thinking_title
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_split_short
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_unified_short
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_empty_summary
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_summary
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_title
 import io.github.marckuku.listentime.shared.generated.resources.settings_ai_service
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
@@ -153,9 +158,33 @@ fun sharedAiSummaryText(config: AiConfig): String = when {
 fun SharedAiSettingsPanel(
     graph: AppGraph,
     modifier: Modifier = Modifier,
+    onOpenVoicePool: (() -> Unit)? = null,
+    onEnabledChanged: (Boolean) -> Unit = {},
 ) {
     val config by graph.aiSettings.config.collectAsState()
+    val voicePool by graph.books.voicePool.collectAsState()
     val scope = rememberCoroutineScope()
+
+    val splitExtra = voicePool.extraVoiceMode == ExtraVoiceMode.SplitByGender
+    val configuredPoolCount = remember(voicePool, splitExtra) {
+        (if (voicePool.narrator != null) 1 else 0) +
+            voicePool.maleMainVoices.size +
+            voicePool.femaleMainVoices.size +
+            if (splitExtra) {
+                (if (voicePool.maleExtraVoice != null) 1 else 0) +
+                    (if (voicePool.femaleExtraVoice != null) 1 else 0)
+            } else {
+                if (voicePool.unifiedExtraVoice != null) 1 else 0
+            }
+    }
+    val extraModeLabel = stringResource(
+        if (splitExtra) Res.string.ai_voice_extra_split_short else Res.string.ai_voice_extra_unified_short,
+    )
+    val voicePoolSummary = if (configuredPoolCount > 0) {
+        stringResource(Res.string.ai_voice_pool_summary, configuredPoolCount, extraModeLabel)
+    } else {
+        stringResource(Res.string.ai_voice_pool_empty_summary, extraModeLabel)
+    }
 
     var showProviderDialog by rememberSaveable { mutableStateOf(false) }
     var showUrlDialog by rememberSaveable { mutableStateOf(false) }
@@ -204,20 +233,20 @@ fun SharedAiSettingsPanel(
 
     fun triggerConnectionTest() {
         if (testing || !config.hasValidConnection) return
-        val snapshotProvider = config.provider
-        val snapshotUrl = config.effectiveBaseUrl
-        val snapshotModel = config.effectiveModel
-        val snapshotKey = config.apiKey
+        val snapshot = config
         scope.launch {
             testing = true
             resetTestFeedback()
-            val res = graph.aiClient.testConnection()
+            val res = graph.aiClient.testConnection(snapshot)
             testing = false
             val latest = graph.aiSettings.config.value
-            val sameTarget = latest.provider == snapshotProvider &&
-                latest.effectiveBaseUrl == snapshotUrl &&
-                latest.effectiveModel == snapshotModel &&
-                latest.apiKey == snapshotKey
+            val sameTarget = latest.provider == snapshot.provider &&
+                latest.effectiveBaseUrl == snapshot.effectiveBaseUrl &&
+                latest.effectiveModel == snapshot.effectiveModel &&
+                latest.apiKey.trim() == snapshot.apiKey.trim() &&
+                latest.thinkingEnabled == snapshot.thinkingEnabled &&
+                latest.effectiveThinkingOffMode == snapshot.effectiveThinkingOffMode &&
+                latest.thinkingCustomJson.trim() == snapshot.thinkingCustomJson.trim()
             if (!sameTarget) return@launch
             res.fold(
                 onSuccess = { outcome ->
@@ -251,11 +280,15 @@ fun SharedAiSettingsPanel(
                 SharedSplicedSettingsRow(
                     shape = shape,
                     icon = SharedIcons.Outlined.AutoAwesome,
-                    tone = SharedSettingsTone.Book,
+                    tone = SharedSettingsTone.Listen,
                     title = stringResource(Res.string.ai_master_enable_title),
                     supporting = stringResource(Res.string.ai_master_enable_hint),
                     checked = config.enabled,
-                    onClick = { graph.aiSettings.update { it.copy(enabled = !it.enabled) } },
+                    onClick = {
+                        val next = !config.enabled
+                        graph.aiSettings.update { it.copy(enabled = next) }
+                        onEnabledChanged(next)
+                    },
                     trailing = {
                         SharedXmSwitch(
                             checked = config.enabled,
@@ -280,7 +313,7 @@ fun SharedAiSettingsPanel(
                     shape = shape,
                     icon = SharedIcons.Outlined.Link,
                     tone = SharedSettingsTone.Neutral,
-                    title = stringResource(Res.string.ai_base_url_label),
+                    title = stringResource(Res.string.ai_base_url_title),
                     supporting = config.effectiveBaseUrl.ifBlank { stringResource(Res.string.ai_field_unset) },
                     showChevron = true,
                     onClick = { showUrlDialog = true },
@@ -327,10 +360,16 @@ fun SharedAiSettingsPanel(
                 )
             }
             item { shape ->
+                val statusTone = when {
+                    testError != null -> SharedSettingsTone.Danger
+                    stillThinkingWarning -> SharedSettingsTone.Book
+                    config.hasValidConnection && config.lastTestLatencyMs != null -> SharedSettingsTone.Listen
+                    else -> SharedSettingsTone.Neutral
+                }
                 SharedSplicedSettingsRow(
                     shape = shape,
                     icon = SharedIcons.Outlined.Sync,
-                    tone = if (testError != null) SharedSettingsTone.Danger else SharedSettingsTone.Listen,
+                    tone = statusTone,
                     title = stringResource(Res.string.ai_status_title),
                     supporting = connSupporting,
                     supportingMaxLines = 3,
@@ -352,6 +391,19 @@ fun SharedAiSettingsPanel(
         }
 
         SharedSplicedSettingsGroup(label = stringResource(Res.string.ai_section_features)) {
+            if (onOpenVoicePool != null) {
+                item { shape ->
+                    SharedSplicedSettingsRow(
+                        shape = shape,
+                        icon = SharedIcons.Outlined.RecordVoiceOver,
+                        tone = SharedSettingsTone.Book,
+                        title = stringResource(Res.string.ai_voice_pool_title),
+                        supporting = voicePoolSummary,
+                        showChevron = true,
+                        onClick = onOpenVoicePool,
+                    )
+                }
+            }
             item { shape ->
                 SharedSplicedSettingsRow(
                     shape = shape,
@@ -381,23 +433,6 @@ fun SharedAiSettingsPanel(
                     trailing = {
                         SharedXmSwitch(
                             checked = config.smartPurifyEnabled,
-                            onCheckedChange = null,
-                        )
-                    },
-                )
-            }
-            item { shape ->
-                SharedSplicedSettingsRow(
-                    shape = shape,
-                    icon = SharedIcons.Outlined.RecordVoiceOver,
-                    tone = SharedSettingsTone.Listen,
-                    title = stringResource(Res.string.ai_multi_role_title),
-                    supporting = stringResource(Res.string.ai_multi_role_hint),
-                    checked = config.multiRoleEnabled,
-                    onClick = { graph.aiSettings.update { it.copy(multiRoleEnabled = !it.multiRoleEnabled) } },
-                    trailing = {
-                        SharedXmSwitch(
-                            checked = config.multiRoleEnabled,
                             onCheckedChange = null,
                         )
                     },
@@ -439,11 +474,12 @@ fun SharedAiSettingsPanel(
         }
         XmAlertDialog(
             onDismissRequest = { showUrlDialog = false },
-            title = { Text(stringResource(Res.string.ai_base_url_label)) },
+            title = { Text(stringResource(Res.string.ai_base_url_title)) },
             text = {
                 SharedXmTextField(
                     value = draft,
                     onValueChange = { draft = it },
+                    label = stringResource(Res.string.ai_base_url_label),
                     placeholder = config.provider.exampleBaseUrl, // ui-text: data
                     imeAction = ImeAction.Done,
                     onImeAction = ::saveUrl,

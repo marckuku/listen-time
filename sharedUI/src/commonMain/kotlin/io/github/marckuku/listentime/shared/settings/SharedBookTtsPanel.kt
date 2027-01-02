@@ -145,8 +145,11 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_system_
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_system_voice
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_system_voice_empty
 import io.github.marckuku.listentime.shared.generated.resources.purify_delete
+import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
+import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
@@ -756,6 +759,9 @@ internal fun SharedBookTtsSubPage(
         }
 
         // 4. AI Multi-role narration + Global Voice Pool
+        val multiRoleAiReason = sharedAiRequirementReason(aiConfig)
+        val multiRoleActive = multiRoleAiReason == null && aiConfig.multiRoleEnabled
+        var multiRoleAiPrompt by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
         SharedSplicedSettingsGroup(label = stringResource(Res.string.ai_voice_pool_title)) {
             item { shape ->
                 SharedSplicedSettingsRow(
@@ -763,23 +769,24 @@ internal fun SharedBookTtsSubPage(
                     icon = SharedIcons.Outlined.AutoAwesome,
                     tone = SharedSettingsTone.Book,
                     title = stringResource(Res.string.ai_multi_role_title),
-                    supporting = if (aiConfig.isConfigured) {
+                    supporting = if (multiRoleAiReason == null) {
                         stringResource(Res.string.ai_multi_role_hint)
                     } else {
                         stringResource(Res.string.book_tts_ai_unconfigured_hint)
                     },
-                    checked = aiConfig.multiRoleEnabled,
+                    checked = multiRoleActive,
                     onClick = {
-                        graph.aiSettings.update { it.copy(multiRoleEnabled = !it.multiRoleEnabled) }
-                        narration?.refreshMultiRoleBindings(requeue = true)
+                        if (!multiRoleActive && multiRoleAiReason != null) {
+                            multiRoleAiPrompt = multiRoleAiReason
+                        } else {
+                            graph.aiSettings.update { it.copy(multiRoleEnabled = !multiRoleActive) }
+                            narration?.refreshMultiRoleBindings(requeue = true)
+                        }
                     },
                     trailing = {
                         SharedXmSwitch(
-                            checked = aiConfig.multiRoleEnabled,
-                            onCheckedChange = { enabled ->
-                                graph.aiSettings.update { it.copy(multiRoleEnabled = enabled) }
-                                narration?.refreshMultiRoleBindings(requeue = true)
-                            },
+                            checked = multiRoleActive,
+                            onCheckedChange = null,
                         )
                     },
                 )
@@ -883,6 +890,13 @@ internal fun SharedBookTtsSubPage(
                     )
                 }
             }
+        }
+        multiRoleAiPrompt?.let { reason ->
+            SharedAiRequiredDialog(
+                reason = reason,
+                featureName = stringResource(Res.string.ai_multi_role_title),
+                onDismiss = { multiRoleAiPrompt = null },
+            )
         }
     }
 

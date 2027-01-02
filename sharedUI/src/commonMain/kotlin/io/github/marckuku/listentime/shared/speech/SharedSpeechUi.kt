@@ -190,9 +190,12 @@ import io.github.marckuku.listentime.shared.playback.SharedPlaybackContent
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackProgress
 import io.github.marckuku.listentime.shared.settings.formatStorageSize
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
+import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
+import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -255,10 +258,10 @@ fun SharedSpeechSettingsSection(
     var cacheBytes by rememberSaveable { mutableLongStateOf(0L) }
     var cacheCount by rememberSaveable { mutableIntStateOf(0) }
     var showClearCache by rememberSaveable { mutableStateOf(false) }
-    var showAiRequired by remember { mutableStateOf(false) }
+    var aiPromptReason by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
 
     SharedBackHandler(enabled = showClearCache) { showClearCache = false }
-    SharedBackHandler(enabled = showAiRequired) { showAiRequired = false }
+    SharedBackHandler(enabled = aiPromptReason != null) { aiPromptReason = null }
 
     LaunchedEffect(showClearCache) {
         if (!showClearCache) {
@@ -281,7 +284,8 @@ fun SharedSpeechSettingsSection(
             )
         }
         item { shape ->
-            val autoRefine = aiConfig.isConfigured && aiConfig.asrRefineAutoEnabled
+            val aiReason = sharedAiRequirementReason(aiConfig)
+            val autoRefine = aiReason == null && aiConfig.asrRefineAutoEnabled
             SharedSplicedSettingsRow(
                 shape = shape,
                 title = stringResource(Res.string.ai_asr_auto_title),
@@ -290,8 +294,8 @@ fun SharedSpeechSettingsSection(
                 supporting = stringResource(Res.string.ai_asr_auto_hint),
                 checked = autoRefine,
                 onClick = {
-                    if (!aiConfig.isConfigured) {
-                        showAiRequired = true
+                    if (aiReason != null) {
+                        aiPromptReason = aiReason
                     } else {
                         graph.aiSettings.update { it.copy(asrRefineAutoEnabled = !it.asrRefineAutoEnabled) }
                     }
@@ -380,18 +384,11 @@ fun SharedSpeechSettingsSection(
         )
     }
 
-    if (showAiRequired) {
-        XmAlertDialog(
-            onDismissRequest = { showAiRequired = false },
-            title = { Text(stringResource(Res.string.ai_required_title_unconfigured)) },
-            text = { Text(stringResource(Res.string.ai_required_msg_unconfigured, stringResource(Res.string.ai_asr_auto_title))) },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
-                    onClick = { showAiRequired = false },
-                )
-            },
+    aiPromptReason?.let { reason ->
+        SharedAiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(Res.string.ai_asr_auto_title),
+            onDismiss = { aiPromptReason = null },
         )
     }
 }
@@ -641,7 +638,7 @@ fun SharedSpeechGlossariesPanel(
                     albumTitle = albumTitle,
                     albumIntro = null,
                     graph = graph,
-                    allowAiExtract = false,
+                    onDismissHostDialog = { editingAlbumId = null },
                 )
             },
             confirmButton = {
@@ -729,6 +726,10 @@ fun SharedLiveTranscriptPanel(
     val allGlossaries by speech.glossaries.collectAsState()
     val glossaryEntries = allGlossaries[albumId]?.entries.orEmpty()
     val aiConfig by graph.aiSettings.config.collectAsState()
+    val autoTranscribe by speech.autoTranscribe.collectAsState()
+    val aiReason = sharedAiRequirementReason(aiConfig)
+    val aiReady = aiReason == null
+    var transcriptAiPrompt by remember(trackId) { mutableStateOf<Pair<SharedAiRequirementReason, String>?>(null) }
 
     fun startManualTranscribe(resetExisting: Boolean = false) {
         preferGenerated = true
@@ -1224,6 +1225,29 @@ fun SharedLiveTranscriptPanel(
     }
 
     if (showSettingsDialog) {
+        val isTranscribing = episodeSpeech is EpisodeTranscriptionState.Running
+        val waitingForAudio = (episodeSpeech as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
+        val canRefineNow = !isTranscribing || waitingForAudio
+        val isRefining = refineState is TranscriptRefineState.Running
+        val autoRefine = aiReady && aiConfig.asrRefineAutoEnabled
+        val refineRunning = refineState as? TranscriptRefineState.Running
+        val refineFailed = refineState as? TranscriptRefineState.Failed
+        val autoRefineFeatureName = stringResource(Res.string.ai_asr_auto_title)
+        val refineFeatureName = stringResource(Res.string.ai_asr_refine_now)
+        val refineSupporting = when {
+            refineRunning != null && refineRunning.refinedCues > 0 && refineRunning.totalCues > 0 -> stringResource(
+                Res.string.ai_asr_refining_progress,
+                refineRunning.refinedCues,
+                refineRunning.totalCues,
+            )
+            refineRunning != null -> stringResource(Res.string.ai_asr_refining)
+            refineFailed != null -> refineFailed.message?.takeIf { it.isNotBlank() }?.let {
+                stringResource(Res.string.ai_asr_refine_failed_detail, it)
+            } ?: stringResource(Res.string.ai_asr_refine_failed)
+            refinedCues.isNotEmpty() -> stringResource(Res.string.ai_asr_refine_done, refinedCues.size)
+            else -> stringResource(Res.string.ai_asr_refine_now_hint)
+        }
+
         XmAlertDialog(
             onDismissRequest = { showSettingsDialog = false },
             title = { Text(stringResource(Res.string.player_transcript_settings)) },
@@ -1256,7 +1280,7 @@ fun SharedLiveTranscriptPanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (episodeSpeech is EpisodeTranscriptionState.Running) {
+                        if (isTranscribing) {
                             SharedSettingsPillButton(
                                 label = stringResource(Res.string.transcript_speech_cancel),
                                 danger = true,
@@ -1265,58 +1289,58 @@ fun SharedLiveTranscriptPanel(
                         } else {
                             SharedSettingsPillButton(
                                 label = stringResource(
-                                    if (displayedCues.isNotEmpty()) Res.string.transcript_speech_retry else Res.string.transcript_speech_start,
+                                    if (rawCues.isNotEmpty()) Res.string.transcript_speech_retry else Res.string.transcript_speech_start,
                                 ),
                                 primary = true,
                                 onClick = {
                                     showSettingsDialog = false
-                                    triggerTranscribe(resetExisting = displayedCues.isNotEmpty())
+                                    triggerTranscribe(resetExisting = rawCues.isNotEmpty())
                                 },
                             )
                         }
-                        if (displayedCues.isNotEmpty() && episodeSpeech !is EpisodeTranscriptionState.Running) {
+                        if (rawCues.isNotEmpty() && !isTranscribing) {
                             SharedSettingsPillButton(
                                 label = stringResource(Res.string.transcript_speech_delete),
                                 danger = true,
                                 onClick = {
                                     speech.deleteTranscript(trackId)
+                                    if (hasOfficial) preferGenerated = false
                                     showSettingsDialog = false
                                 },
                             )
                         }
                     }
 
-                    if (aiConfig.isConfigured && displayedCues.isNotEmpty() && episodeSpeech !is EpisodeTranscriptionState.Running) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = palette.softSurface,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(
-                                            if (hasRefined) Res.string.ai_asr_refine_again else Res.string.ai_asr_refine_now,
-                                        ),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.ai_asr_refine_now_hint),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                                SharedSettingsPillButton(
-                                    label = stringResource(
-                                        if (hasRefined) Res.string.action_retry else Res.string.ai_asr_refine_now,
-                                    ),
-                                    enabled = refineState !is TranscriptRefineState.Running,
-                                    onClick = {
+                    // Auto-transcribe + AI Auto-refine + Manual AI refine (1:1 with Android PlayerTranscriptSettingsSheet)
+                    SharedSplicedSettingsGroup {
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                title = stringResource(Res.string.settings_speech_auto_transcribe),
+                                icon = SharedIcons.Outlined.Sync,
+                                tone = SharedSettingsTone.Neutral,
+                                supporting = stringResource(Res.string.settings_speech_auto_transcribe_hint),
+                                checked = autoTranscribe,
+                                onClick = { speech.setAutoTranscribe(!autoTranscribe) },
+                                trailing = { SharedXmSwitch(checked = autoTranscribe, onCheckedChange = null) },
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                title = stringResource(Res.string.ai_asr_auto_title),
+                                icon = SharedIcons.Outlined.AutoAwesome,
+                                tone = SharedSettingsTone.Book,
+                                supporting = stringResource(Res.string.ai_asr_auto_hint),
+                                checked = autoRefine,
+                                onClick = {
+                                    if (!aiReady) {
+                                        transcriptAiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to autoRefineFeatureName
+                                        return@SharedSplicedSettingsRow
+                                    }
+                                    val nextEnabled = !autoRefine
+                                    graph.aiSettings.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
+                                    if (nextEnabled && rawCues.isNotEmpty() && !hasRefined && canRefineNow && !isRefining) {
                                         preferGenerated = true
                                         preferRefined = true
                                         speech.refineEpisode(
@@ -1325,11 +1349,53 @@ fun SharedLiveTranscriptPanel(
                                             trackId = trackId,
                                             episodeTitle = episode.track.title,
                                             albumIntro = episode.album.intro,
-                                            resetExisting = hasRefined,
+                                            resetExisting = false,
                                         )
-                                        showSettingsDialog = false
-                                    },
-                                )
+                                    }
+                                },
+                                trailing = { SharedXmSwitch(checked = autoRefine, onCheckedChange = null) },
+                            )
+                        }
+                        if (rawCues.isNotEmpty()) {
+                            item { shape ->
+                                if (isRefining) {
+                                    SharedSplicedSettingsRow(
+                                        shape = shape,
+                                        title = stringResource(Res.string.ai_asr_cancel_refine),
+                                        icon = SharedIcons.Outlined.Cancel,
+                                        tone = SharedSettingsTone.Danger,
+                                        supporting = refineSupporting,
+                                        onClick = { speech.cancelRefine(trackId) },
+                                    )
+                                } else {
+                                    SharedSplicedSettingsRow(
+                                        shape = shape,
+                                        title = stringResource(
+                                            if (hasRefined) Res.string.ai_asr_refine_again else Res.string.ai_asr_refine_now,
+                                        ),
+                                        icon = SharedIcons.Outlined.Lyrics,
+                                        tone = SharedSettingsTone.Listen,
+                                        supporting = refineSupporting,
+                                        enabled = !aiReady || canRefineNow,
+                                        onClick = {
+                                            if (!aiReady) {
+                                                transcriptAiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to refineFeatureName
+                                                return@SharedSplicedSettingsRow
+                                            }
+                                            preferGenerated = true
+                                            preferRefined = true
+                                            speech.refineEpisode(
+                                                albumId = albumId,
+                                                albumTitle = albumTitle,
+                                                trackId = trackId,
+                                                episodeTitle = episode.track.title,
+                                                albumIntro = episode.album.intro,
+                                                resetExisting = hasRefined,
+                                            )
+                                            showSettingsDialog = false
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1339,7 +1405,7 @@ fun SharedLiveTranscriptPanel(
                         albumTitle = albumTitle,
                         albumIntro = episode.album.intro,
                         graph = graph,
-                        allowAiExtract = aiConfig.isConfigured,
+                        onDismissHostDialog = { showSettingsDialog = false },
                     )
                 }
             },
@@ -1350,6 +1416,15 @@ fun SharedLiveTranscriptPanel(
                     onClick = { showSettingsDialog = false },
                 )
             },
+        )
+    }
+
+    transcriptAiPrompt?.let { (reason, featureName) ->
+        SharedAiRequiredDialog(
+            reason = reason,
+            featureName = featureName,
+            onDismiss = { transcriptAiPrompt = null },
+            onBeforeNavigate = { showSettingsDialog = false },
         )
     }
 }
@@ -1506,10 +1581,12 @@ private fun SharedAlbumGlossaryEditor(
     albumTitle: String,
     albumIntro: String?,
     graph: AppGraph,
-    allowAiExtract: Boolean,
+    onDismissHostDialog: (() -> Unit)? = null,
 ) {
     val speech = graph.speech
     val scheme = MaterialTheme.colorScheme
+    val aiConfig by graph.aiSettings.config.collectAsState()
+    val aiReason = sharedAiRequirementReason(aiConfig)
     val glossaries by speech.glossaries.collectAsState()
     val extractStates by speech.glossaryExtractStates.collectAsState()
     val entries = glossaries[albumId]?.entries.orEmpty()
@@ -1519,6 +1596,7 @@ private fun SharedAlbumGlossaryEditor(
     var editingEntry by remember(albumId) { mutableStateOf<GlossaryEntry?>(null) }
     var showExtractMenu by remember(albumId) { mutableStateOf(false) }
     var confirmClear by remember(albumId) { mutableStateOf(false) }
+    var aiPromptReason by remember(albumId) { mutableStateOf<SharedAiRequirementReason?>(null) }
 
     fun submitTerms() {
         val trimmed = input.trim()
@@ -1540,14 +1618,20 @@ private fun SharedAlbumGlossaryEditor(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            if (allowAiExtract) {
+            if (albumId.isNotBlank()) {
                 Box {
                     SharedSettingsPillButton(
                         label = stringResource(
                             if (extractState is GlossaryExtractState.Running) Res.string.ai_glossary_extracting else Res.string.ai_glossary_extract_action,
                         ),
                         enabled = extractState !is GlossaryExtractState.Running,
-                        onClick = { showExtractMenu = true },
+                        onClick = {
+                            if (aiReason != null) {
+                                aiPromptReason = aiReason
+                            } else {
+                                showExtractMenu = true
+                            }
+                        },
                     )
                     SharedMenu(expanded = showExtractMenu, onDismissRequest = { showExtractMenu = false }) {
                         SharedMenuItem(
@@ -1587,6 +1671,15 @@ private fun SharedAlbumGlossaryEditor(
                     }
                 }
             }
+        }
+
+        aiPromptReason?.let { reason ->
+            SharedAiRequiredDialog(
+                reason = reason,
+                featureName = stringResource(Res.string.ai_glossary_extract_action),
+                onDismiss = { aiPromptReason = null },
+                onBeforeNavigate = onDismissHostDialog,
+            )
         }
 
         Text(
