@@ -500,7 +500,8 @@ internal fun PlayerSheet(
         if (showQueue && episode != null) {
             PlayerQueueSheet(
                 queue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
-                onLoadMore = playback::loadMoreQueue, onDismiss = { showQueue = false },
+                onLoadMore = playback::loadMoreQueue, onJumpToPage = playback::jumpToQueuePage,
+                onLocateCurrent = playback::locateCurrentInQueue, onDismiss = { showQueue = false },
             )
         }
         if (bookmarkEpisode != null && showBookmarks == bookmarkEpisode) {

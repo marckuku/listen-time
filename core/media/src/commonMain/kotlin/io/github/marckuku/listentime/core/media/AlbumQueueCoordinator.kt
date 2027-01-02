@@ -70,6 +70,9 @@ class AlbumQueueCoordinator(
             hasNext = queue.hasNext(trackId),
             reachedEnd = !queue.hasLaterPage,
             hasEarlier = queue.hasEarlierPage,
+            totalEpisodes = queue.total,
+            firstPage = queue.firstPage,
+            lastPage = queue.lastPage,
         )
     }
 
@@ -82,7 +85,56 @@ class AlbumQueueCoordinator(
             addedCount = added,
             reachedEnd = !queue.hasLaterPage,
             hasEarlier = queue.hasEarlierPage,
+            totalEpisodes = queue.total,
+            firstPage = queue.firstPage,
+            lastPage = queue.lastPage,
         )
+    }
+
+    /**
+     * Jumps the queue browsing window directly to any 1-based [page] (200-episode segment) without interrupting
+     * playback. Adjacent scrolling continues seamlessly from that page, and selecting any row plays it immediately.
+     */
+    fun jumpToPage(
+        page: Int,
+        onApplied: (QueueChoice) -> Unit,
+    ) {
+        if (!canMutate() || queueWork != null) return
+        val snapshot = window ?: return
+        val totalPages = ((snapshot.total + PlaybackAlbumPageSize - 1) / PlaybackAlbumPageSize).coerceAtLeast(1)
+        val clamped = page.coerceIn(1, totalPages)
+        if (clamped in snapshot.firstPage..snapshot.lastPage) return
+        pagingIntent++
+        paging?.cancel()
+        paging = null
+        readQueue(onApplied = onApplied) { credentials ->
+            val result = readAlbumPage(snapshot.detail, clamped, credentials)
+            val jumped = AlbumPlaybackQueue.openPage(snapshot.detail, clamped, result)
+            QueueChoice(jumped, null)
+        }
+    }
+
+    /** Reloads the page containing [track] when the user jumped away to browse another segment of the album. */
+    fun locateTrack(
+        track: Track,
+        onApplied: (QueueChoice) -> Unit,
+    ) {
+        if (!canMutate() || queueWork != null) return
+        val snapshot = window ?: return
+        if (snapshot.items.any { it.id == track.id }) return
+        pagingIntent++
+        paging?.cancel()
+        paging = null
+        readQueue(onApplied = onApplied) { credentials ->
+            val choice = readChoice(
+                detail = snapshot.detail,
+                trackId = track.id,
+                known = track,
+                credentials = credentials,
+                keepLoaded = true,
+            )
+            QueueChoice(choice.queue, null)
+        }
     }
 
     /**
@@ -171,15 +223,29 @@ class AlbumQueueCoordinator(
             onApplied = onApplied,
             onError = { code -> if (fromAutoAdvance) onAutoAdvanceError(code) },
         ) { credentials ->
-            var updated = snapshot.recheckEdge(forward)
-            if (forward && updated.refreshTailFirst) {
-                val tail = updated.lastPage
-                updated = updated.merge(tail, readAlbumPage(updated.detail, tail, credentials))
-            } else if (!forward) {
-                val head = AlbumPlaybackQueue.pageFor(updated.items.first())
-                updated = updated.refreshHead(readAlbumPage(updated.detail, head, credentials))
+            var updated = if (snapshot.items.any { it.id == current.id }) {
+                snapshot.recheckEdge(forward)
+            } else {
+                // User jumped to browse another segment while [current] kept playing; re-anchor around [current].
+                readChoice(
+                    detail = snapshot.detail,
+                    trackId = current.id,
+                    known = current,
+                    credentials = credentials,
+                    keepLoaded = true,
+                ).queue
             }
             var target = updated.neighbor(current.id, forward)
+            if (target == null) {
+                if (forward && updated.refreshTailFirst) {
+                    val tail = updated.lastPage
+                    updated = updated.merge(tail, readAlbumPage(updated.detail, tail, credentials))
+                } else if (!forward && updated.items.isNotEmpty()) {
+                    val head = AlbumPlaybackQueue.pageFor(updated.items.first())
+                    updated = updated.refreshHead(readAlbumPage(updated.detail, head, credentials))
+                }
+                target = updated.neighbor(current.id, forward)
+            }
             while (target == null && if (forward) updated.hasLaterPage else updated.hasEarlierPage) {
                 val page = if (forward) updated.lastPage + 1 else updated.firstPage - 1
                 updated = updated.merge(page, readAlbumPage(updated.detail, page, credentials))

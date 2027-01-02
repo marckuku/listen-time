@@ -1,6 +1,7 @@
 package io.github.marckuku.listentime.ui.screens
 
 import io.github.marckuku.listentime.ui.components.softScrollEdges
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,15 +37,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -52,14 +59,18 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSideSheet
+import io.github.marckuku.listentime.core.media.PlaybackAlbumPageSize
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
 import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.components.tabular
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -144,6 +155,8 @@ internal fun PlayerQueueSheet(
     onSelect: (String) -> Unit,
     onCheckNew: () -> Unit,
     onLoadMore: (forward: Boolean) -> Unit,
+    onJumpToPage: ((Int) -> Unit)? = null,
+    onLocateCurrent: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val current = queue.items.indexOfFirst { it.id == queue.currentTrackId }
@@ -151,6 +164,29 @@ internal fun PlayerQueueSheet(
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(queue)
     val pagingError = queue.pagingErrorCode
+    var userScrolled by remember(queue.firstPage, queue.lastPage) { mutableStateOf(false) }
+    var pendingLocate by remember { mutableStateOf(false) }
+    var prevSpan by remember { mutableStateOf(queue.firstPage to queue.lastPage) }
+
+    LaunchedEffect(list.isScrollInProgress) {
+        if (list.isScrollInProgress) userScrolled = true
+    }
+    LaunchedEffect(pendingLocate, current, queue.firstPage, queue.lastPage) {
+        if (pendingLocate && current >= 0) {
+            pendingLocate = false
+            list.scrollToItem(current)
+        }
+    }
+    LaunchedEffect(queue.firstPage, queue.lastPage) {
+        val (prevFirst, prevLast) = prevSpan
+        val curFirst = queue.firstPage
+        val curLast = queue.lastPage
+        prevSpan = curFirst to curLast
+        if (prevFirst > 0 && curFirst > 0 && (curFirst > prevLast || curLast < prevFirst) && !pendingLocate) {
+            list.scrollToItem(0)
+        }
+    }
+
     // Later pages: as the end comes into view. A failed page waits for its retry rather than asking again.
     LoadMoreEffect(
         { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
@@ -158,15 +194,103 @@ internal fun PlayerQueueSheet(
     ) {
         if (!latest.reachedEnd && latest.pagingErrorCode == null) onLoadMore(true)
     }
-    // Earlier pages: as the top comes into view.
+    // Earlier pages: as the top comes into view after the user scrolls up (jumping straight to a later segment stays anchored).
     val nearTop by remember { derivedStateOf { list.firstVisibleItemIndex <= EarlierPageThreshold } }
-    LaunchedEffect(nearTop, queue.hasEarlier, queue.items.size, pagingError) {
-        if (nearTop && queue.hasEarlier && pagingError == null) onLoadMore(false)
+    LaunchedEffect(userScrolled, nearTop, queue.hasEarlier, queue.items.size, pagingError) {
+        if (userScrolled && nearTop && queue.hasEarlier && pagingError == null) onLoadMore(false)
+    }
+    val totalCount = queue.totalEpisodes.takeIf { it > 0 } ?: queue.items.size
+    val headerTitle = if (totalCount > 0) {
+        "${stringResource(R.string.player_queue)}  $totalCount"
+    } else {
+        stringResource(R.string.player_queue)
     }
     QueuePanel(onDismiss, list, header = {
-        SheetHeader(stringResource(R.string.player_queue)) {
-            IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
+        SheetHeader(headerTitle) {
+            val locateEnabled = current >= 0 || onLocateCurrent != null
+            IconButton(
+                onClick = {
+                    if (current >= 0) {
+                        scope.launch { list.animateScrollToItem(current) }
+                    } else if (onLocateCurrent != null) {
+                        pendingLocate = true
+                        onLocateCurrent()
+                    }
+                },
+                enabled = locateEnabled,
+            ) {
                 Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+            }
+        }
+        if (queue.totalEpisodes > PlaybackAlbumPageSize && onJumpToPage != null) {
+            val totalPages = (queue.totalEpisodes + PlaybackAlbumPageSize - 1) / PlaybackAlbumPageSize
+            val visiblePage by remember(queue.items, queue.firstPage, totalPages) {
+                derivedStateOf {
+                    val firstTrack = queue.items.getOrNull(list.firstVisibleItemIndex)
+                    val pos = firstTrack?.officialPosition ?: firstTrack?.orderNo ?: firstTrack?.episode
+                    if (pos != null && pos > 0) {
+                        ((pos - 1) / PlaybackAlbumPageSize + 1).coerceIn(1, totalPages)
+                    } else {
+                        queue.firstPage.coerceIn(1, totalPages)
+                    }
+                }
+            }
+            val rangeRowState = rememberLazyListState(initialFirstVisibleItemIndex = (visiblePage - 1).coerceAtLeast(0))
+            LaunchedEffect(visiblePage) {
+                val target = (visiblePage - 1).coerceIn(0, totalPages - 1)
+                if (rangeRowState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+                    rangeRowState.animateScrollToItem((target - 1).coerceAtLeast(0))
+                }
+            }
+            val scheme = MaterialTheme.colorScheme
+            val chipIdleBg = sheetRaisedSurfaceColor()
+            LazyRow(
+                state = rangeRowState,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(totalPages, key = { it + 1 }) { idx ->
+                    val pageNum = idx + 1
+                    val startEp = idx * PlaybackAlbumPageSize + 1
+                    val endEp = minOf(pageNum * PlaybackAlbumPageSize, queue.totalEpisodes)
+                    val selected = pageNum == visiblePage
+                    val chipBg = animateUiColor(
+                        if (selected) scheme.primaryContainer else chipIdleBg,
+                        label = "queueRangeBg",
+                    )
+                    val chipFg = animateUiColor(
+                        if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        label = "queueRangeFg",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(chipBg)
+                            .pressable(
+                                role = Role.Tab,
+                                onClick = {
+                                    if (pageNum in queue.firstPage..queue.lastPage) {
+                                        val firstIdx = queue.items.indexOfFirst { t ->
+                                            (t.officialPosition ?: t.orderNo ?: t.episode ?: 0) >= startEp
+                                        }
+                                        if (firstIdx >= 0) scope.launch { list.animateScrollToItem(firstIdx) }
+                                    } else {
+                                        pendingLocate = false
+                                        onJumpToPage(pageNum)
+                                    }
+                                },
+                            )
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$startEp–$endEp", // ui-text: data
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = chipFg,
+                        )
+                    }
+                }
             }
         }
         if (queue.isLoading || queue.pagingForward == false) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -107,6 +108,7 @@ import io.github.marckuku.listentime.core.download.DownloadRequest
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicQuality
+import io.github.marckuku.listentime.core.media.PlaybackAlbumPageSize
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
 import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
@@ -329,6 +331,8 @@ fun SharedListenPlayerOverlay(
     onMoveQueueItem: (Int, Int) -> Unit,
     onClearQueue: () -> Unit,
     onLoadMoreEpisodeQueue: ((forward: Boolean) -> Unit)? = null,
+    onJumpToEpisodePage: ((page: Int) -> Unit)? = null,
+    onLocateCurrentEpisode: (() -> Unit)? = null,
     onCheckNewEpisodes: (() -> Unit)? = null,
     onSwitchSongQuality: (MusicQuality) -> Unit,
     onSwitchSongResolver: ((String, (Boolean) -> Unit) -> Unit)? = null,
@@ -740,6 +744,8 @@ fun SharedListenPlayerOverlay(
                     onAddSongToSheet = { song -> addToSheetSongs = listOf(song) },
                     onRequestClearQueue = { confirmClearQueue = true },
                     onLoadMoreEpisodeQueue = onLoadMoreEpisodeQueue,
+                    onJumpToEpisodePage = onJumpToEpisodePage,
+                    onLocateCurrentEpisode = onLocateCurrentEpisode,
                     onCheckNewEpisodes = onCheckNewEpisodes,
                     modifier = bodyModifier,
                 )
@@ -2743,6 +2749,8 @@ private fun PlayerQueuePanel(
     onAddSongToSheet: (MusicItem) -> Unit,
     onRequestClearQueue: () -> Unit,
     onLoadMoreEpisodeQueue: ((forward: Boolean) -> Unit)? = null,
+    onJumpToEpisodePage: ((page: Int) -> Unit)? = null,
+    onLocateCurrentEpisode: (() -> Unit)? = null,
     onCheckNewEpisodes: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -2752,8 +2760,13 @@ private fun PlayerQueuePanel(
         is SharedPlaybackContent.Episode -> content.queue.size
         is SharedPlaybackContent.Song -> content.queue.size
     }
+    val totalEpisodeCount = if (content is SharedPlaybackContent.Episode) {
+        episodeQueue.totalEpisodes.takeIf { it > 0 } ?: queueSize
+    } else {
+        queueSize
+    }
     val currentIdx = when (content) {
-        is SharedPlaybackContent.Episode -> content.index
+        is SharedPlaybackContent.Episode -> content.queue.indexOfFirst { it.id == content.track.id }
         is SharedPlaybackContent.Song -> content.index
     }
     val queueListState = rememberLazyListState(
@@ -2765,11 +2778,37 @@ private fun PlayerQueuePanel(
     val activeEpisodeId = (content as? SharedPlaybackContent.Episode)?.track?.id
     var lastScrolledEpisodeId by remember { mutableStateOf<String?>(null) }
     var episodePagingArmed by remember(activeEpisodeId) { mutableStateOf(queueSize > 1) }
+    var userScrolledQueue by remember(episodeQueue.firstPage, episodeQueue.lastPage) { mutableStateOf(false) }
+    var pendingLocate by remember { mutableStateOf(false) }
+    var prevPageSpan by remember { mutableStateOf(episodeQueue.firstPage to episodeQueue.lastPage) }
+
+    LaunchedEffect(queueListState.isScrollInProgress) {
+        if (queueListState.isScrollInProgress) userScrolledQueue = true
+    }
+
     LaunchedEffect(activeEpisodeId, queueSize, currentIdx) {
         if (activeEpisodeId != null && queueSize > 1 && currentIdx >= 0 && lastScrolledEpisodeId != activeEpisodeId) {
             lastScrolledEpisodeId = activeEpisodeId
             queueListState.scrollToItem((currentIdx - 2).coerceAtLeast(0))
             episodePagingArmed = true
+        }
+    }
+
+    LaunchedEffect(pendingLocate, currentIdx, episodeQueue.firstPage, episodeQueue.lastPage) {
+        if (pendingLocate && currentIdx >= 0) {
+            pendingLocate = false
+            queueListState.scrollToItem((currentIdx - 1).coerceAtLeast(0))
+        }
+    }
+
+    // When the user jumps directly to a disjoint 200-episode range chip, start cleanly at the top of that page.
+    LaunchedEffect(episodeQueue.firstPage, episodeQueue.lastPage) {
+        val (prevFirst, prevLast) = prevPageSpan
+        val curFirst = episodeQueue.firstPage
+        val curLast = episodeQueue.lastPage
+        prevPageSpan = curFirst to curLast
+        if (prevFirst > 0 && curFirst > 0 && (curFirst > prevLast || curLast < prevFirst) && !pendingLocate) {
+            queueListState.scrollToItem(0)
         }
     }
 
@@ -2790,8 +2829,8 @@ private fun PlayerQueuePanel(
                 onLoadMoreEpisodeQueue(true)
             }
         }
-        LaunchedEffect(episodePagingArmed, nearTop, episodeQueue.hasEarlier, episodeQueue.pagingErrorCode, content.queue.size) {
-            if (episodePagingArmed && nearTop && latestQueue.hasEarlier && latestQueue.pagingErrorCode == null) {
+        LaunchedEffect(episodePagingArmed, userScrolledQueue, nearTop, episodeQueue.hasEarlier, episodeQueue.pagingErrorCode, content.queue.size) {
+            if (episodePagingArmed && userScrolledQueue && nearTop && latestQueue.hasEarlier && latestQueue.pagingErrorCode == null) {
                 onLoadMoreEpisodeQueue(false)
             }
         }
@@ -2846,18 +2885,19 @@ private fun PlayerQueuePanel(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = queueSize.toString(), // ui-text: data
+                    text = totalEpisodeCount.toString(), // ui-text: data
                     style = MaterialTheme.typography.labelMedium.sharedTabular(),
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
             }
 
+            val locateEnabled = currentIdx >= 0 || (content is SharedPlaybackContent.Episode && onLocateCurrentEpisode != null)
             PlayerStageIconAction(
                 icon = SharedIcons.Outlined.MyLocation,
                 contentDescription = stringResource(Res.string.player_queue_locate),
-                enabled = currentIdx >= 0,
-                tint = if (currentIdx >= 0) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                enabled = locateEnabled,
+                tint = if (locateEnabled) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.35f),
                 buttonSize = 34.dp,
                 iconSize = 18.dp,
                 onClick = {
@@ -2865,6 +2905,9 @@ private fun PlayerQueuePanel(
                         scope.launch {
                             queueListState.animateScrollToItem((currentIdx - 1).coerceAtLeast(0))
                         }
+                    } else if (content is SharedPlaybackContent.Episode && onLocateCurrentEpisode != null) {
+                        pendingLocate = true
+                        onLocateCurrentEpisode()
                     }
                 },
             )
@@ -2879,6 +2922,95 @@ private fun PlayerQueuePanel(
         }
 
         if (content is SharedPlaybackContent.Episode) {
+            if (episodeQueue.totalEpisodes > PlaybackAlbumPageSize && onJumpToEpisodePage != null) {
+                val totalPages = (episodeQueue.totalEpisodes + PlaybackAlbumPageSize - 1) / PlaybackAlbumPageSize
+                val visiblePage by remember(content.queue, episodeQueue.firstPage, totalPages) {
+                    derivedStateOf {
+                        val firstTrack = content.queue.getOrNull(queueListState.firstVisibleItemIndex)
+                        val pos = firstTrack?.officialPosition ?: firstTrack?.orderNo ?: firstTrack?.episode
+                        if (pos != null && pos > 0) {
+                            ((pos - 1) / PlaybackAlbumPageSize + 1).coerceIn(1, totalPages)
+                        } else {
+                            episodeQueue.firstPage.coerceIn(1, totalPages)
+                        }
+                    }
+                }
+                val playingPage = remember(content.track.officialPosition, content.track.orderNo, totalPages) {
+                    val pos = content.track.officialPosition ?: content.track.orderNo
+                    if (pos != null && pos > 0) ((pos - 1) / PlaybackAlbumPageSize + 1).coerceIn(1, totalPages) else 0
+                }
+                val rangeRowState = rememberLazyListState(initialFirstVisibleItemIndex = (visiblePage - 1).coerceAtLeast(0))
+                LaunchedEffect(visiblePage) {
+                    val target = (visiblePage - 1).coerceIn(0, totalPages - 1)
+                    val info = rangeRowState.layoutInfo.visibleItemsInfo
+                    val alreadyVisible = info.any { it.index == target }
+                    if (!alreadyVisible) {
+                        rangeRowState.animateScrollToItem((target - 1).coerceAtLeast(0))
+                    }
+                }
+                val palette = rememberSharedSettingsPalette()
+                LazyRow(
+                    state = rangeRowState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                ) {
+                    items(totalPages, key = { it + 1 }) { idx ->
+                        val pageNum = idx + 1
+                        val startEp = idx * PlaybackAlbumPageSize + 1
+                        val endEp = minOf(pageNum * PlaybackAlbumPageSize, episodeQueue.totalEpisodes)
+                        val selected = pageNum == visiblePage
+                        val isPlayingPage = pageNum == playingPage
+                        val chipBg = animateSharedColor(
+                            when {
+                                selected -> scheme.primaryContainer
+                                isPlayingPage -> scheme.primaryContainer.copy(alpha = 0.42f)
+                                else -> palette.softSurface
+                            },
+                            label = "epRangeBg",
+                        )
+                        val chipFg = animateSharedColor(
+                            when {
+                                selected -> scheme.onPrimaryContainer
+                                isPlayingPage -> scheme.primary
+                                else -> scheme.onSurfaceVariant
+                            },
+                            label = "epRangeFg",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .sharedPressable(
+                                    hoverShape = CircleShape,
+                                    role = Role.Tab,
+                                    onClick = {
+                                        if (pageNum in episodeQueue.firstPage..episodeQueue.lastPage) {
+                                            val firstIdx = content.queue.indexOfFirst { t ->
+                                                (t.officialPosition ?: t.orderNo ?: t.episode ?: 0) >= startEp
+                                            }
+                                            if (firstIdx >= 0) {
+                                                scope.launch { queueListState.animateScrollToItem(firstIdx) }
+                                            }
+                                        } else {
+                                            pendingLocate = false
+                                            onJumpToEpisodePage(pageNum)
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "$startEp–$endEp", // ui-text: data
+                                style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                fontWeight = if (selected || isPlayingPage) FontWeight.SemiBold else FontWeight.Medium,
+                                color = chipFg,
+                            )
+                        }
+                    }
+                }
+            }
             if (episodeQueue.isLoading || episodeQueue.pagingForward == false) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -2920,7 +3052,7 @@ private fun PlayerQueuePanel(
                     SharedEpisodeRow(
                         track = track,
                         indexLabel = (track.officialPosition ?: track.orderNo ?: track.episode ?: (idx + 1)).toString(),
-                        isCurrent = idx == content.index,
+                        isCurrent = track.id == content.track.id,
                         onClick = { onSelectQueueIndex(idx) },
                     )
                 }

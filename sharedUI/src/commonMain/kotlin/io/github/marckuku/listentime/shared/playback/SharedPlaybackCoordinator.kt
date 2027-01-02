@@ -157,7 +157,8 @@ data class SharedNowPlayingState(
 
     val canPrevious: Boolean
         get() = when (val current = content) {
-            is SharedPlaybackContent.Episode -> current.index > 0 || episodeQueue.hasEarlier
+            is SharedPlaybackContent.Episode -> current.index > 0 || episodeQueue.hasEarlier ||
+                (current.index < 0 && (current.track.officialPosition ?: current.track.orderNo ?: 1) > 1)
             is SharedPlaybackContent.Song -> current.queue.size > 1
             null -> false
         }
@@ -1155,6 +1156,24 @@ class SharedPlaybackCoordinator(
         }
     }
 
+    /** Jumps the episode queue window directly to a 1-based 200-episode [page] without interrupting current playback. */
+    fun jumpToEpisodePage(page: Int) {
+        val current = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        if (albumQueueAlbumId != current.album.id) return
+        scope.launch(Dispatchers.Main) {
+            albumQueue.jumpToPage(page = page, onApplied = ::applyAlbumQueueChoice)
+        }
+    }
+
+    /** Reloads the currently playing episode's 200-episode page if the user browsed to a distant segment. */
+    fun locateCurrentEpisode() {
+        val current = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        if (albumQueueAlbumId != current.album.id) return
+        scope.launch(Dispatchers.Main) {
+            albumQueue.locateTrack(track = current.track, onApplied = ::applyAlbumQueueChoice)
+        }
+    }
+
     /** Refreshes the tail of the active album queue to pick up newly published episodes. */
     fun checkNewEpisodes() {
         val current = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
@@ -1231,9 +1250,9 @@ class SharedPlaybackCoordinator(
         albumQueueAlbumId = choiceAlbumId
         albumQueue.publishWindow(choice.queue, currentId, added = choice.added)
         val items = choice.queue.items
-        val newIdx = items.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        val newIdx = items.indexOfFirst { it.id == currentId }
         if (target == null || (choice.keepLoaded && target.id == active.track.id)) {
-            val resolvedTrack = items.getOrNull(newIdx) ?: active.track
+            val resolvedTrack = if (newIdx >= 0) items[newIdx] else active.track
             mutableState.update { cur ->
                 val ep = cur.content as? SharedPlaybackContent.Episode
                 if (ep != null && ep.album.id == choiceAlbumId && ep.track.id == active.track.id) {
@@ -1719,10 +1738,14 @@ class SharedPlaybackCoordinator(
         )
         if (positionMs < triggerAt) return
         episodePrefetchTriggeredFor = rev
-        val nextTrack = current.queue.getOrNull(current.index + 1)
+        val nextTrack = if (current.index >= 0) {
+            current.queue.getOrNull(current.index + 1)
+        } else {
+            albumQueue.neighbor(current.track.id, forward = true)
+        }
         if (nextTrack == null) {
             // Crossing a 200-episode page boundary: load the next page ahead of episode completion.
-            if (albumQueueAlbumId == current.album.id && !mutableState.value.episodeQueue.reachedEnd) {
+            if (current.index >= 0 && albumQueueAlbumId == current.album.id && !mutableState.value.episodeQueue.reachedEnd) {
                 loadMoreEpisodeQueue(forward = true)
             }
             return

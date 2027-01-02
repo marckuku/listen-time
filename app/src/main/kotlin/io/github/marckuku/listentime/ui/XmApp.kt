@@ -1061,7 +1061,8 @@ internal fun XmAppContent(
                 val episodeQueue by playback.queue.collectAsStateWithLifecycle()
                 PlayerQueueSheet(
                     episodeQueue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
-                    onLoadMore = playback::loadMoreQueue, onDismiss = { miniQueue = null },
+                    onLoadMore = playback::loadMoreQueue, onJumpToPage = playback::jumpToQueuePage,
+                    onLocateCurrent = playback::locateCurrentInQueue, onDismiss = { miniQueue = null },
                 )
             }
         }

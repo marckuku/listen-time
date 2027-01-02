@@ -372,6 +372,17 @@ class PlaybackController(
         queueCoordinator.loadMore(forward = forward, onApplied = ::applyQueueChoice)
     }
 
+    /** Jumps the album queue window directly to a 1-based 200-episode [page] without interrupting playback. */
+    fun jumpToQueuePage(page: Int) {
+        queueCoordinator.jumpToPage(page = page, onApplied = ::applyQueueChoice)
+    }
+
+    /** Reloads the currently playing episode's page if the user browsed to a distant segment of the album. */
+    fun locateCurrentInQueue() {
+        val track = mutableState.value.selection?.track ?: return
+        queueCoordinator.locateTrack(track = track, onApplied = ::applyQueueChoice)
+    }
+
     fun playQueued(trackId: String) {
         if (accountChanges > 0) return
         val choice = queueCoordinator.selectInWindow(trackId) ?: return
@@ -444,11 +455,13 @@ class PlaybackController(
 
     /** Remembers what is loaded, so that it comes back after the app is swiped away, killed or the phone restarts. */
     private fun rememberSession(queue: AlbumPlaybackQueue, trackId: String) {
+        val compact = queue.windowForSession(trackId)
+        if (compact.items.none { it.id == trackId }) return
         val version = ++sessionVersion
         scope.launch {
             // The same identity the source is authorized under, and its saved progress is filed under.
             val account = accounts.primaryCredentials()?.identity ?: "anonymous"
-            sessions.save(version, PlaybackSession(account, trackId, queue.detail, queue.items, queue.firstPage, queue.lastPage, queue.total))
+            sessions.save(version, PlaybackSession(account, trackId, compact.detail, compact.items, compact.firstPage, compact.lastPage, compact.total))
         }
     }
 

@@ -738,6 +738,8 @@ fun WindowScope.DesktopAppRoot(
                                                 onMoveQueueItem = playback::moveQueueItem,
                                                 onClearQueue = playback::clearQueue,
                                                 onLoadMoreEpisodeQueue = playback::loadMoreEpisodeQueue,
+                                                onJumpToEpisodePage = playback::jumpToEpisodePage,
+                                                onLocateCurrentEpisode = playback::locateCurrentEpisode,
                                                 onCheckNewEpisodes = playback::checkNewEpisodes,
                                                 onSwitchSongQuality = { quality ->
                                                     playback.switchSongQuality(quality) { ok ->

@@ -23,10 +23,16 @@ data class PlaybackQueueState(
     /** Why the last page could not be added, and on which side. */
     val pagingErrorCode: String? = null,
     val pagingErrorForward: Boolean = true,
+    /** Total episode count reported by the album catalogue (0 when unknown/offline-only). */
+    val totalEpisodes: Int = 0,
+    /** 1-based page range currently loaded in [items] (each page holds [PlaybackAlbumPageSize] slots). */
+    val firstPage: Int = 0,
+    val lastPage: Int = 0,
 )
 
 const val PlaybackAlbumPageSize = 200
-private const val MaxAlbumEpisodes = 5_000
+private const val MaxAlbumPages = 10_000
+private const val MaxAlbumEpisodes = MaxAlbumPages * PlaybackAlbumPageSize
 
 /** A contiguous window of officially numbered pages, not necessarily contiguous in playable episodes. */
 class AlbumPlaybackQueue private constructor(
@@ -55,7 +61,26 @@ class AlbumPlaybackQueue private constructor(
     }
 
     /** Next stays enabled while an episode follows in this window or a later page may hold one. */
-    fun hasNext(trackId: String): Boolean = neighbor(trackId, forward = true) != null || hasLaterPage
+    fun hasNext(trackId: String): Boolean {
+        val idx = items.indexOfFirst { it.id == trackId }
+        return if (idx >= 0) idx < items.lastIndex || hasLaterPage else total > 1
+    }
+
+    /**
+     * Trims the window to at most 3 pages around [trackId] for compact disk persistence so browsing deep into a
+     * multi-thousand-episode album never bloats `playback-session.json`.
+     */
+    fun windowForSession(trackId: String): AlbumPlaybackQueue {
+        if (lastPage - firstPage <= 2) return this
+        val anchorPage = items.firstOrNull { it.id == trackId }?.let(::pageFor) ?: firstPage
+        val minPage = (anchorPage - 1).coerceAtLeast(firstPage)
+        val maxPage = (anchorPage + 1).coerceAtMost(lastPage)
+        val minPos = (minPage - 1) * PlaybackAlbumPageSize + 1
+        val maxPos = maxPage * PlaybackAlbumPageSize
+        val trimmed = items.filter { (it.officialPosition ?: 0) in minPos..maxPos }
+        if (trimmed.isEmpty() || trimmed.none { it.id == trackId }) return this
+        return AlbumPlaybackQueue(detail, trimmed, minPage, maxPage, total)
+    }
 
     fun refreshHead(result: Page<Track>): AlbumPlaybackQueue {
         val headPage = pageFor(items.first())
@@ -115,9 +140,15 @@ class AlbumPlaybackQueue private constructor(
             return AlbumPlaybackQueue(detail, rows, page, page, result.total)
         }
 
+        /** Opens any 1-based [page] for browsing/jumping inside the same album without interrupting playback. */
+        fun openPage(detail: AlbumDetail, page: Int, result: Page<Track>): AlbumPlaybackQueue {
+            val rows = checkedRows(detail.album.id, page, result)
+            return AlbumPlaybackQueue(detail, rows, page, page, result.total)
+        }
+
         /** A window saved by an earlier run; null when it no longer holds together. */
         fun restore(detail: AlbumDetail, items: List<Track>, firstPage: Int, lastPage: Int, total: Int): AlbumPlaybackQueue? {
-            val pages = 1..(MaxAlbumEpisodes / PlaybackAlbumPageSize)
+            val pages = 1..MaxAlbumPages
             if (items.isEmpty() || firstPage !in pages || lastPage !in firstPage..pages.last || total !in 0..MaxAlbumEpisodes) return null
             var previous = (firstPage - 1) * PlaybackAlbumPageSize
             val end = minOf(lastPage * PlaybackAlbumPageSize, total)
@@ -131,7 +162,7 @@ class AlbumPlaybackQueue private constructor(
         }
 
         private fun checkedRows(albumId: String, page: Int, result: Page<Track>): List<Track> {
-            if (result.total !in 0..MaxAlbumEpisodes || page !in 1..(MaxAlbumEpisodes / PlaybackAlbumPageSize)) {
+            if (result.total !in 0..MaxAlbumEpisodes || page !in 1..MaxAlbumPages) {
                 throw XmlyException("catalogue_limit")
             }
             if (result.page != page || result.pageSize != PlaybackAlbumPageSize) changed()
