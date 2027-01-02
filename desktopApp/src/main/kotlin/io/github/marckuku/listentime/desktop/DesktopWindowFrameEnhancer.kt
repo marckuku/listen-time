@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.desktop
 
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.PanamaNative
+import io.github.marckuku.listentime.desktop.native.WinMediaNativeKit
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.Cursor
@@ -14,13 +15,128 @@ import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
+import java.lang.invoke.MethodHandle
 import javax.swing.SwingUtilities
+
+internal data class IntRectDp(
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0,
+)
+
+/**
+ * Shared handle to the native Windows 11 Win32 frame subclass (`WM_NCCALCSIZE` + `WM_NCHITTEST`)
+ * so Compose's custom title bar can push exact button & drag-strip bounds (in logical dp) to Win32
+ * for native Snap Layouts (`HTMAXBUTTON`), double-click maximize (`HTCAPTION`), and Aero Snap.
+ */
+internal object DesktopWindowFrameController {
+    @Volatile
+    private var nativeHandle: MemorySegment = MemorySegment.NULL
+
+    val nativeActive: Boolean
+        get() = DesktopOs.current == DesktopOs.Windows && nativeHandle != MemorySegment.NULL
+
+    private val fnInstall: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_winframe_install",
+                FunctionDescriptor.of(
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_INT,
+                    ValueLayout.JAVA_INT,
+                ),
+            )
+        }
+    }
+
+    private val fnUpdateMetrics: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_winframe_update_metrics",
+                FunctionDescriptor.ofVoid(
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_INT,
+                    ValueLayout.JAVA_INT,
+                    ValueLayout.JAVA_INT,
+                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                ),
+            )
+        }
+    }
+
+    private val fnUninstall: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_winframe_uninstall",
+                FunctionDescriptor.ofVoid(ValueLayout.ADDRESS),
+            )
+        }
+    }
+
+    fun installWindowsNative(windowTitle: String, minWidthDp: Int, minHeightDp: Int): Boolean {
+        if (DesktopOs.current != DesktopOs.Windows) return false
+        val install = fnInstall ?: return false
+        if (nativeHandle != MemorySegment.NULL) return true
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                val titleSeg = local.allocateFrom(windowTitle)
+                val ptr = install.invoke(titleSeg, minWidthDp, minHeightDp) as MemorySegment
+                if (ptr != MemorySegment.NULL) {
+                    nativeHandle = ptr
+                    true
+                } else {
+                    false
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    fun updateMetrics(
+        titleBarHeightDp: Int,
+        dragLeftDp: Int,
+        dragRightDp: Int,
+        minRect: IntRectDp,
+        maxRect: IntRectDp,
+        closeRect: IntRectDp,
+    ) {
+        val ptr = nativeHandle
+        if (ptr == MemorySegment.NULL) return
+        val fn = fnUpdateMetrics ?: return
+        runCatching {
+            fn.invoke(
+                ptr,
+                titleBarHeightDp,
+                dragLeftDp,
+                dragRightDp,
+                minRect.left, minRect.top, minRect.right, minRect.bottom,
+                maxRect.left, maxRect.top, maxRect.right, maxRect.bottom,
+                closeRect.left, closeRect.top, closeRect.right, closeRect.bottom,
+            )
+        }
+    }
+
+    fun uninstall() {
+        val ptr = nativeHandle
+        nativeHandle = MemorySegment.NULL
+        if (ptr != MemorySegment.NULL) {
+            runCatching { fnUninstall?.invoke(ptr) }
+        }
+    }
+}
 
 /**
  * Restores native-feeling window ergonomics for undecorated Windows & Linux windows:
- * - 8-direction border/corner resize cursor & smooth screen-coordinate drag resizing when floating
- * - Double-click top draggable titlebar to toggle Maximize / Restore
- * - Windows 11 native rounded corners & shadow via `Dwmapi.dll` (`DWMWA_WINDOW_CORNER_PREFERENCE`)
+ * - Windows: installs native Win32 `SetWindowSubclass` (`WM_NCCALCSIZE` + `WM_NCHITTEST` with `HTMAXBUTTON`
+ *   Snap Layouts, `HTCAPTION` drag/double-click maximize/Aero Snap, 8-direction border resize, DWM rounded corners & shadow);
+ *   falls back to AWT border resize & double-click if the native DLL is unavailable.
+ * - Linux: AWT 8-direction border/corner resize & double-click maximize on the top bar.
  */
 internal fun installDesktopWindowFrameEnhancer(
     window: Window,
@@ -31,9 +147,17 @@ internal fun installDesktopWindowFrameEnhancer(
 ): () -> Unit {
     if (DesktopOs.current == DesktopOs.Mac) return {}
 
+    var winNativeInstalled = false
     if (DesktopOs.current == DesktopOs.Windows) {
         SwingUtilities.invokeLater {
-            applyWindowsRoundedCorners(windowTitle)
+            winNativeInstalled = DesktopWindowFrameController.installWindowsNative(
+                windowTitle = windowTitle,
+                minWidthDp = SavedWindowBounds.MinWidth,
+                minHeightDp = SavedWindowBounds.MinHeight,
+            )
+            if (!winNativeInstalled) {
+                applyWindowsRoundedCornersFallback(windowTitle)
+            }
         }
     }
 
@@ -51,6 +175,9 @@ internal fun installDesktopWindowFrameEnhancer(
     }
 
     val listener = AWTEventListener { event ->
+        // When Windows native Win32 subclass is active, Windows natively handles borders, drag, double-click & Snap Layouts.
+        if (DesktopWindowFrameController.nativeActive) return@AWTEventListener
+
         val mouse = event as? MouseEvent ?: return@AWTEventListener
         val source = mouse.source as? Component ?: return@AWTEventListener
         val sourceWindow = if (source is Window) source else SwingUtilities.getWindowAncestor(source)
@@ -167,6 +294,7 @@ internal fun installDesktopWindowFrameEnhancer(
     }
 
     return {
+        DesktopWindowFrameController.uninstall()
         runCatching {
             Toolkit.getDefaultToolkit().removeAWTEventListener(listener)
         }
@@ -219,7 +347,7 @@ private fun hitTestEdge(x: Int, y: Int, width: Int, height: Int): ResizeEdge {
     }
 }
 
-private fun applyWindowsRoundedCorners(windowTitle: String) {
+private fun applyWindowsRoundedCornersFallback(windowTitle: String) {
     runCatching {
         Arena.ofConfined().use { local ->
             val user32 = PanamaNative.loadLibrary(local, listOf("User32.dll", "user32")) ?: return@use
@@ -247,7 +375,6 @@ private fun applyWindowsRoundedCorners(windowTitle: String) {
             val hwnd = findWindowW.invoke(MemorySegment.NULL, titleSeg) as MemorySegment
             if (hwnd == MemorySegment.NULL) return@use
 
-            // DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_ROUND (2). Safe no-op on Windows 10.
             val pref = local.allocate(ValueLayout.JAVA_INT)
             pref.set(ValueLayout.JAVA_INT, 0L, 2)
             dwmSetWindowAttribute.invoke(hwnd, 33, pref, 4) as Int

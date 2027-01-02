@@ -62,6 +62,7 @@ import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedTopChromeInsets
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
@@ -224,7 +225,11 @@ fun SharedBookDetailScreen(
 
     @Composable
     fun TopActionsBar() {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val topChrome = LocalSharedTopChromeInsets.current
+        Row(
+            modifier = Modifier.padding(top = topChrome.topInset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             SharedTopGlassIconButton(
                 icon = SharedIcons.Outlined.ArrowBack,
                 contentDescription = stringResource(Res.string.action_back),

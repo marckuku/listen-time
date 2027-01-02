@@ -4,6 +4,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <windowsx.h>
+#include <commctrl.h>
+#include <dwmapi.h>
 #include <unknwn.h>
 #include <objbase.h>
 #include <mfapi.h>
@@ -1245,6 +1248,301 @@ __declspec(dllexport) int lt_winsmtc_wait_command(void* ptr) {
         ctx->destroyCv.notify_all();
     }
     return cmd;
+}
+
+// ---------------------------------------------------------------------------
+// Native Windows 11 Frameless Window Subclass (WM_NCCALCSIZE + WM_NCHITTEST)
+// Restores native Snap Layouts (HTMAXBUTTON), Aero Snap, double-click maximize
+// (HTCAPTION), 8-direction border resizing, native DWM shadow & rounded corners.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr UINT_PTR kWinFrameSubclassId = 0x4C544652u; // 'LTFR'
+
+struct WinFrameState {
+    HWND hwnd = nullptr;
+    std::atomic<int> titleBarHeightDp{38};
+    std::atomic<int> minWidthDp{760};
+    std::atomic<int> minHeightDp{540};
+    std::atomic<int> dragLeftDp{0};
+    std::atomic<int> dragRightDp{0}; // <= 0 means auto (width - 144)
+    std::atomic<int> minL{0}, minT{0}, minR{0}, minB{0};
+    std::atomic<int> maxL{0}, maxT{0}, maxR{0}, maxB{0};
+    std::atomic<int> closeL{0}, closeT{0}, closeR{0}, closeB{0};
+    std::atomic<bool> maxBtnPressed{false};
+};
+
+static UINT QueryWindowDpi(HWND hwnd) {
+    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+    static GetDpiForWindowFn fn = reinterpret_cast<GetDpiForWindowFn>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    if (fn) {
+        UINT d = fn(hwnd);
+        if (d >= 96) return d;
+    }
+    return 96;
+}
+
+static int QuerySystemMetricForDpi(int index, UINT dpi) {
+    using GetSystemMetricsForDpiFn = int(WINAPI*)(int, UINT);
+    static GetSystemMetricsForDpiFn fn = reinterpret_cast<GetSystemMetricsForDpiFn>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetSystemMetricsForDpi"));
+    if (fn) return fn(index, dpi);
+    return GetSystemMetrics(index);
+}
+
+static bool InRectDp(int x, int y, int l, int t, int r, int b) {
+    return r > l && b > t && x >= l && x < r && y >= t && y < b;
+}
+
+struct FindOwnedWindowParam {
+    DWORD pid;
+    std::wstring title;
+    HWND found;
+};
+
+static BOOL CALLBACK FindOwnedWindowProc(HWND hwnd, LPARAM lParam) {
+    auto* p = reinterpret_cast<FindOwnedWindowParam*>(lParam);
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    DWORD wpid = 0;
+    GetWindowThreadProcessId(hwnd, &wpid);
+    if (wpid != p->pid) return TRUE;
+    wchar_t buf[512] = {};
+    int len = GetWindowTextW(hwnd, buf, 512);
+    if (len > 0 && p->title == buf) {
+        p->found = hwnd;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static LRESULT CALLBACK WinFrameSubclassProc(
+    HWND hwnd,
+    UINT uMsg,
+    WPARAM wParam,
+    LPARAM lParam,
+    UINT_PTR uIdSubclass,
+    DWORD_PTR dwRefData
+) {
+    auto* state = reinterpret_cast<WinFrameState*>(dwRefData);
+    if (!state) return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+
+    switch (uMsg) {
+        case WM_NCCALCSIZE: {
+            if (wParam == TRUE) {
+                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                if (IsZoomed(hwnd)) {
+                    UINT dpi = QueryWindowDpi(hwnd);
+                    int frameX = QuerySystemMetricForDpi(SM_CXSIZEFRAME, dpi) +
+                        QuerySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+                    int frameY = QuerySystemMetricForDpi(SM_CYSIZEFRAME, dpi) +
+                        QuerySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+                    params->rgrc[0].left += frameX;
+                    params->rgrc[0].right -= frameX;
+                    params->rgrc[0].top += frameY;
+                    params->rgrc[0].bottom -= frameY;
+                }
+                return 0;
+            }
+            return 0;
+        }
+
+        case WM_GETMINMAXINFO: {
+            LRESULT res = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (mmi) {
+                UINT dpi = QueryWindowDpi(hwnd);
+                int minW = MulDiv(state->minWidthDp.load(std::memory_order_relaxed), static_cast<int>(dpi), 96);
+                int minH = MulDiv(state->minHeightDp.load(std::memory_order_relaxed), static_cast<int>(dpi), 96);
+                if (mmi->ptMinTrackSize.x < minW) mmi->ptMinTrackSize.x = minW;
+                if (mmi->ptMinTrackSize.y < minH) mmi->ptMinTrackSize.y = minH;
+            }
+            return res;
+        }
+
+        case WM_NCHITTEST: {
+            RECT wr{};
+            if (!GetWindowRect(hwnd, &wr)) break;
+            UINT dpi = QueryWindowDpi(hwnd);
+            const double scale = static_cast<double>(dpi) / 96.0;
+            const int sx = GET_X_LPARAM(lParam);
+            const int sy = GET_Y_LPARAM(lParam);
+            const int localX = static_cast<int>(std::floor((sx - wr.left) / scale));
+            const int localY = static_cast<int>(std::floor((sy - wr.top) / scale));
+            const int widthDp = static_cast<int>(std::floor((wr.right - wr.left) / scale));
+            const int heightDp = static_cast<int>(std::floor((wr.bottom - wr.top) / scale));
+
+            const bool zoomed = IsZoomed(hwnd) != FALSE;
+            if (!zoomed) {
+                constexpr int kBorder = 6;
+                constexpr int kCorner = 12;
+                const bool nearLeft = localX >= 0 && localX < kBorder;
+                const bool nearRight = localX >= (widthDp - kBorder) && localX <= widthDp;
+                const bool nearTop = localY >= 0 && localY < kBorder;
+                const bool nearBottom = localY >= (heightDp - kBorder) && localY <= heightDp;
+                const bool cornerL = localX >= 0 && localX < kCorner;
+                const bool cornerR = localX >= (widthDp - kCorner) && localX <= widthDp;
+                const bool cornerT = localY >= 0 && localY < kCorner;
+                const bool cornerB = localY >= (heightDp - kCorner) && localY <= heightDp;
+
+                if (cornerT && cornerL && (nearTop || nearLeft)) return HTTOPLEFT;
+                if (cornerT && cornerR && (nearTop || nearRight)) return HTTOPRIGHT;
+                if (cornerB && cornerL && (nearBottom || nearLeft)) return HTBOTTOMLEFT;
+                if (cornerB && cornerR && (nearBottom || nearRight)) return HTBOTTOMRIGHT;
+                if (nearLeft) return HTLEFT;
+                if (nearRight) return HTRIGHT;
+                if (nearTop) return HTTOP;
+                if (nearBottom) return HTBOTTOM;
+            }
+
+            // Maximize button -> HTMAXBUTTON triggers native Windows 11 Snap Layouts flyout on hover.
+            const int mL = state->maxL.load(std::memory_order_relaxed);
+            const int mT = state->maxT.load(std::memory_order_relaxed);
+            const int mR = state->maxR.load(std::memory_order_relaxed);
+            const int mB = state->maxB.load(std::memory_order_relaxed);
+            if (InRectDp(localX, localY, mL, mT, mR, mB)) {
+                return HTMAXBUTTON;
+            }
+
+            // Minimize & Close buttons stay HTCLIENT so Compose handles hover & click styling cleanly.
+            if (InRectDp(localX, localY,
+                    state->minL.load(std::memory_order_relaxed),
+                    state->minT.load(std::memory_order_relaxed),
+                    state->minR.load(std::memory_order_relaxed),
+                    state->minB.load(std::memory_order_relaxed)) ||
+                InRectDp(localX, localY,
+                    state->closeL.load(std::memory_order_relaxed),
+                    state->closeT.load(std::memory_order_relaxed),
+                    state->closeR.load(std::memory_order_relaxed),
+                    state->closeB.load(std::memory_order_relaxed))) {
+                return HTCLIENT;
+            }
+
+            // Draggable top titlebar strip -> HTCAPTION restores native drag, double-click maximize & Aero Snap.
+            const int tbH = state->titleBarHeightDp.load(std::memory_order_relaxed);
+            if (localY >= 0 && localY < tbH) {
+                const int dLeft = state->dragLeftDp.load(std::memory_order_relaxed);
+                int dRight = state->dragRightDp.load(std::memory_order_relaxed);
+                if (dRight <= 0) dRight = (std::max)(dLeft, widthDp - 144);
+                if (localX >= dLeft && localX < dRight) {
+                    return HTCAPTION;
+                }
+            }
+            return HTCLIENT;
+        }
+
+        case WM_NCLBUTTONDOWN: {
+            if (wParam == HTMAXBUTTON) {
+                state->maxBtnPressed.store(true, std::memory_order_relaxed);
+                return 0;
+            }
+            break;
+        }
+
+        case WM_NCLBUTTONUP: {
+            if (wParam == HTMAXBUTTON && state->maxBtnPressed.exchange(false, std::memory_order_relaxed)) {
+                PostMessageW(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
+                return 0;
+            }
+            state->maxBtnPressed.store(false, std::memory_order_relaxed);
+            break;
+        }
+
+        case WM_NCMOUSELEAVE:
+        case WM_CAPTURECHANGED: {
+            state->maxBtnPressed.store(false, std::memory_order_relaxed);
+            break;
+        }
+
+        case WM_NCDESTROY: {
+            RemoveWindowSubclass(hwnd, WinFrameSubclassProc, uIdSubclass);
+            delete state;
+            return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+        }
+    }
+
+    return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+}
+
+} // namespace
+
+__declspec(dllexport) void* lt_winframe_install(const char* titleUtf8, int minWidthDp, int minHeightDp) {
+    if (!titleUtf8 || !*titleUtf8) return nullptr;
+    std::wstring wTitle = Utf8ToWide(titleUtf8);
+    if (wTitle.empty()) return nullptr;
+
+    FindOwnedWindowParam search{GetCurrentProcessId(), wTitle, nullptr};
+    EnumWindows(FindOwnedWindowProc, reinterpret_cast<LPARAM>(&search));
+    HWND hwnd = search.found ? search.found : FindWindowW(nullptr, wTitle.c_str());
+    if (!hwnd || !IsWindow(hwnd)) return nullptr;
+
+    // Ensure native resizable + maximizable frame styles while keeping client area frameless via WM_NCCALCSIZE.
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    style &= ~static_cast<LONG_PTR>(WS_POPUP);
+    style |= static_cast<LONG_PTR>(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+
+    // Windows 11 rounded corners + 1px DWM frame extension for native drop shadow & smooth animations.
+    const DWORD roundPref = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &roundPref, sizeof(roundPref));
+    const MARGINS margins{0, 0, 1, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+
+    auto* state = new WinFrameState();
+    state->hwnd = hwnd;
+    if (minWidthDp > 0) state->minWidthDp.store(minWidthDp, std::memory_order_relaxed);
+    if (minHeightDp > 0) state->minHeightDp.store(minHeightDp, std::memory_order_relaxed);
+
+    if (!SetWindowSubclass(hwnd, WinFrameSubclassProc, kWinFrameSubclassId, reinterpret_cast<DWORD_PTR>(state))) {
+        delete state;
+        return nullptr;
+    }
+
+    SetWindowPos(
+        hwnd,
+        nullptr,
+        0, 0, 0, 0,
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    return state;
+}
+
+__declspec(dllexport) void lt_winframe_update_metrics(
+    void* ptr,
+    int titleBarHeightDp,
+    int dragLeftDp,
+    int dragRightDp,
+    int minL, int minT, int minR, int minB,
+    int maxL, int maxT, int maxR, int maxB,
+    int closeL, int closeT, int closeR, int closeB
+) {
+    if (!ptr) return;
+    auto* state = static_cast<WinFrameState*>(ptr);
+    if (titleBarHeightDp > 0) state->titleBarHeightDp.store(titleBarHeightDp, std::memory_order_relaxed);
+    state->dragLeftDp.store(dragLeftDp, std::memory_order_relaxed);
+    state->dragRightDp.store(dragRightDp, std::memory_order_relaxed);
+    state->minL.store(minL, std::memory_order_relaxed);
+    state->minT.store(minT, std::memory_order_relaxed);
+    state->minR.store(minR, std::memory_order_relaxed);
+    state->minB.store(minB, std::memory_order_relaxed);
+    state->maxL.store(maxL, std::memory_order_relaxed);
+    state->maxT.store(maxT, std::memory_order_relaxed);
+    state->maxR.store(maxR, std::memory_order_relaxed);
+    state->maxB.store(maxB, std::memory_order_relaxed);
+    state->closeL.store(closeL, std::memory_order_relaxed);
+    state->closeT.store(closeT, std::memory_order_relaxed);
+    state->closeR.store(closeR, std::memory_order_relaxed);
+    state->closeB.store(closeB, std::memory_order_relaxed);
+}
+
+__declspec(dllexport) void lt_winframe_uninstall(void* ptr) {
+    if (!ptr) return;
+    auto* state = static_cast<WinFrameState*>(ptr);
+    HWND hwnd = state->hwnd;
+    if (hwnd && IsWindow(hwnd)) {
+        RemoveWindowSubclass(hwnd, WinFrameSubclassProc, kWinFrameSubclassId);
+    }
+    delete state;
 }
 
 } // extern "C"

@@ -122,6 +122,7 @@ import io.github.marckuku.listentime.core.plugin.SourceAttemptOutcome
 import io.github.marckuku.listentime.core.plugin.SourceAttemptTrace
 import io.github.marckuku.listentime.core.plugin.splitArtists
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedTopChromeInsets
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -1489,9 +1490,22 @@ fun SharedListenPlayerOverlay(
             )
             Column(Modifier.fillMaxSize()) {
                 // Top Player Bar: compact uses centered borderless ModeSwitch synced with HorizontalPager (`ui.md` §5);
-                // wide uses clean minimize + focus-mode side panel toggle.
+                // wide uses clean minimize + focus-mode side panel toggle, respecting OS traffic lights / caption buttons.
+                val topChromeInsets = LocalSharedTopChromeInsets.current
+                val compactTopPad = if (!spec.isDualStagePlayer && topChromeInsets.trailingInset > 0.dp) {
+                    topChromeInsets.topInset.coerceAtLeast(32.dp)
+                } else {
+                    topChromeInsets.topInset
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 14.dp + topChromeInsets.leadingInset,
+                            end = 14.dp + if (spec.isDualStagePlayer) topChromeInsets.trailingInset else 0.dp,
+                            top = 10.dp + compactTopPad,
+                            bottom = 10.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SharedTopGlassIconButton(

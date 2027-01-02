@@ -347,7 +347,7 @@ val compileWindowsNativeHelpers = tasks.register("compileWindowsNativeHelpers") 
             "/Fo\"${File(objDir, "WinMediaBridge.obj").absolutePath}\" " +
             "/Fe\"${mediaOut.absolutePath}\" " +
             "/link /DLL /IMPLIB:\"${File(objDir, "listentime-win-media.lib").absolutePath}\" " +
-            "windowsapp.lib ole32.lib mfplat.lib mfreadwrite.lib mfuuid.lib"
+            "windowsapp.lib ole32.lib user32.lib dwmapi.lib comctl32.lib mfplat.lib mfreadwrite.lib mfuuid.lib"
 
         val webCmd = "cl.exe /nologo /O2 /MT /std:c++20 /EHsc /utf-8 " +
             "/I\"${includeDir.absolutePath}\" " +

@@ -92,6 +92,7 @@ import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedTopChromeInsets
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -262,13 +263,19 @@ fun SharedNarrationPlayerOverlay(
                 modifier = Modifier.fillMaxSize(),
             )
 
+            val topChromeInsets = LocalSharedTopChromeInsets.current
             Column(Modifier.fillMaxSize()) {
                 if (isDualStage) {
                     // Wide Dual-Stage Top Bar matching SharedListenPlayerOverlay & Android DualStagePlayerTopBar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(
+                                start = 14.dp + topChromeInsets.leadingInset,
+                                end = 14.dp + topChromeInsets.trailingInset,
+                                top = 10.dp + topChromeInsets.topInset,
+                                bottom = 10.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SharedTopGlassIconButton(
@@ -416,10 +423,20 @@ fun SharedNarrationPlayerOverlay(
                 } else {
                     // Compact (<840dp): 2-page pager (`播放` / `正文`) matching Android NarrationPlayer.kt 1:1
                     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+                    val compactTopPad = if (topChromeInsets.trailingInset > 0.dp) {
+                        topChromeInsets.topInset.coerceAtLeast(32.dp)
+                    } else {
+                        topChromeInsets.topInset
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(
+                                start = 14.dp + topChromeInsets.leadingInset,
+                                end = 14.dp,
+                                top = 10.dp + compactTopPad,
+                                bottom = 10.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SharedTopGlassIconButton(

@@ -210,10 +210,10 @@ class DesktopUpdateService(
             val version = tag.removePrefix("v")
             if (!isNewer(version, versionName)) return@withContext null
             val assets = root["assets"]?.jsonArray.orEmpty()
-            val suffix = when (DesktopOs.current) {
-                DesktopOs.Mac -> ".dmg"
-                DesktopOs.Windows -> ".msi"
-                DesktopOs.Linux -> ".deb"
+            val suffixes = when (DesktopOs.current) {
+                DesktopOs.Mac -> listOf(".dmg")
+                DesktopOs.Windows -> listOf("-setup.exe", ".exe", ".msi")
+                DesktopOs.Linux -> listOf(".deb")
             }
             val architecture = System.getProperty("os.arch").orEmpty().lowercase()
             val architectureTokens = when {
@@ -222,11 +222,19 @@ class DesktopUpdateService(
                 else -> emptySet()
             }
             val asset = assets.mapNotNull { it as? JsonObject }
-                .filter { it["name"]?.jsonPrimitive?.contentOrNull?.endsWith(suffix, true) == true }
-                .sortedByDescending { assetObject ->
-                    val name = assetObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
-                    architectureTokens.count { token -> Regex("(^|[-_.])${Regex.escape(token)}([-. _]|$)").containsMatchIn(name) }
+                .filter { obj ->
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    suffixes.any { suf -> name.endsWith(suf, true) }
                 }
+                .sortedWith(
+                    compareBy<JsonObject> { obj ->
+                        val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        suffixes.indexOfFirst { suf -> name.endsWith(suf, true) }.let { if (it < 0) Int.MAX_VALUE else it }
+                    }.thenByDescending { assetObject ->
+                        val name = assetObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+                        architectureTokens.count { token -> Regex("(^|[-_.])${Regex.escape(token)}([-. _]|$)").containsMatchIn(name) }
+                    },
+                )
                 .firstOrNull()
                 ?: return@withContext null
             val assetName = asset["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@withContext null

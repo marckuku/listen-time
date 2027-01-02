@@ -206,6 +206,20 @@ val LocalSharedDetailPaneLayout = compositionLocalOf { SharedDetailPaneLayout() 
 val LocalSharedImageFilePicker = compositionLocalOf<(suspend () -> Pair<ByteArray, String>?)?> { null }
 
 /**
+ * Top window chrome insets so immersive backdrops (artwork blur, reader paper) can extend cleanly
+ * to `y = 0` while top interactive controls steer clear of macOS traffic lights (leading) or
+ * Windows/Linux caption buttons (trailing).
+ */
+@Immutable
+data class SharedTopChromeInsets(
+    val topInset: Dp = 0.dp,
+    val leadingInset: Dp = 0.dp,
+    val trailingInset: Dp = 0.dp,
+)
+
+val LocalSharedTopChromeInsets = compositionLocalOf { SharedTopChromeInsets() }
+
+/**
  * Full-pane vertical scroll column that keeps the scrollbar flush to the viewport's right edge
  * while applying [LocalSharedDetailPaneLayout] max-width and gutters to its inner content.
  */

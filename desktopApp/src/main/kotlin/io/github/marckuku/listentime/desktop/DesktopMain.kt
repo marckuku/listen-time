@@ -100,6 +100,7 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.awt.event.WindowStateListener
 import java.io.File
 import java.io.FilenameFilter
 import java.net.URI
@@ -775,6 +776,14 @@ fun main(args: Array<String>) {
                     }
                 }
                 window.addWindowListener(stateListener)
+                val placementSyncListener = WindowStateListener { e ->
+                    val nowMaximized = (e.newState and Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH
+                    val target = if (nowMaximized) WindowPlacement.Maximized else WindowPlacement.Floating
+                    if (windowState.placement != target && windowState.placement != WindowPlacement.Fullscreen) {
+                        windowState.placement = target
+                    }
+                }
+                window.addWindowStateListener(placementSyncListener)
                 val disposeFocusGuardian = installDesktopFocusGuardian(window)
                 val disposeFrameEnhancer = installDesktopWindowFrameEnhancer(
                     window = window,
@@ -830,6 +839,7 @@ fun main(args: Array<String>) {
                     mainAwtWindowRef.compareAndSet(window, null)
                     disposeFrameEnhancer()
                     disposeFocusGuardian()
+                    window.removeWindowStateListener(placementSyncListener)
                     window.removeWindowListener(stateListener)
                     dropTarget.isActive = false
                 }
