@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,6 +69,7 @@ import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedDetailPaneLayout
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -335,11 +337,20 @@ fun SharedDownloadsScreen(
     }
     val bottomInset = LocalSharedBottomInset.current + if (selecting) 76.dp else 0.dp
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val detailLayout = LocalSharedDetailPaneLayout.current
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val startPad = detailLayout.startPadding
+        val endPad = detailLayout.endPadding + detailLayout.extraEndPadding(maxWidth)
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = startPad, end = endPad, top = detailLayout.topPadding),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             // Top bar: Title + batch management / global active controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -433,6 +444,7 @@ fun SharedDownloadsScreen(
                     scope.launch { pagerState.animateScrollToPage(page) }
                 },
             )
+            }
 
             HorizontalPager(
                 state = pagerState,
@@ -451,6 +463,8 @@ fun SharedDownloadsScreen(
                         onToggleGroupSelect = ::toggleGroupSelection,
                         playingTrackId = playingTrackId,
                         playingSongKey = playingSongKey,
+                        startPadding = startPad,
+                        endPadding = endPad,
                         bottomPadding = bottomInset,
                         onPlayEpisode = ::playAlbumEpisode,
                         onPlaySong = ::playDownloadedSongs,
@@ -479,6 +493,8 @@ fun SharedDownloadsScreen(
                         selecting = selecting,
                         selectedIds = selectedIds,
                         onToggleSelect = ::toggleSelection,
+                        startPadding = startPad,
+                        endPadding = endPad,
                         bottomPadding = bottomInset,
                         onPause = { task -> scope.launch { graph.downloads.pause(task.trackId) } },
                         onResume = { task -> scope.launch { graph.downloads.resume(task.trackId) } },
@@ -502,7 +518,11 @@ fun SharedDownloadsScreen(
                 color = palette.raisedSurface,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = (LocalSharedBottomInset.current - 8.dp).coerceAtLeast(16.dp))
+                    .padding(
+                        start = startPad,
+                        end = endPad,
+                        bottom = (LocalSharedBottomInset.current - 8.dp).coerceAtLeast(16.dp),
+                    )
                     .xmShadow(XmShadowLevel.Floating, RoundedCornerShape(22.dp), darkOverride = palette.isDark),
             ) {
                 Row(
@@ -703,6 +723,8 @@ private fun DownloadsDoneTab(
     onToggleGroupSelect: (Set<String>) -> Unit,
     playingTrackId: String?,
     playingSongKey: String?,
+    startPadding: androidx.compose.ui.unit.Dp,
+    endPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onPlayEpisode: (DownloadedAlbumGroup, DownloadTask) -> Unit,
     onPlaySong: (DownloadTask) -> Unit,
@@ -715,10 +737,12 @@ private fun DownloadsDoneTab(
     onDeleteSong: (DownloadTask) -> Unit,
 ) {
     if (albums.isEmpty() && songs.isEmpty()) {
-        DownloadsEmptyState(
-            icon = SharedIcons.Outlined.DownloadDone,
-            text = stringResource(Res.string.downloads_empty_done),
-        )
+        Box(modifier = Modifier.fillMaxSize().padding(start = startPadding, end = endPadding)) {
+            DownloadsEmptyState(
+                icon = SharedIcons.Outlined.DownloadDone,
+                text = stringResource(Res.string.downloads_empty_done),
+            )
+        }
         return
     }
 
@@ -727,7 +751,9 @@ private fun DownloadsDoneTab(
     Column(modifier = Modifier.fillMaxSize()) {
         if (showKindFilter) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = startPadding, end = endPadding, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SharedBrowseChip(
@@ -752,7 +778,7 @@ private fun DownloadsDoneTab(
             val doneSongsState = rememberLazyListState()
             LazyColumn(
                 state = doneSongsState,
-                contentPadding = PaddingValues(bottom = bottomPadding),
+                contentPadding = PaddingValues(start = startPadding, end = endPadding.coerceAtLeast(10.dp), bottom = bottomPadding),
                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(doneSongsState, bottomPadding = bottomPadding),
             ) {
                 if (!selecting && songs.isNotEmpty()) {
@@ -819,7 +845,7 @@ private fun DownloadsDoneTab(
             val doneAllState = rememberLazyListState()
             LazyColumn(
                 state = doneAllState,
-                contentPadding = PaddingValues(end = 10.dp, bottom = bottomPadding),
+                contentPadding = PaddingValues(start = startPadding, end = endPadding.coerceAtLeast(10.dp), bottom = bottomPadding),
                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(doneAllState, bottomPadding = bottomPadding),
             ) {
                 for (entry in entries) {
@@ -1202,22 +1228,26 @@ private fun DownloadsActiveTab(
     selecting: Boolean,
     selectedIds: Set<String>,
     onToggleSelect: (String) -> Unit,
+    startPadding: androidx.compose.ui.unit.Dp,
+    endPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onPause: (DownloadTask) -> Unit,
     onResume: (DownloadTask) -> Unit,
     onCancel: (DownloadTask) -> Unit,
 ) {
     if (active.isEmpty()) {
-        DownloadsEmptyState(
-            icon = SharedIcons.Outlined.Downloading,
-            text = stringResource(Res.string.downloads_empty_active),
-        )
+        Box(modifier = Modifier.fillMaxSize().padding(start = startPadding, end = endPadding)) {
+            DownloadsEmptyState(
+                icon = SharedIcons.Outlined.Downloading,
+                text = stringResource(Res.string.downloads_empty_active),
+            )
+        }
         return
     }
     val activeListState = rememberLazyListState()
     LazyColumn(
         state = activeListState,
-        contentPadding = PaddingValues(end = 10.dp, bottom = bottomPadding),
+        contentPadding = PaddingValues(start = startPadding, end = endPadding.coerceAtLeast(10.dp), bottom = bottomPadding),
         modifier = Modifier.fillMaxSize().xmVerticalScrollbar(activeListState, bottomPadding = bottomPadding),
     ) {
         items(active, key = { it.taskId }) { task ->

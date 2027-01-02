@@ -1296,8 +1296,8 @@
     <string name="book_tts_preview_sample">The morning breeze drifted across the quiet courtyard, turning the pages gently.</string>
     <string name="book_tts_preview_failed">Test failed</string>
     <string name="book_tts_export_copied">Copied to clipboard</string>
-    <string name="book_tts_summary_system">System voice · %1$.1f×</string>
-    <string name="book_tts_summary_http">%1$s · %2$.1f×</string>
+    <string name="book_tts_summary_system">System voice · %1$s×</string>
+    <string name="book_tts_summary_http">%1$s · %2$s×</string>
     <string name="book_tts_search_voice">Search voices</string>
     <string name="book_tts_import">Import</string>
     <string name="book_tts_http_section_count">HTTP TTS (%1$d)</string>
@@ -1342,7 +1342,7 @@
     <string name="book_tts_http_refresh_diff_reset">Refreshed: +%1$d, -%2$d voices (%3$d bindings reset to system default)</string>
     <string name="book_tts_http_refresh_failed">Refresh failed</string>
     <string name="book_tts_http_delete_used_confirm">Delete \"%1$s\"? Roles using this source will switch to system default.</string>
-    <string name="book_tts_summary_multi_role">Multi-role · %1$s · %2$.1f×</string>
+    <string name="book_tts_summary_multi_role">Multi-role · %1$s · %2$s×</string>
 
     <!-- UI v4.0 Settings Hub & Spliced Pages -->
     <string name="settings_content_section">Content</string>

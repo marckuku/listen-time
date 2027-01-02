@@ -97,10 +97,13 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.AppLocaleOption
 import io.github.marckuku.listentime.shared.LocalSharedBackDispatcher
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedDetailPaneLayout
 import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedBackDispatcher
 import io.github.marckuku.listentime.shared.SharedBackHandler
+import io.github.marckuku.listentime.shared.SharedDetailPaneLayout
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedCompactMiniPlayer
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -1323,12 +1326,22 @@ fun WindowScope.DesktopAppRoot(
                                                         playback.playSong(song, queue)
                                                     },
                                                 )
-                                                DesktopMusicRoute.Plugins -> SharedPluginsScreen(
-                                                    graph = graph,
-                                                    onBack = onPopMusicRoute,
-                                                    onRequestImportFile = onRequestImportPluginFile,
-                                                    modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
-                                                )
+                                                DesktopMusicRoute.Plugins -> {
+                                                    val pagePad = LocalWindowSpec.current.pagePadding
+                                                    CompositionLocalProvider(
+                                                        LocalSharedDetailPaneLayout provides SharedDetailPaneLayout(
+                                                            startPadding = pagePad,
+                                                            endPadding = pagePad,
+                                                            topPadding = 12.dp,
+                                                        ),
+                                                    ) {
+                                                        SharedPluginsScreen(
+                                                            graph = graph,
+                                                            onBack = onPopMusicRoute,
+                                                            onRequestImportFile = onRequestImportPluginFile,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1346,12 +1359,22 @@ fun WindowScope.DesktopAppRoot(
                                                     onOpenExternalUrl = onOpenExternalUrl,
                                                     onOpenRssWeb = onOpenRssWeb,
                                                 )
-                                                DesktopBookRoute.Sources -> SharedBookSourcesScreen(
-                                                    graph = graph,
-                                                    onBack = onPopBookRoute,
-                                                    onRequestImportFile = onRequestImportBookSourceFile,
-                                                    modifier = Modifier.padding(horizontal = LocalWindowSpec.current.pagePadding, vertical = 12.dp),
-                                                )
+                                                DesktopBookRoute.Sources -> {
+                                                    val pagePad = LocalWindowSpec.current.pagePadding
+                                                    CompositionLocalProvider(
+                                                        LocalSharedDetailPaneLayout provides SharedDetailPaneLayout(
+                                                            startPadding = pagePad,
+                                                            endPadding = pagePad,
+                                                            topPadding = 12.dp,
+                                                        ),
+                                                    ) {
+                                                        SharedBookSourcesScreen(
+                                                            graph = graph,
+                                                            onBack = onPopBookRoute,
+                                                            onRequestImportFile = onRequestImportBookSourceFile,
+                                                        )
+                                                    }
+                                                }
                                                 DesktopBookRoute.Search -> SharedBookSearchScreen(
                                                     graph = graph,
                                                     onBack = onPopBookRoute,
@@ -1995,20 +2018,22 @@ private fun DesktopMePane(
     val slideSpec = rememberSharedPageSlideSpec()
     val detailPane: @Composable () -> Unit = {
         val maxDetailWidth = if (selectedSection == DesktopMeSection.Downloads) 780.dp else 660.dp
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopStart,
-        ) {
+        val detailLayout = SharedDetailPaneLayout(
+            maxWidth = maxDetailWidth,
+            startPadding = spec.pagePadding,
+            endPadding = spec.pagePadding,
+            topPadding = if (spec.isDualPane) 18.dp else 4.dp,
+        )
+        CompositionLocalProvider(LocalSharedDetailPaneLayout provides detailLayout) {
         Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .widthIn(max = maxDetailWidth)
-                .fillMaxWidth()
-                .padding(start = spec.pagePadding, end = spec.pagePadding, top = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (spec.isDualPane) 0.dp else 8.dp),
         ) {
             if (!spec.isDualPane) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = spec.pagePadding, end = spec.pagePadding, top = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -2099,11 +2124,7 @@ private fun DesktopMePane(
                     )
                 }
                 DesktopMeSection.Desktop -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-                            .padding(bottom = LocalSharedBottomInset.current),
+                    SharedDetailScrollColumn(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                     Text(

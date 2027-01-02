@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -331,9 +332,16 @@ internal fun SettingsGroup(@StringRes label: Int, content: @Composable () -> Uni
  */
 @Composable
 internal fun SettingsPage(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .softVerticalScroll(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         Column(
-            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softVerticalScroll()
+            Modifier
+                .widthIn(max = XmLayout.ContentWidth)
+                .fillMaxWidth()
                 .padding(top = 8.dp, bottom = rememberBottomBarClearance(24.dp)),
             verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
             content = content,

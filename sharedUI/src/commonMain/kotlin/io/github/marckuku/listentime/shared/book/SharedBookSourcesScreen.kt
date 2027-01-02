@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.shared.book
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedDetailPaneLayout
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
@@ -192,10 +194,23 @@ fun SharedBookSourcesScreen(
         }
     }
 
+    val detailLayout = LocalSharedDetailPaneLayout.current
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val startPad = detailLayout.startPadding
+        val endPad = detailLayout.endPadding + detailLayout.extraEndPadding(maxWidth)
+        val headerPad = Modifier.padding(start = startPad, end = endPad)
+
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(headerPad)
+                .padding(top = detailLayout.topPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         if (batchMode) {
             val allSelected = filteredUrlSet.isNotEmpty() && filteredUrlSet.all { it in selectedUrls }
             Row(
@@ -378,8 +393,6 @@ fun SharedBookSourcesScreen(
             }
         }
 
-        val palette = rememberSharedSettingsPalette()
-
         if (sources.isNotEmpty()) {
             SharedSearchFieldRow(
                 query = filterQuery,
@@ -407,12 +420,15 @@ fun SharedBookSourcesScreen(
                 }
             }
         }
+        }
+
+        val palette = rememberSharedSettingsPalette()
 
         if (sources.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = palette.cardSurface,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(headerPad),
             ) {
                 Column(
                     modifier = Modifier.padding(22.dp),
@@ -430,15 +446,15 @@ fun SharedBookSourcesScreen(
                 text = stringResource(Res.string.book_sources_none),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
+                modifier = Modifier.then(headerPad).padding(vertical = 12.dp),
             )
         } else {
             val sourcesListState = rememberLazyListState()
             val bottomInset = LocalSharedBottomInset.current
             LazyColumn(
                 state = sourcesListState,
-                contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
-                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(sourcesListState, bottomPadding = bottomInset),
+                contentPadding = PaddingValues(start = startPad, end = endPad.coerceAtLeast(10.dp), bottom = bottomInset),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(sourcesListState, bottomPadding = bottomInset),
             ) {
                 items(filtered, key = { it.bookSourceUrl }) { source ->
                     val testing = testingUrls[source.bookSourceUrl] == true
@@ -476,6 +492,7 @@ fun SharedBookSourcesScreen(
                 }
             }
         }
+    }
     }
 
     editingSource?.let { src ->

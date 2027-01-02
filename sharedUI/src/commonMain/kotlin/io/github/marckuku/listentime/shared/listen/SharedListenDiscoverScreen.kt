@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -671,13 +672,18 @@ fun SharedListenDiscoverScreen(
                                 onRetry = { openFullRanking(activeSub.categoryId, activeSub.fallbackTitle) },
                             )
                         }
-                        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                             val sec = fullRankingSection
                             val rankListState = rememberLazyListState()
+                            val extraSide = ((maxWidth - 960.dp) / 2).coerceAtLeast(0.dp)
                             LazyColumn(
                                 state = rankListState,
-                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize().xmVerticalScrollbar(rankListState, bottomPadding = 108.dp),
-                                contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, bottom = 108.dp),
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(rankListState, bottomPadding = 108.dp),
+                                contentPadding = PaddingValues(
+                                    start = spec.pagePadding + extraSide,
+                                    end = spec.pagePadding + extraSide,
+                                    bottom = 108.dp,
+                                ),
                             ) {
                                 itemsIndexed(sec?.albums.orEmpty(), key = { _, a -> a.id }) { idx, album ->
                                     RankedAlbumRow(
@@ -1203,14 +1209,15 @@ fun SharedListenDiscoverScreen(
                         )
                         else -> {
                             val cols = if (spec.widthDp >= 1120.dp) 4 else if (spec.isDualPane) 3 else 2
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
                                 val catsListState = rememberLazyListState()
+                                val extraSide = ((maxWidth - 1040.dp) / 2).coerceAtLeast(0.dp)
                                 LazyColumn(
                                     state = catsListState,
-                                    modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize().xmVerticalScrollbar(catsListState, bottomPadding = 112.dp),
+                                    modifier = Modifier.fillMaxSize().xmVerticalScrollbar(catsListState, bottomPadding = 112.dp),
                                     contentPadding = PaddingValues(
-                                        start = spec.pagePadding,
-                                        end = spec.pagePadding,
+                                        start = spec.pagePadding + extraSide,
+                                        end = spec.pagePadding + extraSide,
                                         top = 10.dp,
                                         bottom = 112.dp,
                                     ),
@@ -1404,14 +1411,15 @@ fun SharedListenDiscoverScreen(
                     }
                     else -> {
                         val activeTab = activeCat?.tabs?.firstOrNull { it.rankingId == selectedRankingId }
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
                             val rankingsListState = rememberLazyListState()
+                            val extraSide = ((maxWidth - 960.dp) / 2).coerceAtLeast(0.dp)
                             LazyColumn(
                                 state = rankingsListState,
-                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize().xmVerticalScrollbar(rankingsListState, bottomPadding = 112.dp),
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(rankingsListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(
-                                    start = spec.pagePadding,
-                                    end = spec.pagePadding,
+                                    start = spec.pagePadding + extraSide,
+                                    end = spec.pagePadding + extraSide,
                                     top = 8.dp,
                                     bottom = 112.dp,
                                 ),

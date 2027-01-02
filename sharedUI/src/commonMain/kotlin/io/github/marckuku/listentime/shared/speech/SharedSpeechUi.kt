@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -87,6 +88,7 @@ import io.github.marckuku.listentime.core.speech.TranscriptError
 import io.github.marckuku.listentime.core.speech.TranscriptRefineState
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedDetailPaneLayout
 import io.github.marckuku.listentime.shared.SharedBackHandler
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
@@ -574,11 +576,18 @@ fun SharedSpeechGlossariesPanel(
 
     SharedBackHandler(enabled = editingAlbumId != null) { editingAlbumId = null }
 
+    val detailLayout = LocalSharedDetailPaneLayout.current
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val startPad = detailLayout.startPadding
+        val endPad = detailLayout.endPadding + detailLayout.extraEndPadding(maxWidth)
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = startPad, end = endPad, top = detailLayout.topPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -596,7 +605,7 @@ fun SharedSpeechGlossariesPanel(
 
         if (albums.isEmpty()) {
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(start = startPad, end = endPad).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
@@ -623,8 +632,9 @@ fun SharedSpeechGlossariesPanel(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .xmVerticalScroll(glossaryScroll, bottomPadding = glossaryBottom, contentEndPadding = 10.dp)
-                    .padding(bottom = glossaryBottom),
+                    .fillMaxWidth()
+                    .xmVerticalScroll(glossaryScroll, bottomPadding = glossaryBottom)
+                    .padding(start = startPad, end = endPad.coerceAtLeast(10.dp), bottom = glossaryBottom),
             ) {
                 SharedSplicedSettingsGroup {
                     albums.forEach { glossary ->
@@ -649,6 +659,7 @@ fun SharedSpeechGlossariesPanel(
                 }
             }
         }
+    }
     }
 
     val selectedId = editingAlbumId

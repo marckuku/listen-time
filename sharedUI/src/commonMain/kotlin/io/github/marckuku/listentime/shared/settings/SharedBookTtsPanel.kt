@@ -52,6 +52,7 @@ import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedHttpTtsClearAllDialog
@@ -254,11 +255,7 @@ internal fun SharedBookTtsSubPage(
         else -> getString(Res.string.book_tts_http_refresh_updated)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-            .padding(bottom = LocalSharedBottomInset.current),
+    SharedDetailScrollColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(

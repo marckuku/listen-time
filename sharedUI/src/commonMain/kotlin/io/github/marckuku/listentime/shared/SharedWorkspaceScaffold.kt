@@ -23,7 +23,9 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -59,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
@@ -99,6 +103,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -108,6 +113,7 @@ import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
@@ -174,6 +180,59 @@ enum class SharedImmersiveKind {
  * covered by the floating wide playback dock, compact mini player, or compact bottom navigation bar.
  */
 val LocalSharedBottomInset = compositionLocalOf { 24.dp }
+
+/**
+ * Layout metrics for a detail/settings pane so every scrollable child can span the full pane width
+ * (keeping its vertical scrollbar flush against the pane's right edge and allowing wheel scrolling
+ * anywhere in the pane) while constraining cards/content to [maxWidth] with consistent outer gutters.
+ */
+@Immutable
+data class SharedDetailPaneLayout(
+    val maxWidth: Dp = Dp.Unspecified,
+    val startPadding: Dp = 0.dp,
+    val endPadding: Dp = 0.dp,
+    val topPadding: Dp = 0.dp,
+) {
+    fun extraEndPadding(viewportWidth: Dp): Dp =
+        if (maxWidth != Dp.Unspecified) (viewportWidth - maxWidth).coerceAtLeast(0.dp) else 0.dp
+}
+
+val LocalSharedDetailPaneLayout = compositionLocalOf { SharedDetailPaneLayout() }
+
+/**
+ * Full-pane vertical scroll column that keeps the scrollbar flush to the viewport's right edge
+ * while applying [LocalSharedDetailPaneLayout] max-width and gutters to its inner content.
+ */
+@Composable
+fun SharedDetailScrollColumn(
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(16.dp),
+    bottomInset: Dp = LocalSharedBottomInset.current,
+    includeTopPadding: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val layout = LocalSharedDetailPaneLayout.current
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val extraEnd = layout.extraEndPadding(maxWidth)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .xmVerticalScroll(
+                    state = scrollState,
+                    bottomPadding = bottomInset,
+                )
+                .padding(
+                    start = layout.startPadding,
+                    end = layout.endPadding + extraEnd,
+                    top = if (includeTopPadding) layout.topPadding else 0.dp,
+                    bottom = bottomInset,
+                ),
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+    }
+}
 
 /**
  * LIFO back-action registry used on desktop & cross-platform shells so `Esc` cleanly dismisses

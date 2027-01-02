@@ -49,18 +49,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReadMode
 import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.core.book.narration.ExtraVoiceMode
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedBackHandler
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedBookSourcesScreen
@@ -70,6 +73,10 @@ import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_clear
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_split_short
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_unified_short
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_empty_summary
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_summary
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_cover
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_fade
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_anim_none
@@ -221,6 +228,7 @@ fun SharedBookSettingsPanel(
 ) {
     val sources by graph.books.sources.collectAsState()
     val httpTtsSources by graph.books.httpTtsSources.collectAsState()
+    val voicePool by graph.books.voicePool.collectAsState()
     val settings by graph.books.readerSettings.collectAsState()
     val aiConfig by graph.aiSettings.config.collectAsState()
     val purifyEnabled by graph.books.purificationEnabled.collectAsState()
@@ -308,22 +316,32 @@ fun SharedBookSettingsPanel(
             BookSettingsSubPage.Overview -> {
                 val enabledTextSources = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
                 val activeHttpTts = settings.ttsHttpSourceId?.let { id -> httpTtsSources.firstOrNull { it.id == id } }
+                val rateTenths = (settings.ttsSpeechRate * 10f).roundToInt().coerceAtLeast(1)
+                val rateLabel = "${rateTenths / 10}.${rateTenths % 10}"
+                val poolModeLabel = stringResource(
+                    if (voicePool.extraVoiceMode == ExtraVoiceMode.SplitByGender) {
+                        Res.string.ai_voice_extra_split_short
+                    } else {
+                        Res.string.ai_voice_extra_unified_short
+                    },
+                )
+                val poolSummary = if (voicePool.configuredCount > 0) {
+                    stringResource(Res.string.ai_voice_pool_summary, voicePool.configuredCount, poolModeLabel)
+                } else {
+                    stringResource(Res.string.ai_voice_pool_empty_summary, poolModeLabel)
+                }
                 val ttsSummary = when {
                     aiConfig.isConfigured && aiConfig.multiRoleEnabled ->
-                        stringResource(Res.string.book_tts_summary_multi_role, settings.ttsSpeechRate)
+                        stringResource(Res.string.book_tts_summary_multi_role, poolSummary, rateLabel)
                     settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null -> {
                         val spk = activeHttpTts.activeSpeaker()
                         val name = if (spk != null) "${activeHttpTts.name} · ${spk.speakerName}" else activeHttpTts.name
-                        stringResource(Res.string.book_tts_summary_http, name, settings.ttsSpeechRate)
+                        stringResource(Res.string.book_tts_summary_http, name, rateLabel)
                     }
-                    else -> stringResource(Res.string.book_tts_summary_system, settings.ttsSpeechRate)
+                    else -> stringResource(Res.string.book_tts_summary_system, rateLabel)
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-                        .padding(bottom = LocalSharedBottomInset.current),
+                SharedDetailScrollColumn(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(
@@ -890,11 +908,7 @@ private fun SharedBookPurifySubPage(
     var showImportDialog by remember { mutableStateOf(false) }
     var importRaw by remember { mutableStateOf("") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-            .padding(bottom = LocalSharedBottomInset.current),
+    SharedDetailScrollColumn(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(

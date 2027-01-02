@@ -61,6 +61,7 @@ import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -290,11 +291,8 @@ fun SharedAiSettingsPanel(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-            .padding(bottom = LocalSharedBottomInset.current),
+    SharedDetailScrollColumn(
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(

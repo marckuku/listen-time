@@ -61,14 +61,14 @@ fun MeScreen(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .padding(padding),
+                .padding(padding)
+                .softVerticalScroll(),
+            contentAlignment = Alignment.TopCenter,
         ) {
             Column(
                 Modifier
-                    .align(Alignment.TopCenter)
                     .widthIn(max = XmLayout.ContentWidth)
                     .fillMaxWidth()
-                    .softVerticalScroll()
                     .padding(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
             ) {

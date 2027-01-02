@@ -72,6 +72,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedBackHandler
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.about_app_name
@@ -218,11 +219,8 @@ fun SharedAppearancePanel(
     var showColorEditor by rememberSaveable { mutableStateOf(false) }
     var showTextSizeDialog by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-            .padding(bottom = LocalSharedBottomInset.current),
+    SharedDetailScrollColumn(
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
@@ -962,11 +960,7 @@ fun SharedAboutPanel(
         if (inLicenses) {
             SharedLicensesSubPage(onBack = { showLicenses = false })
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-                    .padding(bottom = LocalSharedBottomInset.current),
+            SharedDetailScrollColumn(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
@@ -1131,12 +1125,9 @@ data class SharedUpdateState(
 @Composable
 private fun SharedLicensesSubPage(onBack: () -> Unit) {
     val bottomInset = LocalSharedBottomInset.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = bottomInset, contentEndPadding = 10.dp)
-            .padding(bottom = bottomInset),
+    SharedDetailScrollColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
+        bottomInset = bottomInset,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

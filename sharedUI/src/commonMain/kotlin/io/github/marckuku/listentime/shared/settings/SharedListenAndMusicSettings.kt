@@ -6,9 +6,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +39,9 @@ import io.github.marckuku.listentime.core.media.HistoryUploadFeedback
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedDetailPaneLayout
 import io.github.marckuku.listentime.shared.SharedBackHandler
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_quota_duration
@@ -172,30 +176,43 @@ fun SharedListenSettingsPanel(
         label = "listenSettingsDrillIn",
     ) { activePage ->
         when (activePage) {
-            1 -> Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SharedTopGlassIconButton(
-                        icon = SharedIcons.Outlined.ArrowBack,
-                        contentDescription = stringResource(Res.string.action_back),
-                        onClick = { subPage = 0 },
-                    )
-                    Text(
-                        text = stringResource(Res.string.settings_ximalaya_account),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
+            1 -> {
+                val detailLayout = LocalSharedDetailPaneLayout.current
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val extraEnd = detailLayout.extraEndPadding(maxWidth)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = detailLayout.startPadding,
+                                    end = detailLayout.endPadding + extraEnd,
+                                    top = detailLayout.topPadding,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SharedTopGlassIconButton(
+                                icon = SharedIcons.Outlined.ArrowBack,
+                                contentDescription = stringResource(Res.string.action_back),
+                                onClick = { subPage = 0 },
+                            )
+                            Text(
+                                text = stringResource(Res.string.settings_ximalaya_account),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        SharedXimalayaAccountPanel(
+                            graph = graph,
+                            onBeforeAccountMutation = onBeforeAccountMutation,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
-                SharedXimalayaAccountPanel(
-                    graph = graph,
-                    onBeforeAccountMutation = onBeforeAccountMutation,
-                    modifier = Modifier.weight(1f),
-                )
             }
             2 -> SharedSpeechGlossariesPanel(
                 graph = graph,
@@ -234,11 +251,7 @@ fun SharedListenSettingsPanel(
             }
             val avatarInitial = primary?.uid?.takeLast(1)
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-                    .padding(bottom = LocalSharedBottomInset.current),
+            SharedDetailScrollColumn(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
@@ -470,11 +483,7 @@ fun SharedMusicSettingsPanel(
             )
         } else {
             val enabledCount = pluginsState.orEmpty().count { it.enabled }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-                    .padding(bottom = LocalSharedBottomInset.current),
+            SharedDetailScrollColumn(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(

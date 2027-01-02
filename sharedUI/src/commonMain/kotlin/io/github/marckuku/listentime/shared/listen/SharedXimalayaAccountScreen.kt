@@ -58,6 +58,7 @@ import io.github.marckuku.listentime.core.protocol.SmsChallenge
 import io.github.marckuku.listentime.core.protocol.XmlyLogin
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.account_add
@@ -348,11 +349,11 @@ fun SharedXimalayaAccountPanel(
     val formVisible = showAddForm || (state is AccountsState.Ready && !hasAccounts)
 
     val bottomInset = LocalSharedBottomInset.current
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = bottomInset, contentEndPadding = 10.dp),
+    SharedDetailScrollColumn(
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
+        bottomInset = bottomInset,
+        includeTopPadding = false,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

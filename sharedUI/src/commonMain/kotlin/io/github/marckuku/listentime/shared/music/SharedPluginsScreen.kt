@@ -65,6 +65,7 @@ import io.github.marckuku.listentime.core.plugin.linkName
 import io.github.marckuku.listentime.core.plugin.normalizePlatformKey
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.SharedDetailScrollColumn
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
@@ -409,11 +410,8 @@ fun SharedPluginsScreen(
         scope.launch { graph.plugins.reorder(reordered) }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
-            .padding(bottom = LocalSharedBottomInset.current),
+    SharedDetailScrollColumn(
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Header & compact action pills

@@ -3300,22 +3300,21 @@ private fun ScrollReaderStage(
                 }
             }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter,
             ) {
+                val extraSide = ((maxWidth - 720.dp) / 2).coerceAtLeast(0.dp)
                 SelectionContainer {
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(
-                            start = hPad,
-                            end = hPad,
+                            start = hPad + extraSide,
+                            end = hPad + extraSide,
                             top = settings.topPaddingDp.dp,
                             bottom = settings.bottomPaddingDp.dp + 40.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
                         modifier = Modifier
-                            .widthIn(max = 720.dp)
                             .fillMaxSize()
                             .xmVerticalScrollbar(listState),
                     ) {
