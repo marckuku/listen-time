@@ -347,7 +347,7 @@ val compileWindowsNativeHelpers = tasks.register("compileWindowsNativeHelpers") 
             "/Fo\"${File(objDir, "WinMediaBridge.obj").absolutePath}\" " +
             "/Fe\"${mediaOut.absolutePath}\" " +
             "/link /DLL /IMPLIB:\"${File(objDir, "listentime-win-media.lib").absolutePath}\" " +
-            "windowsapp.lib ole32.lib"
+            "windowsapp.lib ole32.lib mfplat.lib mfreadwrite.lib mfuuid.lib"
 
         val webCmd = "cl.exe /nologo /O2 /MT /std:c++20 /EHsc /utf-8 " +
             "/I\"${includeDir.absolutePath}\" " +
@@ -378,11 +378,59 @@ val compileWindowsNativeHelpers = tasks.register("compileWindowsNativeHelpers") 
     }
 }
 
-// --- Linux WebKitGTK helper ---
+// --- Linux WebKitGTK helper & MPRIS2/X11 native bridge ---
 private val linuxHelperSource = layout.projectDirectory.file("native/linux/RssWebViewHelper.c")
+private val linuxBridgeSource = layout.projectDirectory.file("native/linux/LinuxNativeBridge.c")
 private val linuxHelperGenRoot = layout.buildDirectory.dir("generated/linux-native")
 private val linuxHelperOutput = linuxHelperGenRoot.map {
     it.file("native/linux/$hostArchTag/listentime-rss-webview")
+}
+private val linuxBridgeOutput = linuxHelperGenRoot.map {
+    it.file("native/linux/$hostArchTag/liblistentime-linux-bridge.so")
+}
+
+val compileLinuxNativeBridge = tasks.register("compileLinuxNativeBridge") {
+    onlyIf { isLinuxHost && linuxBridgeSource.asFile.isFile }
+    inputs.file(linuxBridgeSource)
+    outputs.file(linuxBridgeOutput)
+    doLast {
+        val hasGio = runCatching {
+            ProcessBuilder("pkg-config", "--exists", "gio-2.0").redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
+        if (!hasGio) {
+            if (requireNativeHelpers) {
+                error("gio-2.0 dev package not found via pkg-config for Linux native bridge")
+            }
+            logger.warn("gio-2.0 dev package not found; skipping Linux native bridge compilation.")
+            return@doLast
+        }
+        fun pkgConfig(flag: String): List<String> {
+            val proc = ProcessBuilder("pkg-config", flag, "gio-2.0").redirectErrorStream(false).start()
+            val out = proc.inputStream.bufferedReader().readText().trim()
+            check(proc.waitFor() == 0) { "pkg-config $flag gio-2.0 failed" }
+            return out.split(Regex("\\s+")).filter { it.isNotBlank() }
+        }
+        val outFile = linuxBridgeOutput.get().asFile.apply { parentFile.mkdirs() }
+        val cmd = buildList {
+            add("gcc")
+            add("-O2")
+            add("-std=c11")
+            add("-shared")
+            add("-fPIC")
+            add("-Wall")
+            add("-Wno-deprecated-declarations")
+            addAll(pkgConfig("--cflags"))
+            add(linuxBridgeSource.asFile.absolutePath)
+            add("-o")
+            add(outFile.absolutePath)
+            addAll(pkgConfig("--libs"))
+            add("-ldl")
+            add("-lpthread")
+        }
+        val exitCode = runLoggedProcess(cmd)
+        check(exitCode == 0 && outFile.isFile) { "Linux native bridge compilation failed (exit $exitCode)" }
+        outFile.setExecutable(true, false)
+    }
 }
 
 val compileLinuxRssWebViewHelper = tasks.register("compileLinuxRssWebViewHelper") {
@@ -434,7 +482,12 @@ sourceSets.named("main") {
 }
 
 tasks.named("processResources") {
-    dependsOn(compileMacosRssWebViewHelper, compileWindowsNativeHelpers, compileLinuxRssWebViewHelper)
+    dependsOn(
+        compileMacosRssWebViewHelper,
+        compileWindowsNativeHelpers,
+        compileLinuxRssWebViewHelper,
+        compileLinuxNativeBridge,
+    )
 }
 
 private fun installMacosWebViewHelper(distDir: File, helperBinary: File): File? {
@@ -463,6 +516,7 @@ private fun installWindowsAndLinuxHelpers(
     winMediaDll: File,
     winWebViewExe: File,
     linuxWebViewBin: File,
+    linuxBridgeSo: File,
 ) {
     val appDirs = distDir.walkTopDown().filter { it.isDirectory && it.name == "app" }.toList()
     if (isWindowsHost) {
@@ -482,16 +536,26 @@ private fun installWindowsAndLinuxHelpers(
         if (requireNativeHelpers && !linuxWebViewBin.isFile) {
             error("Expected Linux WebView helper missing: ${linuxWebViewBin.absolutePath}")
         }
-        if (linuxWebViewBin.isFile) {
+        if (requireNativeHelpers && !linuxBridgeSo.isFile) {
+            error("Expected Linux native bridge missing: ${linuxBridgeSo.absolutePath}")
+        }
+        if (linuxWebViewBin.isFile || linuxBridgeSo.isFile) {
             for (appDir in appDirs) {
-                val target = File(appDir, "listentime-rss-webview")
-                Files.copy(linuxWebViewBin.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                target.setExecutable(true, false)
-                val siblingBin = appDir.parentFile?.parentFile?.let { File(it, "bin") }
-                if (siblingBin != null && siblingBin.isDirectory) {
-                    val binTarget = File(siblingBin, "listentime-rss-webview")
-                    Files.copy(linuxWebViewBin.toPath(), binTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                    binTarget.setExecutable(true, false)
+                if (linuxWebViewBin.isFile) {
+                    val target = File(appDir, "listentime-rss-webview")
+                    Files.copy(linuxWebViewBin.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    target.setExecutable(true, false)
+                    val siblingBin = appDir.parentFile?.parentFile?.let { File(it, "bin") }
+                    if (siblingBin != null && siblingBin.isDirectory) {
+                        val binTarget = File(siblingBin, "listentime-rss-webview")
+                        Files.copy(linuxWebViewBin.toPath(), binTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        binTarget.setExecutable(true, false)
+                    }
+                }
+                if (linuxBridgeSo.isFile) {
+                    val soTarget = File(appDir, "liblistentime-linux-bridge.so")
+                    Files.copy(linuxBridgeSo.toPath(), soTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    soTarget.setExecutable(true, false)
                 }
             }
         }
@@ -504,6 +568,7 @@ private fun slimDistributableNativeJars(
     winMediaDll: File,
     winWebViewExe: File,
     linuxWebViewBin: File,
+    linuxBridgeSo: File,
 ) {
     val (sqliteKeep, quickjsKeep) = hostNativePrefixes() ?: return
     val appDirs = distDir.walkTopDown()
@@ -527,7 +592,7 @@ private fun slimDistributableNativeJars(
             modifiedMacApp = appDir.parentFile.parentFile
         }
     }
-    installWindowsAndLinuxHelpers(distDir, winMediaDll, winWebViewExe, linuxWebViewBin)
+    installWindowsAndLinuxHelpers(distDir, winMediaDll, winWebViewExe, linuxWebViewBin, linuxBridgeSo)
     val helperApp = installMacosWebViewHelper(distDir, macosHelperBinary)
     val macApp = modifiedMacApp ?: helperApp
     if (macApp != null && isMacHost) {
@@ -659,7 +724,7 @@ private fun recompressDmgWithUlmo(dmgDir: File) {
 afterEvaluate {
     listOf("createReleaseDistributableImpl", "createDistributableImpl").forEach { taskName ->
         tasks.findByName(taskName)?.apply {
-            dependsOn(compileMacosRssWebViewHelper, compileWindowsNativeHelpers, compileLinuxRssWebViewHelper)
+            dependsOn(compileMacosRssWebViewHelper, compileWindowsNativeHelpers, compileLinuxRssWebViewHelper, compileLinuxNativeBridge)
             doLast {
                 val variant = if (taskName.contains("Release")) "main-release" else "main"
                 val distDir = layout.buildDirectory.dir("compose/binaries/$variant/app").get().asFile
@@ -670,6 +735,7 @@ afterEvaluate {
                         winMediaDll = winMediaOutput.get().asFile,
                         winWebViewExe = winWebViewOutput.get().asFile,
                         linuxWebViewBin = linuxHelperOutput.get().asFile,
+                        linuxBridgeSo = linuxBridgeOutput.get().asFile,
                     )
                 }
             }

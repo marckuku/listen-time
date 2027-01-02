@@ -33,6 +33,7 @@ import io.github.marckuku.listentime.desktop.native.DesktopProtocolRegistrar
 import io.github.marckuku.listentime.desktop.native.DesktopRssWebBridge
 import io.github.marckuku.listentime.desktop.native.DesktopSystemTts
 import io.github.marckuku.listentime.desktop.native.DesktopMediaControlCallbacks
+import io.github.marckuku.listentime.desktop.native.WinMediaNativeKit
 import io.github.marckuku.listentime.desktop.native.createDesktopSystemMediaBridge
 import io.github.marckuku.listentime.desktop.native.createDesktopAudioEngine
 import io.github.marckuku.listentime.desktop.native.isDesktopSystemDark
@@ -171,6 +172,7 @@ fun main(args: Array<String>) {
     }
 
     installSharedImageLoader(directories.cacheDir)
+    WinMediaNativeKit.init(directories.cacheDir)
     val kvFactory = desktopKeyValueStoreFactory(directories)
     val windowPrefs = kvFactory.open("desktop-window")
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
@@ -181,7 +183,7 @@ fun main(args: Array<String>) {
         versionName = DesktopAppVersionName,
         cacheDir = directories.cacheDir,
     )
-    val mediaBridge = createDesktopSystemMediaBridge()
+    val mediaBridge = createDesktopSystemMediaBridge(directories.cacheDir)
     val audioEngine = createDesktopAudioEngine(
         episodeCache = graph.episodeStreamCache,
         musicCache = graph.musicStreamCache,
@@ -189,7 +191,7 @@ fun main(args: Array<String>) {
         cacheDir = directories.cacheDir,
     )
     val playback = SharedPlaybackCoordinator(graph = graph, engine = audioEngine, scope = graph.processScope)
-    val systemTts = DesktopSystemTts()
+    val systemTts = DesktopSystemTts(directories.cacheDir)
     val audioClipPlayer = DesktopAudioClipPlayer(directories.cacheDir)
     val bookNarration = SharedBookNarrationCoordinator(
         books = graph.books,
@@ -213,9 +215,54 @@ fun main(args: Array<String>) {
     }
     mediaBridge.bindControls(
         DesktopMediaControlCallbacks(
-            onPlayPause = playback::togglePlayPause,
-            onPrevious = playback::previous,
-            onNext = playback::next,
+            onPlay = {
+                if (bookNarration.state.value.active) {
+                    if (bookNarration.state.value.paused) bookNarration.togglePlayPause()
+                } else if (!playback.state.value.isPlaying) {
+                    playback.togglePlayPause()
+                }
+            },
+            onPause = {
+                if (bookNarration.state.value.active) {
+                    if (!bookNarration.state.value.paused) bookNarration.togglePlayPause()
+                } else {
+                    playback.pause()
+                }
+            },
+            onPlayPause = {
+                if (bookNarration.state.value.active) {
+                    bookNarration.togglePlayPause()
+                } else {
+                    playback.togglePlayPause()
+                }
+            },
+            onPrevious = {
+                if (bookNarration.state.value.active) {
+                    bookNarration.previousParagraph()
+                } else {
+                    playback.previous()
+                }
+            },
+            onNext = {
+                if (bookNarration.state.value.active) {
+                    bookNarration.nextParagraph()
+                } else {
+                    playback.next()
+                }
+            },
+            onSeekToMs = { posMs ->
+                if (!bookNarration.state.value.active) {
+                    playback.seekTo(posMs)
+                }
+            },
+            onSeekByMs = { deltaMs ->
+                if (!bookNarration.state.value.active) {
+                    playback.seekTo(playback.progress.value.positionMs + deltaMs)
+                }
+            },
+            onRaise = {
+                handleIncomingArgs(emptyList())
+            },
         ),
     )
     val shuttingDown = AtomicBoolean(false)
@@ -226,6 +273,7 @@ fun main(args: Array<String>) {
         runCatching { singleInstance.close() }
         runCatching { rssWebBridgeRef.getAndSet(null)?.shutdown() }
         runCatching { bookNarration.stop() }
+        runCatching { mediaBridge.release() }
         runCatching { runBlocking { playback.shutdown() } }
         runCatching { systemTts.release() }
         runCatching { audioClipPlayer.release() }

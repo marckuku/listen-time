@@ -3,7 +3,13 @@ package io.github.marckuku.listentime.desktop.native
 import io.github.marckuku.listentime.core.media.PlatformSystemTts
 import io.github.marckuku.listentime.core.media.SystemTtsEngineInfo
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
+import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+import java.lang.invoke.MethodHandle
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -13,16 +19,81 @@ import kotlinx.coroutines.withContext
 /**
  * OS-native offline TTS bridge for novel read-aloud (`NarrationCoordinator` uses HTTP TTS natively in `commonMain`):
  * - macOS: system Speech Synthesis (`/usr/bin/say` voices backed by `AVSpeechSynthesizer`)
- * - Windows: `System.Speech` / OneCore voices
+ * - Windows: persistent WinRT OneCore TTS (`listentime-win-media.dll`), falling back to `System.Speech`
  * - Linux: `speech-dispatcher` (`spd-say`) / `espeak-ng`
  */
-class DesktopSystemTts : PlatformSystemTts {
+class DesktopSystemTts(
+    cacheDir: String? = null,
+) : PlatformSystemTts {
     private val activeProcess = AtomicReference<Process?>(null)
+    private val speakGen = AtomicLong(0L)
+    private val nativeLock = Any()
+
+    init {
+        if (!cacheDir.isNullOrBlank()) {
+            WinMediaNativeKit.init(cacheDir)
+        }
+    }
+
+    private val winLookup get() = WinMediaNativeKit.winMediaLookup
+    private val fnWinListVoices: MethodHandle? by lazy {
+        winLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_wintts_list_voices",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT),
+            )
+        }
+    }
+    private val fnWinCreate: MethodHandle? by lazy {
+        winLookup?.let { PanamaNative.downcall(it, "lt_wintts_create", FunctionDescriptor.of(ValueLayout.ADDRESS)) }
+    }
+    private val fnWinDestroy: MethodHandle? by lazy {
+        winLookup?.let { PanamaNative.downcall(it, "lt_wintts_destroy", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)) }
+    }
+    private val fnWinSpeakBlocking: MethodHandle? by lazy {
+        winLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_wintts_speak_blocking",
+                FunctionDescriptor.of(
+                    ValueLayout.JAVA_INT,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_DOUBLE,
+                    ValueLayout.JAVA_DOUBLE,
+                ),
+            )
+        }
+    }
+    private val fnWinStop: MethodHandle? by lazy {
+        winLookup?.let { PanamaNative.downcall(it, "lt_wintts_stop", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)) }
+    }
+
+    @Volatile
+    private var winHandle: MemorySegment = MemorySegment.NULL
+
+    @Volatile
+    private var released = false
+
+    private fun ensureWinHandle(): MemorySegment {
+        val existing = winHandle
+        if (existing != MemorySegment.NULL) return existing
+        val create = fnWinCreate ?: return MemorySegment.NULL
+        return synchronized(nativeLock) {
+            if (released) return@synchronized MemorySegment.NULL
+            if (winHandle != MemorySegment.NULL) return@synchronized winHandle
+            val created = runCatching { create.invoke() as MemorySegment }.getOrDefault(MemorySegment.NULL)
+            winHandle = created
+            created
+        }
+    }
 
     override suspend fun queryEngines(): List<SystemTtsEngineInfo> = withContext(Dispatchers.IO) {
         when (DesktopOs.current) {
             DesktopOs.Mac -> listOf(SystemTtsEngineInfo("apple.avspeech", "macOS Speech"))
-            DesktopOs.Windows -> listOf(SystemTtsEngineInfo("windows.sapi", "Windows Speech"))
+            DesktopOs.Windows -> listOf(SystemTtsEngineInfo("windows.onecore", "Windows Speech"))
             DesktopOs.Linux -> listOf(SystemTtsEngineInfo("linux.speechd", "Speech Dispatcher"))
         }
     }
@@ -30,7 +101,7 @@ class DesktopSystemTts : PlatformSystemTts {
     override suspend fun queryVoices(enginePackage: String): List<SystemTtsVoiceInfo> = withContext(Dispatchers.IO) {
         val raw = when (DesktopOs.current) {
             DesktopOs.Mac -> queryMacVoices()
-            DesktopOs.Windows -> queryWindowsVoices()
+            DesktopOs.Windows -> queryWindowsVoicesNative().ifEmpty { queryWindowsVoicesPowerShell() }
             DesktopOs.Linux -> queryLinuxVoices()
         }
         sortVoicesByLocalePriority(raw)
@@ -67,10 +138,40 @@ class DesktopSystemTts : PlatformSystemTts {
         onError: (String?) -> Unit,
     ) = withContext(Dispatchers.IO) {
         stop()
+        if (released) return@withContext
+        val myGen = speakGen.incrementAndGet()
         if (text.isBlank()) {
             onDone()
             return@withContext
         }
+
+        if (DesktopOs.current == DesktopOs.Windows) {
+            val handle = ensureWinHandle()
+            val speakFn = fnWinSpeakBlocking
+            if (handle != MemorySegment.NULL && speakFn != null) {
+                val clampedRate = rate.coerceIn(0.5f, 3.0f).toDouble()
+                val clampedPitch = pitch.coerceIn(0.5f, 2.0f).toDouble()
+                onStart()
+                val rc = runCatching {
+                    Arena.ofConfined().use { local ->
+                        speakFn.invoke(
+                            handle,
+                            local.allocateFrom(text),
+                            local.allocateFrom(voiceName),
+                            clampedRate,
+                            clampedPitch,
+                        ) as Int
+                    }
+                }.getOrDefault(-1)
+                if (myGen != speakGen.get() || released || rc == 1) return@withContext
+                if (rc == 0) {
+                    onDone()
+                    return@withContext
+                }
+                // Fall through to PowerShell SAPI only if native OneCore playback failed unexpectedly.
+            }
+        }
+
         val commands = buildSpeakCommands(text, rate, pitch, voiceName)
         if (commands.isEmpty()) {
             onError("tts_unavailable")
@@ -80,6 +181,7 @@ class DesktopSystemTts : PlatformSystemTts {
         var started = false
         for ((index, command) in commands.withIndex()) {
             try {
+                if (myGen != speakGen.get() || released) return@withContext
                 val proc = ProcessBuilder(command).redirectErrorStream(true).start()
                 activeProcess.set(proc)
                 if (!started) {
@@ -88,6 +190,7 @@ class DesktopSystemTts : PlatformSystemTts {
                 }
                 val exitCode = proc.waitFor()
                 if (!activeProcess.compareAndSet(proc, null)) return@withContext
+                if (myGen != speakGen.get() || released) return@withContext
                 if (exitCode == 0) {
                     onDone()
                     return@withContext
@@ -103,13 +206,55 @@ class DesktopSystemTts : PlatformSystemTts {
     }
 
     override fun stop() {
+        speakGen.incrementAndGet()
         activeProcess.getAndSet(null)?.let { proc ->
             runCatching { proc.destroyForcibly() }
+        }
+        val handle = winHandle
+        if (handle != MemorySegment.NULL) {
+            runCatching { fnWinStop?.invoke(handle) }
         }
     }
 
     override fun release() {
+        released = true
         stop()
+        val toDestroy: MemorySegment
+        synchronized(nativeLock) {
+            toDestroy = winHandle
+            winHandle = MemorySegment.NULL
+        }
+        if (toDestroy != MemorySegment.NULL) {
+            runCatching { fnWinDestroy?.invoke(toDestroy) }
+        }
+    }
+
+    private fun queryWindowsVoicesNative(): List<SystemTtsVoiceInfo> {
+        val listFn = fnWinListVoices ?: return emptyList()
+        return runCatching {
+            val needed = listFn.invoke(MemorySegment.NULL, 0) as Int
+            if (needed <= 0) return@runCatching emptyList()
+            Arena.ofConfined().use { local ->
+                val cap = needed + 1
+                val buf = local.allocate(cap.toLong())
+                val wrote = listFn.invoke(buf, cap) as Int
+                if (wrote <= 0) return@use emptyList()
+                val text = buf.getString(0L)
+                text.lineSequence()
+                    .filter { it.isNotBlank() }
+                    .mapNotNull { line ->
+                        val parts = line.split('\t')
+                        if (parts.size < 3 || parts[0].isBlank()) return@mapNotNull null
+                        SystemTtsVoiceInfo(
+                            name = parts[0],
+                            displayName = parts[1].ifBlank { parts[0] },
+                            localeTag = parts[2],
+                            isNetwork = false,
+                        )
+                    }
+                    .toList()
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun buildSpeakCommands(text: String, rate: Float, pitch: Float, voiceName: String): List<List<String>> {
@@ -136,7 +281,7 @@ class DesktopSystemTts : PlatformSystemTts {
             DesktopOs.Windows -> listOf(buildList {
                 val sapiRate = ((clampedRate - 1f) * 5f).toInt().coerceIn(-10, 10)
                 val safeText = text.replace("'", "''")
-                val voiceSelect = if (voiceName.isNotBlank()) {
+                val voiceSelect = if (voiceName.isNotBlank() && !voiceName.startsWith("HKEY_")) {
                     "\$s.SelectVoice('${voiceName.replace("'", "''")}');"
                 } else ""
                 add("powershell.exe")
@@ -191,7 +336,7 @@ class DesktopSystemTts : PlatformSystemTts {
         }
     }.getOrDefault(emptyList())
 
-    private fun queryWindowsVoices(): List<SystemTtsVoiceInfo> = runCatching {
+    private fun queryWindowsVoicesPowerShell(): List<SystemTtsVoiceInfo> = runCatching {
         val proc = ProcessBuilder(
             "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
             "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { \$_.VoiceInfo.Name + '|' + \$_.VoiceInfo.Culture.Name }",

@@ -3,6 +3,12 @@ package io.github.marckuku.listentime.desktop.native
 import io.github.marckuku.listentime.core.media.PlatformAudioClipPlayer
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+import java.lang.invoke.MethodHandle
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.Clip
@@ -17,8 +23,10 @@ import kotlinx.coroutines.withContext
  * Completely isolated from [DesktopAudioEngine] and Ximalaya `UsageLedger`.
  *
  * - macOS: `/usr/bin/afplay` (CoreAudio native support for MP3/M4A/AAC/WAV/FLAC/AIFF)
- * - Windows: `javax.sound.sampled` for WAV/PCM; `mpv` / `ffplay` / PowerShell `MediaPlayer` for MP3/M4A/OGG
- * - Linux: `javax.sound.sampled` for WAV/PCM; `mpv` / `ffplay` / `paplay` / `aplay` for compressed formats
+ * - Windows: `javax.sound.sampled` for WAV/PCM; persistent WinRT `MediaPlayer` (`listentime-win-media.dll`)
+ *   for MP3/M4A/OGG/AAC/FLAC, falling back to `mpv.exe` / `ffplay.exe` / PowerShell
+ * - Linux: `javax.sound.sampled` for WAV/PCM; isolated persistent `libmpv` FFM handle for compressed formats,
+ *   falling back to `mpv` / `ffplay` / `paplay` / `aplay`
  */
 class DesktopAudioClipPlayer(
     cacheDir: String,
@@ -27,6 +35,89 @@ class DesktopAudioClipPlayer(
     private val activeProcess = AtomicReference<Process?>(null)
     private val activeClip = AtomicReference<Clip?>(null)
     private val activeTempFile = AtomicReference<File?>(null)
+    private val playGen = AtomicLong(0L)
+    private val handleLock = Any()
+
+    init {
+        WinMediaNativeKit.init(cacheDir)
+    }
+
+    // Windows native clip player handles
+    private val fnWinClipCreate: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(it, "lt_winclip_create", FunctionDescriptor.of(ValueLayout.ADDRESS))
+        }
+    }
+    private val fnWinClipDestroy: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(it, "lt_winclip_destroy", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS))
+        }
+    }
+    private val fnWinClipPlayFile: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_winclip_play_file_blocking",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+            )
+        }
+    }
+    private val fnWinClipStop: MethodHandle? by lazy {
+        WinMediaNativeKit.winMediaLookup?.let {
+            PanamaNative.downcall(it, "lt_winclip_stop", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS))
+        }
+    }
+
+    // Linux isolated libmpv handles
+    private val fnMpvCreate: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.libmpvLookup?.let {
+            PanamaNative.downcall(it, "mpv_create", FunctionDescriptor.of(ValueLayout.ADDRESS))
+        }
+    }
+    private val fnMpvSetOpt: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.libmpvLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "mpv_set_option_string",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+            )
+        }
+    }
+    private val fnMpvInit: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.libmpvLookup?.let {
+            PanamaNative.downcall(it, "mpv_initialize", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
+        }
+    }
+    private val fnMpvCommand: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.libmpvLookup?.let {
+            PanamaNative.downcall(it, "mpv_command", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS))
+        }
+    }
+    private val fnMpvWaitEvent: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.libmpvLookup?.let {
+            PanamaNative.downcall(it, "mpv_wait_event", FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_DOUBLE))
+        }
+    }
+    private val fnMpvDestroy: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.libmpvLookup?.let {
+            PanamaNative.downcall(it, "mpv_terminate_destroy", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS))
+        }
+    }
+
+    @Volatile
+    private var winClipHandle: MemorySegment = MemorySegment.NULL
+
+    @Volatile
+    private var linuxMpvHandle: MemorySegment = MemorySegment.NULL
+
+    @Volatile
+    private var released = false
 
     override suspend fun playClip(
         bytes: ByteArray,
@@ -34,7 +125,9 @@ class DesktopAudioClipPlayer(
         onStart: () -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         stop()
+        if (released) return@withContext Result.success(Unit)
         if (bytes.isEmpty()) return@withContext Result.failure(IllegalArgumentException("empty_audio"))
+        val myGen = playGen.incrementAndGet()
 
         val ext = detectExtension(bytes, contentType)
         if (ext == "wav" && DesktopOs.current != DesktopOs.Mac) {
@@ -47,6 +140,16 @@ class DesktopAudioClipPlayer(
             tempDir.mkdirs()
             tempFile.writeBytes(bytes)
             activeTempFile.set(tempFile)
+
+            if (DesktopOs.current == DesktopOs.Windows) {
+                val nativeRes = tryPlayWindowsNative(tempFile, myGen, onStart)
+                if (nativeRes != null) return@withContext nativeRes
+            } else if (DesktopOs.current == DesktopOs.Linux) {
+                val nativeRes = tryPlayLinuxLibmpv(tempFile, myGen, onStart)
+                if (nativeRes != null) return@withContext nativeRes
+            }
+
+            if (myGen != playGen.get() || released) return@withContext Result.success(Unit)
             val cmd = buildPlaybackCommand(tempFile)
                 ?: return@withContext Result.failure(IllegalStateException("audio_clip_player_unavailable"))
             val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
@@ -54,13 +157,12 @@ class DesktopAudioClipPlayer(
             onStart()
             val exitCode = proc.waitFor()
             if (activeProcess.compareAndSet(proc, null)) {
-                if (exitCode == 0) {
+                if (exitCode == 0 || myGen != playGen.get()) {
                     Result.success(Unit)
                 } else {
                     Result.failure(IllegalStateException("audio_clip_exit_$exitCode"))
                 }
             } else {
-                // Stopped externally via stop()
                 Result.success(Unit)
             }
         } catch (cancel: CancellationException) {
@@ -70,15 +172,13 @@ class DesktopAudioClipPlayer(
             activeProcess.set(null)
             Result.failure(t)
         } finally {
-            if (activeTempFile.compareAndSet(tempFile, null)) {
-                runCatching { tempFile.delete() }
-            } else {
-                runCatching { tempFile.delete() }
-            }
+            activeTempFile.compareAndSet(tempFile, null)
+            runCatching { tempFile.delete() }
         }
     }
 
     override fun stop() {
+        playGen.incrementAndGet()
         activeProcess.getAndSet(null)?.let { proc ->
             runCatching { proc.destroyForcibly() }
         }
@@ -88,16 +188,143 @@ class DesktopAudioClipPlayer(
                 clip.close()
             }
         }
+        val winH = winClipHandle
+        if (winH != MemorySegment.NULL) {
+            runCatching { fnWinClipStop?.invoke(winH) }
+        }
+        val mpvH = linuxMpvHandle
+        if (mpvH != MemorySegment.NULL) {
+            sendMpvCommand(mpvH, "stop")
+        }
         activeTempFile.getAndSet(null)?.let { file ->
             runCatching { file.delete() }
         }
     }
 
     override fun release() {
+        released = true
         stop()
+        val oldWin: MemorySegment
+        val oldMpv: MemorySegment
+        synchronized(handleLock) {
+            oldWin = winClipHandle
+            winClipHandle = MemorySegment.NULL
+            oldMpv = linuxMpvHandle
+            linuxMpvHandle = MemorySegment.NULL
+        }
+        if (oldWin != MemorySegment.NULL) {
+            runCatching { fnWinClipDestroy?.invoke(oldWin) }
+        }
+        if (oldMpv != MemorySegment.NULL) {
+            runCatching { fnMpvDestroy?.invoke(oldMpv) }
+        }
         runCatching {
             tempDir.listFiles()?.forEach { it.delete() }
         }
+    }
+
+    private fun tryPlayWindowsNative(file: File, myGen: Long, onStart: () -> Unit): Result<Unit>? {
+        val playFn = fnWinClipPlayFile ?: return null
+        val createFn = fnWinClipCreate ?: return null
+        val handle = synchronized(handleLock) {
+            if (released) return Result.success(Unit)
+            if (winClipHandle == MemorySegment.NULL) {
+                winClipHandle = runCatching { createFn.invoke() as MemorySegment }.getOrDefault(MemorySegment.NULL)
+            }
+            winClipHandle
+        }
+        if (handle == MemorySegment.NULL) return null
+        onStart()
+        val rc = runCatching {
+            Arena.ofConfined().use { local ->
+                playFn.invoke(handle, local.allocateFrom(file.absolutePath)) as Int
+            }
+        }.getOrDefault(-1)
+        if (myGen != playGen.get() || released || rc == 1) return Result.success(Unit)
+        return if (rc == 0) Result.success(Unit) else null
+    }
+
+    private fun tryPlayLinuxLibmpv(file: File, myGen: Long, onStart: () -> Unit): Result<Unit>? {
+        val create = fnMpvCreate ?: return null
+        val setOpt = fnMpvSetOpt ?: return null
+        val init = fnMpvInit ?: return null
+        val waitEv = fnMpvWaitEvent ?: return null
+        val destroy = fnMpvDestroy ?: return null
+
+        val handle = synchronized(handleLock) {
+            if (released) return Result.success(Unit)
+            if (linuxMpvHandle == MemorySegment.NULL) {
+                val ctx = runCatching { create.invoke() as MemorySegment }.getOrDefault(MemorySegment.NULL)
+                if (ctx != MemorySegment.NULL) {
+                    fun opt(k: String, v: String) {
+                        Arena.ofConfined().use { local ->
+                            setOpt.invoke(ctx, local.allocateFrom(k), local.allocateFrom(v)) as Int
+                        }
+                    }
+                    runCatching {
+                        opt("config", "no")
+                        opt("video", "no")
+                        opt("terminal", "no")
+                        opt("keep-open", "no")
+                    }
+                    val rc = runCatching { init.invoke(ctx) as Int }.getOrDefault(-1)
+                    if (rc == 0) {
+                        linuxMpvHandle = ctx
+                    } else {
+                        runCatching { destroy.invoke(ctx) }
+                    }
+                }
+            }
+            linuxMpvHandle
+        }
+        if (handle == MemorySegment.NULL) return null
+
+        // Drain stale events before loading new clip.
+        while (true) {
+            val evPtr = runCatching { waitEv.invoke(handle, 0.0) as MemorySegment }.getOrDefault(MemorySegment.NULL)
+            if (evPtr == MemorySegment.NULL) break
+            if (evPtr.reinterpret(24L).get(ValueLayout.JAVA_INT, 0L) == MpvEventNone) break
+        }
+        if (myGen != playGen.get() || released) return Result.success(Unit)
+        val rc = sendMpvCommand(handle, "loadfile", file.absolutePath, "replace")
+        if (rc < 0) return null
+        onStart()
+
+        while (myGen == playGen.get() && !released) {
+            val evPtr = runCatching { waitEv.invoke(handle, 0.25) as MemorySegment }.getOrDefault(MemorySegment.NULL)
+            if (evPtr == MemorySegment.NULL) continue
+            val ev = evPtr.reinterpret(24L)
+            val eventId = ev.get(ValueLayout.JAVA_INT, 0L)
+            if (eventId == MpvEventEndFile) {
+                val dataPtr = ev.get(ValueLayout.ADDRESS, 16L)
+                val reason = if (dataPtr != MemorySegment.NULL) {
+                    dataPtr.reinterpret(8L).get(ValueLayout.JAVA_INT, 0L)
+                } else {
+                    MpvEndFileReasonEof
+                }
+                return when (reason) {
+                    MpvEndFileReasonEof, MpvEndFileReasonStop -> Result.success(Unit)
+                    else -> Result.failure(IllegalStateException("audio_clip_mpv_reason_$reason"))
+                }
+            }
+            if (eventId == MpvEventShutdown) return null
+        }
+        sendMpvCommand(handle, "stop")
+        return Result.success(Unit)
+    }
+
+    private fun sendMpvCommand(ctx: MemorySegment, vararg args: String): Int {
+        val cmdFn = fnMpvCommand ?: return -1
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                val argv = local.allocate(ValueLayout.ADDRESS, (args.size + 1).toLong())
+                for (i in args.indices) {
+                    argv.setAtIndex(ValueLayout.ADDRESS, i.toLong(), local.allocateFrom(args[i]))
+                }
+                argv.setAtIndex(ValueLayout.ADDRESS, args.size.toLong(), MemorySegment.NULL)
+                cmdFn.invoke(ctx, argv) as Int
+            }
+        }.getOrDefault(-1)
     }
 
     private suspend fun playWavWithJavaSound(bytes: ByteArray, onStart: () -> Unit) {
@@ -187,5 +414,13 @@ class DesktopAudioClipPlayer(
             if (bytes.size >= 8 && bytes[4].toInt() == 'f'.code && bytes[5].toInt() == 't'.code) return "m4a"
         }
         return "mp3"
+    }
+
+    private companion object {
+        const val MpvEventNone = 0
+        const val MpvEventEndFile = 7
+        const val MpvEventShutdown = 8
+        const val MpvEndFileReasonEof = 0
+        const val MpvEndFileReasonStop = 2
     }
 }

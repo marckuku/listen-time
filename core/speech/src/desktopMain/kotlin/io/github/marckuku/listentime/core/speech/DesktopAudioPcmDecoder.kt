@@ -9,10 +9,25 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
+ * Host registration hook allowing `:desktopApp` (JDK 22+ Panama FFM) to supply native zero-dependency
+ * audio-to-WAV transcoders (Windows Media Foundation, Linux `libmpv` `ao=pcm`) without raising `:core:speech`
+ * past JVM 17.
+ */
+object DesktopSpeechPlatform {
+    @Volatile
+    internal var platformTranscoder: ((inputFile: File, outputWav: File, sampleRate: Int) -> Boolean)? = null
+
+    fun registerPcmTranscoder(transcoder: (inputFile: File, outputWav: File, sampleRate: Int) -> Boolean) {
+        platformTranscoder = transcoder
+    }
+}
+
+/**
  * Decodes local desktop audio files (M4A/AAC, MP3, FLAC, OGG, WAV) into 16 kHz mono Float32 PCM chunks:
  * - Direct WAV fast-path for uncompressed 16 kHz mono WAV inputs;
  * - macOS: built-in `/usr/bin/afconvert` (Apple CoreAudio, zero external installs);
- * - Windows / Linux (and fallback): `ffmpeg` on `PATH`.
+ * - Windows: registered Media Foundation transcoder, falling back to `ffmpeg.exe`;
+ * - Linux: `ffmpeg` on `PATH`, falling back to registered `libmpv` `ao=pcm` transcoder.
  */
 internal object DesktopAudioPcmDecoder {
     const val TargetSampleRate = 16_000
@@ -151,21 +166,37 @@ internal object DesktopAudioPcmDecoder {
                 if (ok && outputWav.length() > 44L) return true
             }
         }
-        val ffmpeg = findExecutable(if (os.contains("win")) "ffmpeg.exe" else "ffmpeg") ?: return false
-        return runTool(
-            listOf(
-                ffmpeg,
-                "-y",
-                "-v", "error",
-                "-i", inputFile.absolutePath,
-                "-vn",
-                "-ac", "1",
-                "-ar", TargetSampleRate.toString(),
-                "-f", "wav",
-                "-acodec", "pcm_f32le",
-                outputWav.absolutePath,
-            ),
-        )
+        if (os.contains("win")) {
+            val nativeOk = runCatching {
+                DesktopSpeechPlatform.platformTranscoder?.invoke(inputFile, outputWav, TargetSampleRate) == true
+            }.getOrDefault(false)
+            if (nativeOk && outputWav.length() > 44L) return true
+        }
+        val ffmpeg = findExecutable(if (os.contains("win")) "ffmpeg.exe" else "ffmpeg")
+        if (ffmpeg != null) {
+            val ok = runTool(
+                listOf(
+                    ffmpeg,
+                    "-y",
+                    "-v", "error",
+                    "-i", inputFile.absolutePath,
+                    "-vn",
+                    "-ac", "1",
+                    "-ar", TargetSampleRate.toString(),
+                    "-f", "wav",
+                    "-acodec", "pcm_f32le",
+                    outputWav.absolutePath,
+                ),
+            )
+            if (ok && outputWav.length() > 44L) return true
+        }
+        if (!os.contains("win") && !os.contains("mac")) {
+            val nativeOk = runCatching {
+                DesktopSpeechPlatform.platformTranscoder?.invoke(inputFile, outputWav, TargetSampleRate) == true
+            }.getOrDefault(false)
+            if (nativeOk && outputWav.length() > 44L) return true
+        }
+        return false
     }
 
     private fun runTool(command: List<String>): Boolean {

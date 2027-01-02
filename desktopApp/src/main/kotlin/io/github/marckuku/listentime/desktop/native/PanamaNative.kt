@@ -237,6 +237,60 @@ internal object MacObjC {
         }
     }
 
+    private val msgSendVoidLongHandle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_msgSend",
+                FunctionDescriptor.ofVoid(
+                    ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS,
+                    ValueLayout.JAVA_LONG,
+                ),
+            )
+        }
+    }
+
+    private val msgSendDouble0Handle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_msgSend",
+                FunctionDescriptor.of(ValueLayout.JAVA_DOUBLE, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+            )
+        }
+    }
+
+    private val allocateClassPairHandle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_allocateClassPair",
+                FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG),
+            )
+        }
+    }
+
+    private val addMethodHandle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "class_addMethod",
+                FunctionDescriptor.of(ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+            )
+        }
+    }
+
+    private val registerClassPairHandle: MethodHandle? by lazy {
+        objcLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "objc_registerClassPair",
+                FunctionDescriptor.ofVoid(ValueLayout.ADDRESS),
+            )
+        }
+    }
+
     private val msgSendFloat0Handle: MethodHandle? by lazy {
         objcLookup?.let {
             PanamaNative.downcall(
@@ -424,6 +478,42 @@ internal object MacObjC {
         if (target == MemorySegment.NULL) return
         val flag: Byte = if (value) 1 else 0
         msgSendVoidBoolHandle?.invoke(target, sel(selector), flag)
+    }
+
+    fun sendVoidLong(target: MemorySegment, selector: String, value: Long) {
+        if (target == MemorySegment.NULL) return
+        msgSendVoidLongHandle?.invoke(target, sel(selector), value)
+    }
+
+    fun sendDouble(target: MemorySegment, selector: String): Double {
+        if (target == MemorySegment.NULL) return 0.0
+        val handle = msgSendDouble0Handle ?: return 0.0
+        return handle.invoke(target, sel(selector)) as Double
+    }
+
+    fun allocateClassPair(superCls: MemorySegment, name: String): MemorySegment {
+        val handle = allocateClassPairHandle ?: return MemorySegment.NULL
+        if (superCls == MemorySegment.NULL) return MemorySegment.NULL
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                handle.invoke(superCls, local.allocateFrom(name), 0L) as MemorySegment
+            }
+        }.getOrDefault(MemorySegment.NULL)
+    }
+
+    fun addMethod(cls: MemorySegment, selector: MemorySegment, imp: MemorySegment, types: String): Boolean {
+        val handle = addMethodHandle ?: return false
+        if (cls == MemorySegment.NULL || selector == MemorySegment.NULL || imp == MemorySegment.NULL) return false
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                (handle.invoke(cls, selector, imp, local.allocateFrom(types)) as Byte).toInt() != 0
+            }
+        }.getOrDefault(false)
+    }
+
+    fun registerClassPair(cls: MemorySegment) {
+        if (cls == MemorySegment.NULL) return
+        runCatching { registerClassPairHandle?.invoke(cls) }
     }
 
     fun sendFloat(target: MemorySegment, selector: String): Float {

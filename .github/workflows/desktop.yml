@@ -82,8 +82,10 @@ jobs:
             ls -lh "$media_dll" "$webview_exe"
           elif [[ "${{ matrix.artifact_ext }}" == "deb" ]]; then
             helper=$(find "$app_root" -type f -name "listentime-rss-webview" | head -n 1)
+            bridge_so=$(find "$app_root" -type f -name "liblistentime-linux-bridge.so" | head -n 1)
             test -n "$helper" && test -x "$helper"
-            ls -lh "$helper"
+            test -n "$bridge_so" && test -f "$bridge_so"
+            ls -lh "$helper" "$bridge_so"
             deb_file=$(find desktopApp/build/compose/binaries/main-release/deb -type f -name "*.deb" | head -n 1)
             test -n "$deb_file"
             deb_info=$(dpkg-deb -I "$deb_file")
@@ -91,6 +93,7 @@ jobs:
             grep -q "libmpv2" <<< "$deb_info"
             deb_contents=$(dpkg-deb -c "$deb_file")
             grep -q "listentime-rss-webview" <<< "$deb_contents"
+            grep -q "liblistentime-linux-bridge.so" <<< "$deb_contents"
             grep -q "\.desktop" <<< "$deb_contents"
           fi
       - name: Stage release asset

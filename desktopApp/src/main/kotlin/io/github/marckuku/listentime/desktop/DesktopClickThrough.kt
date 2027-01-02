@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.desktop
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.MacObjC
 import io.github.marckuku.listentime.desktop.native.PanamaNative
+import io.github.marckuku.listentime.desktop.native.WinMediaNativeKit
 import java.awt.Window
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
@@ -73,22 +74,42 @@ internal object DesktopClickThrough {
         }
     }
 
+    private val linuxClickThrough by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) null
+        else WinMediaNativeKit.linuxBridgeLookup?.let {
+            PanamaNative.downcall(
+                it,
+                "lt_linux_set_x11_click_through",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT),
+            )
+        }
+    }
+
     fun apply(window: Window, windowTitle: String, locked: Boolean) {
         // Floating lyrics must never steal keyboard/IME focus from the main window or external apps.
         runCatching {
             window.focusableWindowState = false
-            // X11 does not expose a portable click-through API through AWT. Disabling the
-            // overlay window is the safe fallback on Linux, and keeps it from consuming
-            // keyboard focus while the native X11 shape bridge is unavailable.
-            if (DesktopOs.current == DesktopOs.Linux) {
-                window.isEnabled = !locked
-            }
         }
         when (DesktopOs.current) {
             DesktopOs.Windows -> applyWindowsClickThrough(windowTitle, locked)
             DesktopOs.Mac -> applyMacClickThrough(windowTitle, locked)
-            DesktopOs.Linux -> Unit
+            DesktopOs.Linux -> {
+                val applied = applyLinuxX11ClickThrough(windowTitle, locked)
+                runCatching {
+                    // Keep the window enabled when X11 ShapeInput succeeded or unlocked; only fall back to disabling on pure Wayland/headless.
+                    window.isEnabled = if (applied) true else !locked
+                }
+            }
         }
+    }
+
+    private fun applyLinuxX11ClickThrough(windowTitle: String, locked: Boolean): Boolean {
+        val fn = linuxClickThrough ?: return false
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                (fn.invoke(local.allocateFrom(windowTitle), if (locked) 1 else 0) as Int) != 0
+            }
+        }.getOrDefault(false)
     }
 
     private fun applyWindowsClickThrough(windowTitle: String, locked: Boolean) {
