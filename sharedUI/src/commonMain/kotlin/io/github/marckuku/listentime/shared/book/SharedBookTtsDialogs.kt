@@ -10,16 +10,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -49,8 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,16 +67,13 @@ import io.github.marckuku.listentime.core.book.narration.ExtraVoiceMode
 import io.github.marckuku.listentime.core.book.narration.RoleGender
 import io.github.marckuku.listentime.core.book.narration.RoleTier
 import io.github.marckuku.listentime.core.book.narration.SegmentKind
-import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
-import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
-import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
@@ -99,9 +98,6 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_cast_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_voice_locked
 import io.github.marckuku.listentime.shared.generated.resources.ai_field_unset
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_title
-import io.github.marckuku.listentime.shared.generated.resources.ai_required_go_configure
-import io.github.marckuku.listentime.shared.generated.resources.ai_required_msg_unconfigured
-import io.github.marckuku.listentime.shared.generated.resources.ai_required_title_unconfigured
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_http
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_http_other
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_selected_count
@@ -120,20 +116,34 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_voice_slot_ma
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_slot_male_main
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_slot_narrator
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_slot_unified_extra
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_paste
+import io.github.marckuku.listentime.shared.generated.resources.book_sources_import_url
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_engine_http
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_engine_system
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_export_copied
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_add
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_clear_all
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_config
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_config_empty
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_config_failed
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_config_saved
-import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_emotion_default
-import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_emotion_label
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_copy_config
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_edit
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_export_all
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_import_done
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_import_none
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_more
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_new
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_pick_speaker
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_refresh
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_refresh_all
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_refresh_failed
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_search
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_search_empty
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_speaker_all
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_speaker_summary
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_import
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_mode_multi
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_mode_single
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_preview
@@ -155,9 +165,16 @@ import io.github.marckuku.listentime.shared.ui.LocalSharedOpenAiSettings
 import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
 import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
-import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
+import io.github.marckuku.listentime.shared.ui.SharedDialogCheckDot
+import io.github.marckuku.listentime.shared.ui.SharedDialogCircleButton
+import io.github.marckuku.listentime.shared.ui.SharedDialogFooter
+import io.github.marckuku.listentime.shared.ui.SharedDialogHeader
+import io.github.marckuku.listentime.shared.ui.SharedDialogRadioDot
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
+import io.github.marckuku.listentime.shared.ui.SharedFloatingDialog
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
+import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSettingsToneBadge
@@ -166,8 +183,9 @@ import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
 import io.github.marckuku.listentime.shared.ui.animateSharedColor
+import io.github.marckuku.listentime.shared.ui.isWideDesktopModal
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
-import io.github.marckuku.listentime.shared.ui.sharedPressable
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import io.github.marckuku.listentime.shared.ui.sharedQuietSelectable
 import io.github.marckuku.listentime.shared.ui.sharedSplicedItemShape
@@ -225,99 +243,6 @@ private fun voiceRefLabel(
     ref.engineType == TtsEngineType.System && ref.systemVoiceName.isBlank() -> systemDefaultLabel
     ref.engineType == TtsEngineType.System -> ref.systemVoiceName
     else -> followDefaultLabel
-}
-
-/** Zero-ripple circular icon button for TTS / Cast / Voice dialogs (matches Android `MultiRoleSheets.kt`). */
-@Composable
-private fun TtsCircleIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    busy: Boolean = false,
-    size: androidx.compose.ui.unit.Dp = 32.dp,
-    iconSize: androidx.compose.ui.unit.Dp = 17.dp,
-    containerColor: Color = rememberSharedSettingsPalette().softSurface,
-    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(containerColor)
-            .sharedPressable(
-                enabled = enabled && !busy,
-                hoverShape = CircleShape,
-                role = Role.Button,
-                onClickLabel = contentDescription,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(15.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.36f),
-                modifier = Modifier.size(iconSize),
-            )
-        }
-    }
-}
-
-/** M3E radio indicator matching Android `SettingsRadioDot`. */
-@Composable
-private fun TtsRadioDot(selected: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    val ringColor = animateSharedColor(if (selected) scheme.primary else scheme.outline, "ttsRadioRing")
-    Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .border(width = 2.dp, color = ringColor, shape = CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(scheme.primary),
-            )
-        }
-    }
-}
-
-/** Rounded checkbox indicator matching Android `VoiceCheckDot`. */
-@Composable
-private fun TtsCheckDot(selected: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    val borderColor = animateSharedColor(if (selected) scheme.primary else scheme.outline, "ttsCheckBorder")
-    val fillColor = animateSharedColor(if (selected) scheme.primary else Color.Transparent, "ttsCheckFill")
-    Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(fillColor)
-            .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(6.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) {
-            Icon(
-                imageVector = SharedIcons.Outlined.Check,
-                contentDescription = null,
-                tint = scheme.onPrimary,
-                modifier = Modifier.size(12.dp),
-            )
-        }
-    }
 }
 
 /** Compact gender + extra tier pills matching Android `CastGenderTag`. */
@@ -397,8 +322,7 @@ private fun TtsFilterChip(
 }
 
 /**
- * Legado-compatible HTTP TTS `loginUi` / `loginUrl` dynamic configuration dialog
- * (supports `text`, `password`, `select`, `toggle`, and `button` rows with action execution and `login()`).
+ * Wide landscape-native Legado-compatible HTTP TTS `loginUi` / `loginUrl` dynamic configuration dialog.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -453,253 +377,252 @@ fun SharedHttpTtsLoginUiDialog(
         }
     }
 
-    XmAlertDialog(
+    SharedFloatingDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = stringResource(Res.string.book_tts_http_config),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        maxWidth = 560.dp,
+        maxHeight = 620.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = source.name,
+            supporting = stringResource(Res.string.book_tts_http_config),
+            onDismiss = { if (!busy) onDismiss() },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            statusText?.takeIf { it.isNotBlank() }?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                statusText?.takeIf { it.isNotBlank() }?.let { msg ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
+            errorText?.takeIf { it.isNotBlank() }?.let { err ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
-                errorText?.takeIf { it.isNotBlank() }?.let { err ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
-                }
+            }
 
-                when {
-                    loading -> {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                            contentAlignment = Alignment.Center,
+            when {
+                loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    }
+                }
+                rows.isEmpty() -> {
+                    Text(
+                        text = stringResource(Res.string.book_tts_http_config_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> {
+                    val buttonBatch = mutableListOf<SharedLoginUiRow>()
+
+                    @Composable
+                    fun FlushButtons() {
+                        if (buttonBatch.isEmpty()) return
+                        val snap = buttonBatch.toList()
+                        buttonBatch.clear()
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                        }
-                    }
-                    rows.isEmpty() -> {
-                        Text(
-                            text = stringResource(Res.string.book_tts_http_config_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    else -> {
-                        val buttonBatch = mutableListOf<SharedLoginUiRow>()
-
-                        @Composable
-                        fun FlushButtons() {
-                            if (buttonBatch.isEmpty()) return
-                            val snap = buttonBatch.toList()
-                            buttonBatch.clear()
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                snap.forEach { btn ->
-                                    SharedSettingsPillButton(
-                                        label = btn.label.ifBlank { btn.name },
-                                        enabled = !busy,
-                                        onClick = { triggerAction(btn, values) },
-                                    )
-                                }
+                            snap.forEach { btn ->
+                                SharedSettingsPillButton(
+                                    label = btn.label.ifBlank { btn.name },
+                                    enabled = !busy,
+                                    onClick = { triggerAction(btn, values) },
+                                )
                             }
                         }
+                    }
 
-                        rows.forEach { row ->
-                            when (row.type) {
-                                "button" -> buttonBatch += row
-                                "text", "password" -> {
-                                    FlushButtons()
-                                    val isSecret = row.type == "password"
-                                    SharedXmTextField(
-                                        value = values[row.name].orEmpty(),
-                                        onValueChange = { next -> values = values + (row.name to next) },
-                                        label = row.label.ifBlank { row.name },
-                                        size = SharedFieldSize.Compact,
-                                        visualTransformation = if (isSecret) {
-                                            PasswordVisualTransformation()
-                                        } else {
-                                            VisualTransformation.None
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
+                    rows.forEach { row ->
+                        when (row.type) {
+                            "button" -> buttonBatch += row
+                            "text", "password" -> {
+                                FlushButtons()
+                                val isSecret = row.type == "password"
+                                SharedXmTextField(
+                                    value = values[row.name].orEmpty(),
+                                    onValueChange = { next -> values = values + (row.name to next) },
+                                    label = row.label.ifBlank { row.name },
+                                    size = SharedFieldSize.Compact,
+                                    visualTransformation = if (isSecret) {
+                                        PasswordVisualTransformation()
+                                    } else {
+                                        VisualTransformation.None
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            "select" -> {
+                                FlushButtons()
+                                val currentVal = values[row.name].orEmpty()
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = row.label.ifBlank { row.name },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        row.chars.forEach { opt ->
+                                            SharedBrowseChip(
+                                                label = opt,
+                                                selected = currentVal == opt,
+                                                onClick = {
+                                                    val next = values + (row.name to opt)
+                                                    values = next
+                                                    if (!row.action.isNullOrBlank()) {
+                                                        triggerAction(row, next)
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
-                                "select" -> {
-                                    FlushButtons()
-                                    val currentVal = values[row.name].orEmpty()
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            }
+                            "toggle" -> {
+                                FlushButtons()
+                                val opts = row.chars.ifEmpty { listOf("false", "true") }
+                                val currentVal = values[row.name] ?: row.defaultValue ?: opts.first()
+                                val isTwoStateBool = opts.size == 2 &&
+                                    opts.all { it.equals("true", true) || it.equals("false", true) || it == "0" || it == "1" }
+                                if (isTwoStateBool) {
+                                    val checked = currentVal.equals("true", true) || currentVal == "1"
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Text(
                                             text = row.label.ifBlank { row.name },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
                                         )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            row.chars.forEach { opt ->
-                                                SharedBrowseChip(
-                                                    label = opt,
-                                                    selected = currentVal == opt,
-                                                    onClick = {
-                                                        val next = values + (row.name to opt)
-                                                        values = next
-                                                        if (!row.action.isNullOrBlank()) {
-                                                            triggerAction(row, next)
-                                                        }
-                                                    },
-                                                )
-                                            }
-                                        }
+                                        SharedXmSwitch(
+                                            checked = checked,
+                                            onCheckedChange = { on ->
+                                                val nextVal = if (on) {
+                                                    opts.firstOrNull { it.equals("true", true) || it == "1" } ?: "true"
+                                                } else {
+                                                    opts.firstOrNull { it.equals("false", true) || it == "0" } ?: "false"
+                                                }
+                                                val next = values + (row.name to nextVal)
+                                                values = next
+                                                if (!row.action.isNullOrBlank()) triggerAction(row, next)
+                                            },
+                                        )
                                     }
-                                }
-                                "toggle" -> {
-                                    FlushButtons()
-                                    val opts = row.chars.ifEmpty { listOf("false", "true") }
-                                    val currentVal = values[row.name] ?: row.defaultValue ?: opts.first()
-                                    val isTwoStateBool = opts.size == 2 &&
-                                        opts.all { it.equals("true", true) || it.equals("false", true) || it == "0" || it == "1" }
-                                    if (isTwoStateBool) {
-                                        val checked = currentVal.equals("true", true) || currentVal == "1"
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = row.label.ifBlank { row.name },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            SharedXmSwitch(
-                                                checked = checked,
-                                                onCheckedChange = { on ->
-                                                    val nextVal = if (on) {
-                                                        opts.firstOrNull { it.equals("true", true) || it == "1" } ?: "true"
-                                                    } else {
-                                                        opts.firstOrNull { it.equals("false", true) || it == "0" } ?: "false"
-                                                    }
-                                                    val next = values + (row.name to nextVal)
-                                                    values = next
-                                                    if (!row.action.isNullOrBlank()) triggerAction(row, next)
-                                                },
-                                            )
-                                        }
-                                    } else {
-                                        val idx = opts.indexOf(currentVal).coerceAtLeast(0)
-                                        val nextVal = opts[(idx + 1) % opts.size]
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = row.label.ifBlank { row.name },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            SharedSettingsPillButton(
-                                                label = currentVal,
-                                                enabled = !busy,
-                                                onClick = {
-                                                    val next = values + (row.name to nextVal)
-                                                    values = next
-                                                    if (!row.action.isNullOrBlank()) triggerAction(row, next)
-                                                },
-                                            )
-                                        }
+                                } else {
+                                    val idx = opts.indexOf(currentVal).coerceAtLeast(0)
+                                    val nextVal = opts[(idx + 1) % opts.size]
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = row.label.ifBlank { row.name },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        SharedSettingsPillButton(
+                                            label = currentVal,
+                                            enabled = !busy,
+                                            onClick = {
+                                                val next = values + (row.name to nextVal)
+                                                values = next
+                                                if (!row.action.isNullOrBlank()) triggerAction(row, next)
+                                            },
+                                        )
                                     }
-                                }
-                                else -> {
-                                    FlushButtons()
-                                    SharedXmTextField(
-                                        value = values[row.name].orEmpty(),
-                                        onValueChange = { next -> values = values + (row.name to next) },
-                                        label = row.label.ifBlank { row.name },
-                                        size = SharedFieldSize.Compact,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
                                 }
                             }
+                            else -> {
+                                FlushButtons()
+                                SharedXmTextField(
+                                    value = values[row.name].orEmpty(),
+                                    onValueChange = { next -> values = values + (row.name to next) },
+                                    label = row.label.ifBlank { row.name },
+                                    size = SharedFieldSize.Compact,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
-                        FlushButtons()
                     }
+                    FlushButtons()
                 }
             }
-        },
-        dismissButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_close),
-                neutral = true,
-                enabled = !busy,
-                onClick = onDismiss,
-            )
-        },
-        confirmButton = {
-            if (!loading && rows.isNotEmpty()) {
+        }
+
+        SharedDialogFooter(
+            leading = if (busy) ({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }) else null,
+            trailing = {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
+                    label = stringResource(Res.string.action_close),
+                    neutral = true,
                     enabled = !busy,
-                    onClick = {
-                        busy = true
-                        errorText = null
-                        scope.launch {
-                            val out = graph.books.saveHttpTtsLoginAndRun(source, values)
-                            busy = false
-                            if (out.ok) {
-                                statusText = out.toastMessage ?: getString(Res.string.book_tts_http_config_saved)
-                                onConfigUpdated()
-                                reloadForm(keepStatus = true)
-                            } else {
-                                errorText = out.errorMessage ?: out.toastMessage ?: getString(Res.string.book_tts_http_config_failed)
-                            }
-                        }
-                    },
+                    onClick = onDismiss,
                 )
-            }
-        },
-    )
+                if (!loading && rows.isNotEmpty()) {
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.action_confirm),
+                        primary = true,
+                        enabled = !busy,
+                        onClick = {
+                            busy = true
+                            errorText = null
+                            scope.launch {
+                                val out = graph.books.saveHttpTtsLoginAndRun(source, values)
+                                busy = false
+                                if (out.ok) {
+                                    statusText = out.toastMessage ?: getString(Res.string.book_tts_http_config_saved)
+                                    onConfigUpdated()
+                                    reloadForm(keepStatus = true)
+                                } else {
+                                    errorText = out.errorMessage ?: out.toastMessage ?: getString(Res.string.book_tts_http_config_failed)
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }
 }
 
 /**
- * 1:1 Source-categorized voice picker dialog matching Android `VoicePickerDialog`:
- * optional top `headerContent` (e.g. "Mark as extra" toggle), horizontal category chips with selection badges,
- * sub-group filter chips, search, left radio/check indicators, and 32dp zero-ripple live audition buttons.
+ * Wide landscape-native Source-categorized voice picker modal matching Android `VoicePickerDialog` 1:1,
+ * displaying a spacious 2-column grid of voice cards with live audition on desktop.
  */
 @Composable
 fun SharedVoiceSlotPickerDialog(
@@ -717,6 +640,7 @@ fun SharedVoiceSlotPickerDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val wide = isWideDesktopModal()
     val narrationState = narration?.state?.collectAsState()?.value
     val sampleText = stringResource(Res.string.book_tts_preview_sample)
     val previewFailedPrefix = stringResource(Res.string.book_tts_preview_failed)
@@ -832,123 +756,138 @@ fun SharedVoiceSlotPickerDialog(
         }
     }
 
-    XmAlertDialog(
+    SharedFloatingDialog(
         onDismissRequest = {
             narration?.stopPreview()
             onDismiss()
         },
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(
+        maxWidth = 640.dp,
+        maxHeight = 640.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = title,
+            countBadge = if (multiSelect) selectedMulti.size else null,
+            onDismiss = {
+                narration?.stopPreview()
+                onDismiss()
+            },
+        )
+
+        headerContent?.invoke()
+
+        if (categories.size > 1) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                headerContent?.invoke()
-
-                if (categories.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        categories.forEach { cat ->
-                            val baseLabel = when (cat) {
-                                VoicePickerCategory.System -> stringResource(Res.string.ai_voice_category_system)
-                                is VoicePickerCategory.MultiSpeakerSource -> cat.source.name
-                                is VoicePickerCategory.StandaloneSources -> when {
-                                    cat.sources.size == 1 && multiSpeakerSources.isNotEmpty() -> cat.sources.first().name
-                                    multiSpeakerSources.isNotEmpty() -> stringResource(Res.string.ai_voice_category_http_other)
-                                    else -> stringResource(Res.string.ai_voice_category_http)
-                                }
-                            }
-                            val catCount = if (multiSelect) {
-                                when (cat) {
-                                    VoicePickerCategory.System -> selectedMulti.values.count { it.engineType == TtsEngineType.System }
-                                    is VoicePickerCategory.MultiSpeakerSource -> selectedMulti.values.count {
-                                        it.engineType == TtsEngineType.Http && it.httpSourceId == cat.source.id
-                                    }
-                                    is VoicePickerCategory.StandaloneSources -> {
-                                        val ids = cat.sources.map { it.id }.toSet()
-                                        selectedMulti.values.count { it.engineType == TtsEngineType.Http && it.httpSourceId in ids }
-                                    }
-                                }
-                            } else 0
-                            val chipLabel = if (catCount > 0) {
-                                stringResource(Res.string.ai_voice_category_selected_count, baseLabel, catCount)
-                            } else {
-                                baseLabel
-                            }
-                            TtsFilterChip(
-                                label = chipLabel,
-                                selected = activeCategory.id == cat.id,
-                                onClick = { selectedCategoryId = cat.id },
-                            )
+                categories.forEach { cat ->
+                    val baseLabel = when (cat) {
+                        VoicePickerCategory.System -> stringResource(Res.string.ai_voice_category_system)
+                        is VoicePickerCategory.MultiSpeakerSource -> cat.source.name
+                        is VoicePickerCategory.StandaloneSources -> when {
+                            cat.sources.size == 1 && multiSpeakerSources.isNotEmpty() -> cat.sources.first().name
+                            multiSpeakerSources.isNotEmpty() -> stringResource(Res.string.ai_voice_category_http_other)
+                            else -> stringResource(Res.string.ai_voice_category_http)
                         }
                     }
-                }
-
-                if (categoryItems.size > 6) {
-                    SharedXmTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(Res.string.book_tts_search_voice),
-                        leadingIcon = SharedIcons.Outlined.Search,
-                        size = SharedFieldSize.Compact,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                if (subGroups.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TtsFilterChip(
-                            label = stringResource(Res.string.book_tts_http_speaker_all),
-                            selected = selectedSubGroup == null,
-                            onClick = { selectedSubGroup = null },
-                        )
-                        subGroups.forEach { grp ->
-                            TtsFilterChip(
-                                label = grp,
-                                selected = selectedSubGroup == grp,
-                                onClick = { selectedSubGroup = grp },
-                            )
+                    val catCount = if (multiSelect) {
+                        when (cat) {
+                            VoicePickerCategory.System -> selectedMulti.values.count { it.engineType == TtsEngineType.System }
+                            is VoicePickerCategory.MultiSpeakerSource -> selectedMulti.values.count {
+                                it.engineType == TtsEngineType.Http && it.httpSourceId == cat.source.id
+                            }
+                            is VoicePickerCategory.StandaloneSources -> {
+                                val ids = cat.sources.map { it.id }.toSet()
+                                selectedMulti.values.count { it.engineType == TtsEngineType.Http && it.httpSourceId in ids }
+                            }
                         }
-                    }
-                }
-
-                previewError?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.error,
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (filtered.isEmpty()) {
-                        Text(
-                            text = stringResource(
-                                if (categoryItems.isEmpty()) Res.string.ai_voice_picker_empty else Res.string.book_tts_http_search_empty,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 8.dp),
-                        )
+                    } else 0
+                    val chipLabel = if (catCount > 0) {
+                        stringResource(Res.string.ai_voice_category_selected_count, baseLabel, catCount)
                     } else {
-                        filtered.forEach { entry ->
+                        baseLabel
+                    }
+                    TtsFilterChip(
+                        label = chipLabel,
+                        selected = activeCategory.id == cat.id,
+                        onClick = { selectedCategoryId = cat.id },
+                    )
+                }
+            }
+        }
+
+        if (categoryItems.size > 6) {
+            SharedXmTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(Res.string.book_tts_search_voice),
+                leadingIcon = SharedIcons.Outlined.Search,
+                size = SharedFieldSize.Compact,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (subGroups.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TtsFilterChip(
+                    label = stringResource(Res.string.book_tts_http_speaker_all),
+                    selected = selectedSubGroup == null,
+                    onClick = { selectedSubGroup = null },
+                )
+                subGroups.forEach { grp ->
+                    TtsFilterChip(
+                        label = grp,
+                        selected = selectedSubGroup == grp,
+                        onClick = { selectedSubGroup = grp },
+                    )
+                }
+            }
+        }
+
+        previewError?.let { err ->
+            Text(
+                text = err,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.error,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (filtered.isEmpty()) {
+                Text(
+                    text = stringResource(
+                        if (categoryItems.isEmpty()) Res.string.ai_voice_picker_empty else Res.string.book_tts_http_search_empty,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                val rows = remember(filtered, wide) {
+                    if (wide) filtered.chunked(2) else filtered.map { listOf(it) }
+                }
+                rows.forEach { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        pair.forEach { entry ->
                             val checked = if (multiSelect) {
                                 entry.ref.storageKey in selectedMulti
                             } else {
@@ -965,7 +904,8 @@ fun SharedVoiceSlotPickerDialog(
                             )
                             Row(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .fillMaxHeight()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(rowBg)
@@ -989,11 +929,11 @@ fun SharedVoiceSlotPickerDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (multiSelect) TtsCheckDot(checked) else TtsRadioDot(checked)
+                                if (multiSelect) SharedDialogCheckDot(checked) else SharedDialogRadioDot(checked)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = entry.title,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (checked) scheme.primary else scheme.onSurface,
                                         maxLines = 1,
@@ -1002,7 +942,7 @@ fun SharedVoiceSlotPickerDialog(
                                     if (!entry.subtitle.isNullOrBlank()) {
                                         Text(
                                             text = entry.subtitle,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.5.sp,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1010,11 +950,13 @@ fun SharedVoiceSlotPickerDialog(
                                     }
                                 }
                                 if (narration != null) {
-                                    TtsCircleIconButton(
+                                    SharedDialogCircleButton(
                                         icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
                                         contentDescription = stringResource(
                                             if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview,
                                         ),
+                                        size = 30.dp,
+                                        iconSize = 16.dp,
                                         containerColor = previewBg,
                                         contentColor = if (previewing || checked) scheme.primary else scheme.onSurfaceVariant,
                                         onClick = {
@@ -1027,55 +969,34 @@ fun SharedVoiceSlotPickerDialog(
                                 }
                             }
                         }
+                        if (wide && pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
-        },
-        dismissButton = {
-            if (multiSelect) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (selectedMulti.isNotEmpty()) {
-                        SharedSettingsPillButton(
-                            label = stringResource(Res.string.ai_voice_clear_slot),
-                            neutral = true,
-                            onClick = { selectedMulti = emptyMap() },
-                        )
-                    }
+        }
+
+        SharedDialogFooter(
+            leading = {
+                if (multiSelect && selectedMulti.isNotEmpty()) {
                     SharedSettingsPillButton(
-                        label = stringResource(Res.string.action_cancel),
+                        label = stringResource(Res.string.ai_voice_clear_slot),
+                        neutral = true,
+                        onClick = { selectedMulti = emptyMap() },
+                    )
+                } else if (!multiSelect && initialSingle != null) {
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.ai_voice_clear_slot),
                         neutral = true,
                         onClick = {
                             narration?.stopPreview()
-                            onDismiss()
+                            onSaveSingle(null)
                         },
                     )
                 }
-            } else if (initialSingle != null) {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.ai_voice_clear_slot),
-                    neutral = true,
-                    onClick = {
-                        narration?.stopPreview()
-                        onSaveSingle(null)
-                    },
-                )
-            }
-        },
-        confirmButton = {
-            if (multiSelect) {
-                SharedSettingsPillButton(
-                    label = if (selectedMulti.isNotEmpty()) {
-                        stringResource(Res.string.ai_voice_confirm_count, selectedMulti.size)
-                    } else {
-                        stringResource(Res.string.action_confirm)
-                    },
-                    primary = true,
-                    onClick = {
-                        narration?.stopPreview()
-                        onSaveMulti(selectedMulti.values.toList())
-                    },
-                )
-            } else {
+            },
+            trailing = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
                     neutral = true,
@@ -1084,9 +1005,23 @@ fun SharedVoiceSlotPickerDialog(
                         onDismiss()
                     },
                 )
-            }
-        },
-    )
+                if (multiSelect) {
+                    SharedSettingsPillButton(
+                        label = if (selectedMulti.isNotEmpty()) {
+                            stringResource(Res.string.ai_voice_confirm_count, selectedMulti.size)
+                        } else {
+                            stringResource(Res.string.action_confirm)
+                        },
+                        primary = true,
+                        onClick = {
+                            narration?.stopPreview()
+                            onSaveMulti(selectedMulti.values.toList())
+                        },
+                    )
+                }
+            },
+        )
+    }
 }
 
 /**
@@ -1100,35 +1035,36 @@ fun SharedBookCastManagerDialog(
     bookName: String,
     onDismiss: () -> Unit,
 ) {
-    XmAlertDialog(
+    SharedFloatingDialog(
         onDismissRequest = {
             narration.stopPreview()
             onDismiss()
         },
-        title = null,
-        text = {
-            CastManagerContent(
-                graph = graph,
-                narration = narration,
-                bookUrl = bookUrl,
-                bookName = bookName,
-                onBack = null,
-                onDismiss = {
-                    narration.stopPreview()
-                    onDismiss()
-                },
-            )
-        },
-        confirmButton = {},
-    )
+        maxWidth = 640.dp,
+        maxHeight = 640.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        CastManagerContent(
+            graph = graph,
+            narration = narration,
+            bookUrl = bookUrl,
+            bookName = bookName,
+            onBack = null,
+            onDismiss = {
+                narration.stopPreview()
+                onDismiss()
+            },
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
 }
 
 /**
  * 1:1 Per-book AI Multi-Role Cast Manager matching Android `BookCastManagerSheetView`:
- * grouped sections (`本章角色` / `主要角色` / collapsible 2-column `龙套角色`), gender & extra badges,
- * add character, search, filter pills, live audition, and voice pinning with in-dialog `设为龙套` switch.
+ * grouped sections (`本章角色` / `主要角色` / collapsible 2-column `龙套角色`),
+ * wide 2-column cards on desktop, gender & extra badges, add character, search, filter pills,
+ * live audition, and voice pinning with in-dialog `设为龙套` switch.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CastManagerContent(
     graph: AppGraph,
@@ -1137,9 +1073,11 @@ private fun CastManagerContent(
     bookName: String,
     onBack: (() -> Unit)?,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val wide = isWideDesktopModal()
     val casts by graph.books.casts.collectAsState()
     val voices by narration.availableVoices.collectAsState()
     val httpSources by graph.books.httpTtsSources.collectAsState()
@@ -1199,10 +1137,10 @@ private fun CastManagerContent(
     }
 
     @Composable
-    fun CharacterRow(
+    fun CharacterCard(
         character: BookCharacter,
-        index: Int,
-        count: Int,
+        shape: RoundedCornerShape,
+        modifier: Modifier = Modifier,
     ) {
         val resolvedVoice = remember(character, httpSources, voicePool) {
             character.pinnedVoice ?: graph.books.resolveVoiceForUtterance(
@@ -1218,18 +1156,18 @@ private fun CastManagerContent(
             voiceLabel
         }
         Surface(
-            shape = sharedSplicedItemShape(index, count),
+            shape = shape,
             color = palette.cardSurface,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .sharedQuietClickable { pinningCharName = character.name }
                     .heightIn(min = 52.dp)
-                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 13.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
@@ -1238,7 +1176,7 @@ private fun CastManagerContent(
                     ) {
                         Text(
                             text = character.name,
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = scheme.onSurface,
                             maxLines = 1,
@@ -1256,11 +1194,11 @@ private fun CastManagerContent(
                     )
                 }
                 if (resolvedVoice != null) {
-                    TtsCircleIconButton(
+                    SharedDialogCircleButton(
                         icon = SharedIcons.Filled.PlayArrow,
                         contentDescription = stringResource(Res.string.book_tts_preview),
-                        size = 30.dp,
-                        iconSize = 16.dp,
+                        size = 28.dp,
+                        iconSize = 15.dp,
                         onClick = {
                             previewError = null
                             narration.previewVoiceRef(resolvedVoice, sampleText) { err ->
@@ -1269,10 +1207,10 @@ private fun CastManagerContent(
                         },
                     )
                 }
-                TtsCircleIconButton(
+                SharedDialogCircleButton(
                     icon = SharedIcons.Outlined.Delete,
                     contentDescription = stringResource(Res.string.purify_delete),
-                    size = 28.dp,
+                    size = 26.dp,
                     iconSize = 15.dp,
                     containerColor = Color.Transparent,
                     onClick = {
@@ -1280,64 +1218,61 @@ private fun CastManagerContent(
                         narration.refreshMultiRoleBindings(requeue = true)
                     },
                 )
-                Icon(
-                    imageVector = SharedIcons.Outlined.ChevronRight,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
+            }
+        }
+    }
+
+    @Composable
+    fun CharacterSectionGrid(list: List<BookCharacter>) {
+        if (wide) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                list.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CharacterCard(
+                            character = pair[0],
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                        if (pair.size > 1) {
+                            CharacterCard(
+                                character = pair[1],
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                list.forEachIndexed { idx, ch ->
+                    CharacterCard(
+                        character = ch,
+                        shape = sharedSplicedItemShape(idx, list.size),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Header: optional back circle + title + count badge + close circle
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (onBack != null) {
-                TtsCircleIconButton(
-                    icon = SharedIcons.Outlined.ArrowBack,
-                    contentDescription = stringResource(Res.string.action_back),
-                    size = 34.dp,
-                    iconSize = 18.dp,
-                    contentColor = scheme.onSurface,
-                    onClick = onBack,
-                )
-            }
-            Text(
-                text = stringResource(Res.string.ai_cast_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (characters.isNotEmpty()) {
-                Text(
-                    text = characters.size.toString(),
-                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.softSurface)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            TtsCircleIconButton(
-                icon = SharedIcons.Outlined.Close,
-                contentDescription = stringResource(Res.string.action_close),
-                onClick = onDismiss,
-            )
-        }
+        SharedDialogHeader(
+            title = stringResource(Res.string.ai_cast_title),
+            countBadge = characters.size,
+            supporting = bookName.takeIf { it.isNotBlank() },
+            onBack = onBack,
+            onDismiss = onDismiss,
+        )
 
-        // Quick add character row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1440,14 +1375,9 @@ private fun CastManagerContent(
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                        filteredChars.forEachIndexed { idx, ch ->
-                            CharacterRow(ch, idx, filteredChars.size)
-                        }
-                    }
+                    CharacterSectionGrid(filteredChars)
                 }
             } else {
-                // Grouped Android BookCastManagerSheetView layout: Chapter -> Main -> Collapsible 2-col Extras
                 if (inChapterChars.isNotEmpty()) {
                     Text(
                         text = stringResource(Res.string.ai_cast_chapter_section, inChapterChars.size),
@@ -1456,11 +1386,7 @@ private fun CastManagerContent(
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp),
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                        inChapterChars.forEachIndexed { idx, ch ->
-                            CharacterRow(ch, idx, inChapterChars.size)
-                        }
-                    }
+                    CharacterSectionGrid(inChapterChars)
                 }
                 if (otherMains.isNotEmpty()) {
                     Text(
@@ -1470,11 +1396,7 @@ private fun CastManagerContent(
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp),
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                        otherMains.forEachIndexed { idx, ch ->
-                            CharacterRow(ch, idx, otherMains.size)
-                        }
-                    }
+                    CharacterSectionGrid(otherMains)
                 }
                 if (otherExtras.isNotEmpty()) {
                     val extraModeLabel = stringResource(
@@ -1514,13 +1436,14 @@ private fun CastManagerContent(
                         }
                     }
                     if (extrasExpanded) {
+                        val cols = if (wide) 3 else 2
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            otherExtras.chunked(2).forEach { pair ->
+                            otherExtras.chunked(cols).forEach { chunk ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    pair.forEach { ch ->
+                                    chunk.forEach { ch ->
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
                                             color = palette.cardSurface,
@@ -1547,7 +1470,7 @@ private fun CastManagerContent(
                                             }
                                         }
                                     }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    repeat(cols - chunk.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
@@ -1611,8 +1534,7 @@ private fun CastManagerContent(
 }
 
 /**
- * 1:1 Click any dialogue speaker chip in narration text to reassign its speaker and save as manual override
- * (matches Android `ReassignSpeakerSheet`).
+ * Wide landscape-native speaker reassignment dialog (matches Android `ReassignSpeakerSheet`).
  */
 @Composable
 fun SharedReassignSpeakerDialog(
@@ -1648,150 +1570,135 @@ fun SharedReassignSpeakerDialog(
         )
     }
 
-    XmAlertDialog(
+    SharedFloatingDialog(
         onDismissRequest = onDismiss,
-        title = null,
-        text = {
+        maxWidth = 520.dp,
+        maxHeight = 540.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = stringResource(Res.string.ai_cast_reassign_title),
+            onDismiss = onDismiss,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SharedXmTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(Res.string.ai_cast_reassign_placeholder),
+                leadingIcon = SharedIcons.Outlined.Search,
+                size = SharedFieldSize.Compact,
+                imeAction = ImeAction.Done,
+                onImeAction = {
+                    val clean = query.trim()
+                    if (clean.isNotEmpty()) {
+                        narration.reassignUtteranceSpeaker(utteranceIndex, clean)
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            SharedInlineActionButton(
+                label = stringResource(Res.string.action_confirm),
+                primary = true,
+                enabled = query.isNotBlank(),
+                size = SharedFieldSize.Compact,
+                onClick = {
+                    val clean = query.trim()
+                    if (clean.isNotEmpty()) {
+                        narration.reassignUtteranceSpeaker(utteranceIndex, clean)
+                        onDismiss()
+                    }
+                },
+            )
+        }
+
+        if (filtered.isNotEmpty()) {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.5.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.ai_cast_reassign_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    TtsCircleIconButton(
-                        icon = SharedIcons.Outlined.Close,
-                        contentDescription = stringResource(Res.string.action_close),
-                        onClick = onDismiss,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SharedXmTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(Res.string.ai_cast_reassign_placeholder),
-                        leadingIcon = SharedIcons.Outlined.Search,
-                        size = SharedFieldSize.Compact,
-                        imeAction = ImeAction.Done,
-                        onImeAction = {
-                            val clean = query.trim()
-                            if (clean.isNotEmpty()) {
-                                narration.reassignUtteranceSpeaker(utteranceIndex, clean)
-                                onDismiss()
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SharedInlineActionButton(
-                        label = stringResource(Res.string.action_confirm),
-                        primary = true,
-                        enabled = query.isNotBlank(),
-                        size = SharedFieldSize.Compact,
-                        onClick = {
-                            val clean = query.trim()
-                            if (clean.isNotEmpty()) {
-                                narration.reassignUtteranceSpeaker(utteranceIndex, clean)
-                                onDismiss()
-                            }
-                        },
-                    )
-                }
-
-                if (filtered.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth()
-                            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                filtered.forEachIndexed { idx, ch ->
+                    val selected = ch.name == currentSpeaker
+                    val resolved = remember(ch) {
+                        ch.pinnedVoice ?: graph.books.resolveVoiceForUtterance(
+                            bookUrl = bookUrl,
+                            kind = SegmentKind.Dialogue,
+                            speaker = ch.name,
+                        )
+                    }
+                    val voiceLabel = resolved?.let { voiceRefLabel(it, sysDefaultLabel, followDefaultLabel) }
+                        ?: followDefaultLabel
+                    Surface(
+                        shape = sharedSplicedItemShape(idx, filtered.size),
+                        color = palette.cardSurface,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        filtered.forEachIndexed { idx, ch ->
-                            val selected = ch.name == currentSpeaker
-                            val resolved = remember(ch) {
-                                ch.pinnedVoice ?: graph.books.resolveVoiceForUtterance(
-                                    bookUrl = bookUrl,
-                                    kind = SegmentKind.Dialogue,
-                                    speaker = ch.name,
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .sharedQuietClickable {
+                                    narration.reassignUtteranceSpeaker(utteranceIndex, ch.name)
+                                    onDismiss()
+                                }
+                                .heightIn(min = 52.dp)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = ch.name,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) scheme.primary else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    CastGenderBadges(gender = ch.gender, isExtra = ch.tier == RoleTier.Extra)
+                                }
+                                Text(
+                                    text = voiceLabel,
+                                    fontSize = 12.sp,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            val voiceLabel = resolved?.let { voiceRefLabel(it, sysDefaultLabel, followDefaultLabel) }
-                                ?: followDefaultLabel
-                            Surface(
-                                shape = sharedSplicedItemShape(idx, filtered.size),
-                                color = palette.cardSurface,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .sharedQuietClickable {
-                                            narration.reassignUtteranceSpeaker(utteranceIndex, ch.name)
-                                            onDismiss()
-                                        }
-                                        .heightIn(min = 52.dp)
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = ch.name,
-                                                fontSize = 14.5.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) scheme.primary else scheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            CastGenderBadges(gender = ch.gender, isExtra = ch.tier == RoleTier.Extra)
-                                        }
-                                        Text(
-                                            text = voiceLabel,
-                                            fontSize = 12.sp,
-                                            color = scheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (selected) {
-                                        Icon(
-                                            SharedIcons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = scheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                            if (selected) {
+                                Icon(
+                                    SharedIcons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {},
-    )
+        }
+    }
 }
 
 /**
- * 1:1 Unified Voice & Multi-Role Manager dialog matching Android `BookTtsManagerSheet`:
- * - Top mode switch (`单音色` / `多角色配音`) with AI unconfigured guard;
- * - In-place horizontal sliding transitions (`AnimatedContent`) across `ModeHome` ↔ `CastManager` ↔ `SourceLibrary`;
- * - Spliced M3E cards, `TtsRadioDot` selection indicators, compact cast preview chips, and source library access.
+ * 1:1 Unified Voice, HTTP TTS & Multi-Role Manager modal matching Android `BookTtsManagerSheet`:
+ * - Wide desktop-native `SharedFloatingDialog` (`640.dp`);
+ * - Complete HTTP TTS management directly inside the modal (`+` Import URL / Paste JSON / New Source,
+ *   `Refresh All`, `...` Export All / Clear All, per-row Config / Refresh / Edit / Copy / Delete, search,
+ *   and direct Import & New buttons on empty state);
+ * - In-place horizontal sliding transitions across `ModeHome` ↔ `CastManager` ↔ `SourceLibrary`.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -1803,6 +1710,7 @@ fun SharedBookTtsManagerDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val clipboard = LocalClipboardManager.current
     val animate = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
@@ -1840,8 +1748,18 @@ fun SharedBookTtsManagerDialog(
         mutableIntStateOf(if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1)
     }
     var voiceQuery by remember { mutableStateOf("") }
+    var httpQuery by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
     var refreshingLinked by remember { mutableStateOf(false) }
+
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var importDialogTab by remember { mutableStateOf<Int?>(null) }
+    var editingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var creatingNewSource by remember { mutableStateOf(false) }
+    var deletingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
 
     var aiPromptReason by remember { mutableStateOf<SharedAiRequirementReason?>(null) }
     var editingPoolSlot by remember { mutableStateOf<SharedVoicePoolSlot?>(null) }
@@ -1850,6 +1768,7 @@ fun SharedBookTtsManagerDialog(
 
     val sampleText = stringResource(Res.string.book_tts_preview_sample)
     val previewFailedPrefix = stringResource(Res.string.book_tts_preview_failed)
+    val copiedText = stringResource(Res.string.book_tts_export_copied)
     val sysDefaultLabel = stringResource(Res.string.book_tts_system_default)
     val followDefaultLabel = stringResource(Res.string.ai_voice_follow_default)
     val unsetLabel = stringResource(Res.string.ai_field_unset)
@@ -1871,28 +1790,150 @@ fun SharedBookTtsManagerDialog(
         ?: stringResource(Res.string.ai_voice_follow_single_with_name, singleVoiceDisplay)
 
     LaunchedEffect(Unit) { narration.refreshVoices() }
+    LaunchedEffect(httpSources.size) {
+        if (httpSources.size < 6 && httpQuery.isNotEmpty()) httpQuery = ""
+    }
 
     fun refreshLinkedSources() {
         if (refreshingLinked || !hasLinkedSources) return
         scope.launch {
             refreshingLinked = true
             statusMsg = null
-            graph.books.refreshAllHttpTtsUrls().onSuccess {
+            statusIsError = false
+            graph.books.refreshAllHttpTtsUrls().onSuccess { summary ->
                 narration.onHttpTtsConfigChanged()
+                statusIsError = false
+                statusMsg = formatSharedHttpTtsRefreshMessage(summary)
             }.onFailure { err ->
-                statusMsg = err.message
+                statusIsError = true
+                statusMsg = err.message?.takeIf { it.isNotBlank() }
+                    ?: getString(Res.string.book_tts_http_refresh_failed)
+            }
+            refreshingLinked = false
+        }
+    }
+
+    fun refreshSingleSource(src: HttpTtsSource) {
+        if (refreshingLinked || !src.hasImportUrl()) return
+        scope.launch {
+            refreshingLinked = true
+            statusMsg = null
+            statusIsError = false
+            graph.books.refreshHttpTtsSource(src.id).onSuccess { summary ->
+                narration.onHttpTtsConfigChanged()
+                statusIsError = false
+                statusMsg = formatSharedHttpTtsRefreshMessage(summary)
+            }.onFailure { err ->
+                statusIsError = true
+                statusMsg = err.message?.takeIf { it.isNotBlank() }
+                    ?: getString(Res.string.book_tts_http_refresh_failed)
             }
             refreshingLinked = false
         }
     }
 
     @Composable
+    fun HttpHeaderActions() {
+        if (hasLinkedSources) {
+            SharedDialogCircleButton(
+                icon = SharedIcons.Outlined.Refresh,
+                contentDescription = stringResource(Res.string.book_tts_http_refresh_all),
+                busy = refreshingLinked,
+                onClick = ::refreshLinkedSources,
+            )
+        }
+        Box {
+            SharedDialogCircleButton(
+                icon = SharedIcons.Outlined.Add,
+                contentDescription = stringResource(Res.string.book_tts_http_add),
+                contentColor = scheme.primary,
+                onClick = { showAddMenu = true },
+            )
+            SharedMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                SharedMenuItem(
+                    text = stringResource(Res.string.book_sources_import_url),
+                    icon = SharedIcons.Outlined.Link,
+                    onClick = {
+                        showAddMenu = false
+                        importDialogTab = 0
+                    },
+                )
+                SharedMenuItem(
+                    text = stringResource(Res.string.book_sources_import_paste),
+                    icon = SharedIcons.Outlined.ContentPaste,
+                    onClick = {
+                        showAddMenu = false
+                        importDialogTab = 1
+                    },
+                )
+                SharedMenuItem(
+                    text = stringResource(Res.string.book_tts_http_new),
+                    icon = SharedIcons.Outlined.Edit,
+                    onClick = {
+                        showAddMenu = false
+                        creatingNewSource = true
+                        editingSource = HttpTtsSource()
+                    },
+                )
+            }
+        }
+        if (httpSources.isNotEmpty()) {
+            Box {
+                SharedDialogCircleButton(
+                    icon = SharedIcons.Outlined.MoreHoriz,
+                    contentDescription = stringResource(Res.string.book_tts_http_more),
+                    onClick = { showOverflowMenu = true },
+                )
+                SharedMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                    if (hasLinkedSources) {
+                        SharedMenuItem(
+                            text = stringResource(Res.string.book_tts_http_refresh_all),
+                            icon = SharedIcons.Outlined.Refresh,
+                            onClick = {
+                                showOverflowMenu = false
+                                refreshLinkedSources()
+                            },
+                        )
+                    }
+                    SharedMenuItem(
+                        text = stringResource(Res.string.book_tts_http_export_all),
+                        icon = SharedIcons.Outlined.ContentPaste,
+                        onClick = {
+                            showOverflowMenu = false
+                            val json = graph.books.exportHttpTtsSources()
+                            clipboard.setText(AnnotatedString(json))
+                            statusIsError = false
+                            statusMsg = copiedText
+                        },
+                    )
+                    SharedMenuItem(
+                        text = stringResource(Res.string.book_tts_http_clear_all),
+                        icon = SharedIcons.Outlined.Delete,
+                        destructive = true,
+                        onClick = {
+                            showOverflowMenu = false
+                            showClearAllConfirm = true
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
     fun SingleVoiceCatalogBody(libraryOnly: Boolean) {
         val allowSelect = !libraryOnly && !multiRoleActive
+        val filteredHttp = remember(httpSources, httpQuery, configVersion) {
+            val q = httpQuery.trim()
+            if (q.isEmpty()) httpSources else httpSources.filter { src ->
+                src.name.contains(q, ignoreCase = true) ||
+                    src.speakers.any { sp -> sp.speakerName.contains(q, ignoreCase = true) }
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp)
+                .heightIn(max = 460.dp)
                 .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1905,28 +1946,100 @@ fun SharedBookTtsManagerDialog(
                 onSelect = { singleEngineTab = it },
             )
 
-            statusMsg?.let { msg ->
-                Text(msg, style = MaterialTheme.typography.labelSmall, color = scheme.error)
+            statusMsg?.takeIf { it.isNotBlank() }?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (statusIsError) scheme.errorContainer.copy(alpha = 0.78f)
+                    else scheme.secondaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (statusIsError) scheme.onErrorContainer else scheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SharedDialogCircleButton(
+                            icon = SharedIcons.Outlined.Close,
+                            contentDescription = stringResource(Res.string.action_close),
+                            size = 24.dp,
+                            iconSize = 14.dp,
+                            containerColor = Color.Transparent,
+                            onClick = { statusMsg = null },
+                        )
+                    }
+                }
             }
 
             if (singleEngineTab == 0) {
+                if (httpSources.size >= 6) {
+                    SharedXmTextField(
+                        value = httpQuery,
+                        onValueChange = { httpQuery = it },
+                        placeholder = stringResource(Res.string.book_tts_http_search),
+                        leadingIcon = SharedIcons.Outlined.Search,
+                        size = SharedFieldSize.Compact,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (httpSources.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.cardSurface,
+                        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.book_tts_http_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.book_tts_import),
+                                    primary = true,
+                                    onClick = { importDialogTab = 0 },
+                                )
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.book_tts_http_new),
+                                    neutral = true,
+                                    onClick = {
+                                        creatingNewSource = true
+                                        editingSource = HttpTtsSource()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else if (filteredHttp.isEmpty()) {
                     Text(
-                        text = stringResource(Res.string.book_tts_http_empty),
+                        text = stringResource(Res.string.book_tts_http_search_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                        httpSources.forEachIndexed { idx, src ->
+                        filteredHttp.forEachIndexed { idx, src ->
                             val selected = allowSelect && settings.ttsEngineType == TtsEngineType.Http && settings.ttsHttpSourceId == src.id
                             val activeSpeaker = remember(src, configVersion) { src.activeSpeaker() }
                             val activeEmotion = remember(src, configVersion) { src.activeEmotion() }
                             val previewKey = "http:${src.id}:"
                             val previewing = narrationState.previewing && narrationState.previewKey == previewKey
+                            var showRowMenu by remember(src.id) { mutableStateOf(false) }
+
                             Surface(
-                                shape = sharedSplicedItemShape(idx, httpSources.size),
+                                shape = sharedSplicedItemShape(idx, filteredHttp.size),
                                 color = palette.cardSurface,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -1943,10 +2056,10 @@ fun SharedBookTtsManagerDialog(
                                         .heightIn(min = 56.dp)
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     if (allowSelect) {
-                                        TtsRadioDot(selected)
+                                        SharedDialogRadioDot(selected)
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
@@ -1957,14 +2070,18 @@ fun SharedBookTtsManagerDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (activeSpeaker != null) {
-                                            val sub = buildString {
+                                        val sub = buildString {
+                                            if (activeSpeaker != null) {
                                                 append(stringResource(Res.string.book_tts_http_speaker_summary, activeSpeaker.speakerName))
                                                 if (activeEmotion != null) {
                                                     append(" · ") // ui-text: data
                                                     append(activeEmotion.emotionName)
                                                 }
+                                            } else {
+                                                append(src.url.substringAfter("://").take(56))
                                             }
+                                        }
+                                        if (sub.isNotBlank()) {
                                             Text(
                                                 text = sub,
                                                 fontSize = 12.sp,
@@ -1982,25 +2099,94 @@ fun SharedBookTtsManagerDialog(
                                         )
                                     }
                                     if (src.hasLoginConfig()) {
-                                        TtsCircleIconButton(
+                                        SharedDialogCircleButton(
                                             icon = SharedIcons.Outlined.Tune,
                                             contentDescription = stringResource(Res.string.book_tts_http_config),
+                                            size = 32.dp,
+                                            iconSize = 16.dp,
                                             onClick = { loginConfigSource = src },
                                         )
                                     }
-                                    TtsCircleIconButton(
+                                    SharedDialogCircleButton(
                                         icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
                                         contentDescription = stringResource(
                                             if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview,
                                         ),
+                                        size = 32.dp,
+                                        iconSize = 16.dp,
                                         contentColor = if (previewing) scheme.primary else scheme.onSurfaceVariant,
                                         onClick = {
                                             statusMsg = null
                                             narration.previewHttpTts(src, sampleText) { err ->
+                                                statusIsError = true
                                                 statusMsg = "$previewFailedPrefix · $err" // ui-text: data
                                             }
                                         },
                                     )
+                                    Box {
+                                        SharedDialogCircleButton(
+                                            icon = SharedIcons.Outlined.MoreVert,
+                                            contentDescription = stringResource(Res.string.book_tts_http_more),
+                                            size = 30.dp,
+                                            iconSize = 16.dp,
+                                            containerColor = Color.Transparent,
+                                            onClick = { showRowMenu = true },
+                                        )
+                                        SharedMenu(
+                                            expanded = showRowMenu,
+                                            onDismissRequest = { showRowMenu = false },
+                                        ) {
+                                            if (src.hasLoginConfig()) {
+                                                SharedMenuItem(
+                                                    text = stringResource(Res.string.book_tts_http_config),
+                                                    icon = SharedIcons.Outlined.Tune,
+                                                    onClick = {
+                                                        showRowMenu = false
+                                                        loginConfigSource = src
+                                                    },
+                                                )
+                                            }
+                                            if (src.hasImportUrl()) {
+                                                SharedMenuItem(
+                                                    text = stringResource(Res.string.book_tts_http_refresh),
+                                                    icon = SharedIcons.Outlined.Refresh,
+                                                    onClick = {
+                                                        showRowMenu = false
+                                                        refreshSingleSource(src)
+                                                    },
+                                                )
+                                            }
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.book_tts_http_edit),
+                                                icon = SharedIcons.Outlined.Edit,
+                                                onClick = {
+                                                    showRowMenu = false
+                                                    creatingNewSource = false
+                                                    editingSource = src
+                                                },
+                                            )
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.book_tts_http_copy_config),
+                                                icon = SharedIcons.Outlined.ContentPaste,
+                                                onClick = {
+                                                    showRowMenu = false
+                                                    val json = graph.books.exportHttpTtsSources(setOf(src.id))
+                                                    clipboard.setText(AnnotatedString(json))
+                                                    statusIsError = false
+                                                    statusMsg = copiedText
+                                                },
+                                            )
+                                            SharedMenuItem(
+                                                text = stringResource(Res.string.purify_delete),
+                                                icon = SharedIcons.Outlined.Delete,
+                                                destructive = true,
+                                                onClick = {
+                                                    showRowMenu = false
+                                                    deletingSource = src
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2039,6 +2225,7 @@ fun SharedBookTtsManagerDialog(
                         onPreview = {
                             statusMsg = null
                             narration.previewSystemVoice("", sampleText) { err ->
+                                statusIsError = true
                                 statusMsg = "$previewFailedPrefix · $err" // ui-text: data
                             }
                         },
@@ -2056,6 +2243,7 @@ fun SharedBookTtsManagerDialog(
                             onPreview = {
                                 statusMsg = null
                                 narration.previewSystemVoice(voice.name, sampleText) { err ->
+                                    statusIsError = true
                                     statusMsg = "$previewFailedPrefix · $err" // ui-text: data
                                 }
                             },
@@ -2079,425 +2267,458 @@ fun SharedBookTtsManagerDialog(
         }
     }
 
-    XmAlertDialog(
+    SharedFloatingDialog(
         onDismissRequest = {
             narration.stopPreview()
             onDismiss()
         },
-        title = null,
-        text = {
-            AnimatedContent(
-                targetState = view,
-                modifier = Modifier.fillMaxWidth(),
-                transitionSpec = {
-                    if (!animate) {
-                        (EnterTransition.None togetherWith ExitTransition.None) using
-                            SizeTransform(clip = true) { _, _ -> snap() }
-                    } else {
-                        val forward = targetState != TtsManagerView.ModeHome
-                        val enter = slideInHorizontally(motion.defaultSpatialSpec()) { w ->
-                            if (forward) w / 3 else -w / 4
-                        } + fadeIn(motion.defaultEffectsSpec())
-                        val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { w ->
-                            if (forward) -w / 4 else w / 3
-                        } + fadeOut(motion.fastEffectsSpec())
-                        (enter togetherWith exit) using
-                            SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
-                    }
-                },
-                label = "sharedTtsManagerView",
-            ) { currentView ->
-                when (currentView) {
-                    TtsManagerView.CastManager -> {
-                        CastManagerContent(
-                            graph = graph,
-                            narration = narration,
-                            bookUrl = bookUrl,
-                            bookName = bookName,
+        maxWidth = 640.dp,
+        maxHeight = 640.dp,
+        verticalSpacing = 0.dp,
+    ) {
+        AnimatedContent(
+            targetState = view,
+            modifier = Modifier.fillMaxWidth(),
+            transitionSpec = {
+                if (!animate) {
+                    (EnterTransition.None togetherWith ExitTransition.None) using
+                        SizeTransform(clip = true) { _, _ -> snap() }
+                } else {
+                    val forward = targetState != TtsManagerView.ModeHome
+                    val enter = slideInHorizontally(motion.defaultSpatialSpec()) { w ->
+                        if (forward) w / 3 else -w / 4
+                    } + fadeIn(motion.defaultEffectsSpec())
+                    val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { w ->
+                        if (forward) -w / 4 else w / 3
+                    } + fadeOut(motion.fastEffectsSpec())
+                    (enter togetherWith exit) using
+                        SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
+                }
+            },
+            label = "sharedTtsManagerView",
+        ) { currentView ->
+            when (currentView) {
+                TtsManagerView.CastManager -> {
+                    CastManagerContent(
+                        graph = graph,
+                        narration = narration,
+                        bookUrl = bookUrl,
+                        bookName = bookName,
+                        onBack = { view = TtsManagerView.ModeHome },
+                        onDismiss = {
+                            narration.stopPreview()
+                            onDismiss()
+                        },
+                    )
+                }
+                TtsManagerView.SourceLibrary -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SharedDialogHeader(
+                            title = stringResource(Res.string.book_tts_source_library),
                             onBack = { view = TtsManagerView.ModeHome },
                             onDismiss = {
                                 narration.stopPreview()
                                 onDismiss()
                             },
-                        )
-                    }
-                    TtsManagerView.SourceLibrary -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TtsCircleIconButton(
-                                    icon = SharedIcons.Outlined.ArrowBack,
-                                    contentDescription = stringResource(Res.string.action_back),
-                                    size = 34.dp,
-                                    iconSize = 18.dp,
-                                    contentColor = scheme.onSurface,
-                                    onClick = { view = TtsManagerView.ModeHome },
-                                )
-                                Text(
-                                    text = stringResource(Res.string.book_tts_source_library),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (hasLinkedSources) {
-                                    TtsCircleIconButton(
-                                        icon = SharedIcons.Outlined.Refresh,
-                                        contentDescription = stringResource(Res.string.book_tts_http_refresh_all),
-                                        busy = refreshingLinked,
-                                        onClick = ::refreshLinkedSources,
-                                    )
+                            actions = {
+                                if (singleEngineTab == 0) {
+                                    HttpHeaderActions()
                                 }
-                                TtsCircleIconButton(
-                                    icon = SharedIcons.Outlined.Close,
-                                    contentDescription = stringResource(Res.string.action_close),
-                                    onClick = {
-                                        narration.stopPreview()
-                                        onDismiss()
-                                    },
-                                )
-                            }
-                            SingleVoiceCatalogBody(libraryOnly = true)
-                        }
+                            },
+                        )
+                        SingleVoiceCatalogBody(libraryOnly = true)
                     }
-                    TtsManagerView.ModeHome -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            // Header matching Android BookTtsManagerSheet
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.book_tts_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (!multiRoleActive && singleEngineTab == 0 && hasLinkedSources) {
-                                    TtsCircleIconButton(
-                                        icon = SharedIcons.Outlined.Refresh,
-                                        contentDescription = stringResource(Res.string.book_tts_http_refresh_all),
-                                        busy = refreshingLinked,
-                                        onClick = ::refreshLinkedSources,
-                                    )
+                }
+                TtsManagerView.ModeHome -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SharedDialogHeader(
+                            title = stringResource(Res.string.book_tts_title),
+                            onDismiss = {
+                                narration.stopPreview()
+                                onDismiss()
+                            },
+                            actions = {
+                                if (!multiRoleActive && singleEngineTab == 0) {
+                                    HttpHeaderActions()
                                 } else if (multiRoleActive) {
-                                    TtsCircleIconButton(
+                                    SharedDialogCircleButton(
                                         icon = SharedIcons.Outlined.Tune,
                                         contentDescription = stringResource(Res.string.book_tts_source_library),
                                         onClick = { view = TtsManagerView.SourceLibrary },
                                     )
                                 }
-                                TtsCircleIconButton(
-                                    icon = SharedIcons.Outlined.Close,
-                                    contentDescription = stringResource(Res.string.action_close),
-                                    onClick = {
-                                        narration.stopPreview()
-                                        onDismiss()
-                                    },
-                                )
-                            }
+                            },
+                        )
 
-                            SharedSlidingSegments(
-                                labels = listOf(
-                                    stringResource(Res.string.book_tts_mode_single),
-                                    stringResource(Res.string.book_tts_mode_multi),
-                                ),
-                                selected = if (multiRoleActive) 1 else 0,
-                                onSelect = { idx ->
-                                    val wantMulti = idx == 1
-                                    if (wantMulti && aiReason != null) {
-                                        aiPromptReason = aiReason
-                                    } else if (wantMulti != multiRoleActive) {
-                                        graph.aiSettings.update { it.copy(multiRoleEnabled = wantMulti) }
-                                        narration.refreshMultiRoleBindings(requeue = true)
-                                    }
-                                },
-                            )
+                        SharedSlidingSegments(
+                            labels = listOf(
+                                stringResource(Res.string.book_tts_mode_single),
+                                stringResource(Res.string.book_tts_mode_multi),
+                            ),
+                            selected = if (multiRoleActive) 1 else 0,
+                            onSelect = { idx ->
+                                val wantMulti = idx == 1
+                                if (wantMulti && aiReason != null) {
+                                    aiPromptReason = aiReason
+                                } else if (wantMulti != multiRoleActive) {
+                                    graph.aiSettings.update { it.copy(multiRoleEnabled = wantMulti) }
+                                    narration.refreshMultiRoleBindings(requeue = true)
+                                }
+                            },
+                        )
 
-                            if (!multiRoleActive) {
-                                SingleVoiceCatalogBody(libraryOnly = false)
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 440.dp)
-                                        .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    // Compact cast summary card matching Android MultiRoleSheetTabContent
-                                    if (bookUrl.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = palette.cardSurface,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .sharedQuietClickable(role = Role.Button) {
-                                                        view = TtsManagerView.CastManager
-                                                    }
-                                                    .padding(14.dp),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                ) {
-                                                    SharedSettingsToneBadge(
-                                                        icon = SharedIcons.Outlined.Person,
-                                                        tone = SharedSettingsTone.Book,
-                                                    )
-                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        ) {
-                                                            Text(
-                                                                text = stringResource(Res.string.ai_cast_tab_roles),
-                                                                fontSize = 15.sp,
-                                                                fontWeight = FontWeight.Medium,
-                                                                color = scheme.onSurface,
-                                                            )
-                                                            if (castChars.isNotEmpty()) {
-                                                                Text(
-                                                                    text = castChars.size.toString(),
-                                                                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    color = scheme.onSurfaceVariant,
-                                                                    modifier = Modifier
-                                                                        .clip(CircleShape)
-                                                                        .background(palette.softSurface)
-                                                                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                        if (castChars.isEmpty()) {
-                                                            Text(
-                                                                text = stringResource(Res.string.ai_cast_empty),
-                                                                fontSize = 12.5.sp,
-                                                                color = scheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
-                                                        }
-                                                    }
-                                                    Icon(
-                                                        SharedIcons.Outlined.ChevronRight,
-                                                        contentDescription = null,
-                                                        tint = scheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
+                        if (!multiRoleActive) {
+                            SingleVoiceCatalogBody(libraryOnly = false)
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 480.dp)
+                                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (bookUrl.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = palette.cardSurface,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .sharedQuietClickable(role = Role.Button) {
+                                                    view = TtsManagerView.CastManager
                                                 }
-                                                if (previewCharacters.isNotEmpty()) {
-                                                    FlowRow(
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                SharedSettingsToneBadge(
+                                                    icon = SharedIcons.Outlined.Person,
+                                                    tone = SharedSettingsTone.Book,
+                                                )
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
-                                                        previewCharacters.forEach { c ->
-                                                            val dotColor = when (c.gender) {
-                                                                RoleGender.Male -> palette.bookFg
-                                                                RoleGender.Female -> palette.musicFg
-                                                                RoleGender.Unknown -> null
-                                                            }
-                                                            Row(
+                                                        Text(
+                                                            text = stringResource(Res.string.ai_cast_tab_roles),
+                                                            fontSize = 15.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = scheme.onSurface,
+                                                        )
+                                                        if (castChars.isNotEmpty()) {
+                                                            Text(
+                                                                text = castChars.size.toString(),
+                                                                style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = scheme.onSurfaceVariant,
                                                                 modifier = Modifier
-                                                                    .height(28.dp)
-                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .clip(CircleShape)
                                                                     .background(palette.softSurface)
-                                                                    .padding(horizontal = 9.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                            ) {
-                                                                if (dotColor != null) {
-                                                                    Box(
-                                                                        Modifier
-                                                                            .size(5.dp)
-                                                                            .clip(CircleShape)
-                                                                            .background(dotColor),
-                                                                    )
-                                                                }
-                                                                Text(
-                                                                    text = c.name,
-                                                                    style = MaterialTheme.typography.labelMedium,
-                                                                    color = scheme.onSurface,
-                                                                    maxLines = 1,
-                                                                )
-                                                            }
+                                                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    if (castChars.isEmpty()) {
+                                                        Text(
+                                                            text = stringResource(Res.string.ai_cast_empty),
+                                                            fontSize = 12.5.sp,
+                                                            color = scheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                                Icon(
+                                                    SharedIcons.Outlined.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                            if (previewCharacters.isNotEmpty()) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    previewCharacters.forEach { c ->
+                                                        val dotColor = when (c.gender) {
+                                                            RoleGender.Male -> palette.bookFg
+                                                            RoleGender.Female -> palette.musicFg
+                                                            RoleGender.Unknown -> null
                                                         }
                                                         Row(
                                                             modifier = Modifier
                                                                 .height(28.dp)
                                                                 .clip(RoundedCornerShape(8.dp))
-                                                                .background(scheme.primaryContainer.copy(alpha = 0.72f))
-                                                                .padding(start = 9.dp, end = 6.dp),
+                                                                .background(palette.softSurface)
+                                                                .padding(horizontal = 9.dp),
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                         ) {
+                                                            if (dotColor != null) {
+                                                                Box(
+                                                                    Modifier
+                                                                        .size(5.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(dotColor),
+                                                                )
+                                                            }
                                                             Text(
-                                                                text = if (castChars.size > CastPreviewChipLimit) {
-                                                                    stringResource(Res.string.transcript_glossary_manage_all, castChars.size)
-                                                                } else {
-                                                                    stringResource(Res.string.transcript_glossary_manage)
-                                                                },
-                                                                style = MaterialTheme.typography.labelMedium.sharedTabular(),
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = scheme.onPrimaryContainer,
-                                                            )
-                                                            Icon(
-                                                                SharedIcons.Outlined.ChevronRight,
-                                                                contentDescription = null,
-                                                                tint = scheme.onPrimaryContainer,
-                                                                modifier = Modifier.size(14.dp),
+                                                                text = c.name,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = scheme.onSurface,
+                                                                maxLines = 1,
                                                             )
                                                         }
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .height(28.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(scheme.primaryContainer.copy(alpha = 0.72f))
+                                                            .padding(start = 9.dp, end = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = if (castChars.size > CastPreviewChipLimit) {
+                                                                stringResource(Res.string.transcript_glossary_manage_all, castChars.size)
+                                                            } else {
+                                                                stringResource(Res.string.transcript_glossary_manage)
+                                                            },
+                                                            style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = scheme.onPrimaryContainer,
+                                                        )
+                                                        Icon(
+                                                            SharedIcons.Outlined.ChevronRight,
+                                                            contentDescription = null,
+                                                            tint = scheme.onPrimaryContainer,
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
                                                     }
                                                 }
                                             }
                                         }
                                     }
+                                }
 
-                                    // Voice pool header + unified/split toggle
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.ai_voice_pool_short),
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = scheme.onSurfaceVariant,
-                                        )
-                                        SharedSettingsPillButton(
-                                            label = stringResource(
-                                                if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                                                    Res.string.ai_voice_extra_unified_short
-                                                } else {
-                                                    Res.string.ai_voice_extra_split_short
-                                                },
-                                            ),
-                                            neutral = true,
-                                            onClick = {
-                                                val next = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                                                    ExtraVoiceMode.SplitByGender
-                                                } else {
-                                                    ExtraVoiceMode.Unified
-                                                }
-                                                graph.books.updateVoicePool { it.copy(extraVoiceMode = next) }
-                                                narration.refreshMultiRoleBindings(requeue = true)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.ai_voice_pool_short),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                    SharedSettingsPillButton(
+                                        label = stringResource(
+                                            if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                                                Res.string.ai_voice_extra_unified_short
+                                            } else {
+                                                Res.string.ai_voice_extra_split_short
                                             },
-                                        )
-                                    }
-
-                                    val totalRows = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) 4 else 5
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                                        SharedSplicedSettingsRow(
-                                            shape = sharedSplicedItemShape(0, totalRows),
-                                            icon = SharedIcons.Outlined.GraphicEq,
-                                            tone = SharedSettingsTone.Listen,
-                                            title = stringResource(Res.string.ai_voice_slot_narrator),
-                                            supporting = narratorLabel,
-                                            showChevron = true,
-                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.Narrator },
-                                        )
-                                        SharedSplicedSettingsRow(
-                                            shape = sharedSplicedItemShape(1, totalRows),
-                                            icon = SharedIcons.Outlined.Person,
-                                            tone = SharedSettingsTone.Book,
-                                            title = stringResource(Res.string.ai_voice_slot_male_main),
-                                            supporting = if (voicePool.maleMainVoices.isEmpty()) unsetLabel
-                                            else voicePool.maleMainVoices.joinToString(" · ") { // ui-text: data
-                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
-                                            },
-                                            showChevron = true,
-                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleMain },
-                                        )
-                                        SharedSplicedSettingsRow(
-                                            shape = sharedSplicedItemShape(2, totalRows),
-                                            icon = SharedIcons.Outlined.Person,
-                                            tone = SharedSettingsTone.Amber,
-                                            title = stringResource(Res.string.ai_voice_slot_female_main),
-                                            supporting = if (voicePool.femaleMainVoices.isEmpty()) unsetLabel
-                                            else voicePool.femaleMainVoices.joinToString(" · ") { // ui-text: data
-                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
-                                            },
-                                            showChevron = true,
-                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleMain },
-                                        )
-                                        if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                                            SharedSplicedSettingsRow(
-                                                shape = sharedSplicedItemShape(3, totalRows),
-                                                icon = SharedIcons.Outlined.RecordVoiceOver,
-                                                tone = SharedSettingsTone.Neutral,
-                                                title = stringResource(Res.string.ai_voice_slot_unified_extra),
-                                                supporting = voicePool.unifiedExtraVoice?.let {
-                                                    voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
-                                                } ?: narratorLabel,
-                                                showChevron = true,
-                                                onClick = { editingPoolSlot = SharedVoicePoolSlot.UnifiedExtra },
-                                            )
-                                        } else {
-                                            SharedSplicedSettingsRow(
-                                                shape = sharedSplicedItemShape(3, totalRows),
-                                                icon = SharedIcons.Outlined.Person,
-                                                tone = SharedSettingsTone.Neutral,
-                                                title = stringResource(Res.string.ai_voice_slot_male_extra),
-                                                supporting = voicePool.maleExtraVoice?.let {
-                                                    voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
-                                                } ?: narratorLabel,
-                                                showChevron = true,
-                                                onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleExtra },
-                                            )
-                                            SharedSplicedSettingsRow(
-                                                shape = sharedSplicedItemShape(4, totalRows),
-                                                icon = SharedIcons.Outlined.Person,
-                                                tone = SharedSettingsTone.Neutral,
-                                                title = stringResource(Res.string.ai_voice_slot_female_extra),
-                                                supporting = voicePool.femaleExtraVoice?.let {
-                                                    voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
-                                                } ?: narratorLabel,
-                                                showChevron = true,
-                                                onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleExtra },
-                                            )
-                                        }
-                                    }
-
-                                    // Voice source library entry matching Android MultiRoleSheetTabContent
-                                    SharedSplicedSettingsRow(
-                                        shape = sharedSplicedItemShape(0, 1),
-                                        icon = SharedIcons.Outlined.Tune,
-                                        tone = SharedSettingsTone.Neutral,
-                                        title = stringResource(Res.string.book_tts_source_library),
-                                        supporting = if (httpSources.isEmpty()) {
-                                            stringResource(Res.string.book_tts_source_library_empty_summary)
-                                        } else {
-                                            stringResource(Res.string.book_tts_source_library_summary, httpSources.size)
+                                        ),
+                                        neutral = true,
+                                        onClick = {
+                                            val next = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                                                ExtraVoiceMode.SplitByGender
+                                            } else {
+                                                ExtraVoiceMode.Unified
+                                            }
+                                            graph.books.updateVoicePool { it.copy(extraVoiceMode = next) }
+                                            narration.refreshMultiRoleBindings(requeue = true)
                                         },
-                                        showChevron = true,
-                                        onClick = { view = TtsManagerView.SourceLibrary },
                                     )
                                 }
+
+                                val totalRows = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) 4 else 5
+                                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                    SharedSplicedSettingsRow(
+                                        shape = sharedSplicedItemShape(0, totalRows),
+                                        icon = SharedIcons.Outlined.GraphicEq,
+                                        tone = SharedSettingsTone.Listen,
+                                        title = stringResource(Res.string.ai_voice_slot_narrator),
+                                        supporting = narratorLabel,
+                                        showChevron = true,
+                                        onClick = { editingPoolSlot = SharedVoicePoolSlot.Narrator },
+                                    )
+                                    SharedSplicedSettingsRow(
+                                        shape = sharedSplicedItemShape(1, totalRows),
+                                        icon = SharedIcons.Outlined.Person,
+                                        tone = SharedSettingsTone.Book,
+                                        title = stringResource(Res.string.ai_voice_slot_male_main),
+                                        supporting = if (voicePool.maleMainVoices.isEmpty()) unsetLabel
+                                        else voicePool.maleMainVoices.joinToString(" · ") { // ui-text: data
+                                            voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                        },
+                                        showChevron = true,
+                                        onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleMain },
+                                    )
+                                    SharedSplicedSettingsRow(
+                                        shape = sharedSplicedItemShape(2, totalRows),
+                                        icon = SharedIcons.Outlined.Person,
+                                        tone = SharedSettingsTone.Amber,
+                                        title = stringResource(Res.string.ai_voice_slot_female_main),
+                                        supporting = if (voicePool.femaleMainVoices.isEmpty()) unsetLabel
+                                        else voicePool.femaleMainVoices.joinToString(" · ") { // ui-text: data
+                                            voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                        },
+                                        showChevron = true,
+                                        onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleMain },
+                                    )
+                                    if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                                        SharedSplicedSettingsRow(
+                                            shape = sharedSplicedItemShape(3, totalRows),
+                                            icon = SharedIcons.Outlined.RecordVoiceOver,
+                                            tone = SharedSettingsTone.Neutral,
+                                            title = stringResource(Res.string.ai_voice_slot_unified_extra),
+                                            supporting = voicePool.unifiedExtraVoice?.let {
+                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                            } ?: narratorLabel,
+                                            showChevron = true,
+                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.UnifiedExtra },
+                                        )
+                                    } else {
+                                        SharedSplicedSettingsRow(
+                                            shape = sharedSplicedItemShape(3, totalRows),
+                                            icon = SharedIcons.Outlined.Person,
+                                            tone = SharedSettingsTone.Neutral,
+                                            title = stringResource(Res.string.ai_voice_slot_male_extra),
+                                            supporting = voicePool.maleExtraVoice?.let {
+                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                            } ?: narratorLabel,
+                                            showChevron = true,
+                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleExtra },
+                                        )
+                                        SharedSplicedSettingsRow(
+                                            shape = sharedSplicedItemShape(4, totalRows),
+                                            icon = SharedIcons.Outlined.Person,
+                                            tone = SharedSettingsTone.Neutral,
+                                            title = stringResource(Res.string.ai_voice_slot_female_extra),
+                                            supporting = voicePool.femaleExtraVoice?.let {
+                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                            } ?: narratorLabel,
+                                            showChevron = true,
+                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleExtra },
+                                        )
+                                    }
+                                }
+
+                                SharedSplicedSettingsRow(
+                                    shape = sharedSplicedItemShape(0, 1),
+                                    icon = SharedIcons.Outlined.Tune,
+                                    tone = SharedSettingsTone.Neutral,
+                                    title = stringResource(Res.string.book_tts_source_library),
+                                    supporting = if (httpSources.isEmpty()) {
+                                        stringResource(Res.string.book_tts_source_library_empty_summary)
+                                    } else {
+                                        stringResource(Res.string.book_tts_source_library_summary, httpSources.size)
+                                    },
+                                    showChevron = true,
+                                    onClick = { view = TtsManagerView.SourceLibrary },
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {},
-    )
+        }
+    }
+
+    importDialogTab?.let { startTab ->
+        SharedHttpTtsImportDialog(
+            initialTab = startTab,
+            onDismiss = { importDialogTab = null },
+            onImportText = { raw ->
+                val res = graph.books.importHttpTtsFromText(raw)
+                narration.onHttpTtsConfigChanged()
+                scope.launch {
+                    statusIsError = res.totalImported == 0
+                    statusMsg = if (res.totalImported > 0) {
+                        getString(Res.string.book_tts_http_import_done, res.totalImported, res.added, res.updated)
+                    } else {
+                        getString(Res.string.book_tts_http_import_none)
+                    }
+                }
+                importDialogTab = null
+            },
+            onImportUrl = { url, onDone ->
+                scope.launch {
+                    val res = graph.books.importHttpTtsFromUrl(url)
+                    res.onSuccess { outcome ->
+                        narration.onHttpTtsConfigChanged()
+                        statusIsError = outcome.totalImported == 0
+                        statusMsg = if (outcome.totalImported > 0) {
+                            getString(Res.string.book_tts_http_import_done, outcome.totalImported, outcome.added, outcome.updated)
+                        } else {
+                            getString(Res.string.book_tts_http_import_none)
+                        }
+                    }.onFailure { err ->
+                        statusIsError = true
+                        statusMsg = "${getString(Res.string.book_tts_http_refresh_failed)} · ${err.message.orEmpty()}" // ui-text: data
+                    }
+                    onDone()
+                    importDialogTab = null
+                }
+            },
+        )
+    }
+
+    editingSource?.let { initial ->
+        SharedHttpTtsEditDialog(
+            initial = initial,
+            isNew = creatingNewSource,
+            onDismiss = { editingSource = null },
+            onSave = { updated ->
+                graph.books.saveHttpTtsSource(updated)
+                narration.onHttpTtsConfigChanged()
+                editingSource = null
+            },
+        )
+    }
+
+    deletingSource?.let { target ->
+        val usedByMultiRole = remember(target.id) { graph.books.isHttpTtsSourceUsedByMultiRole(target.id) }
+        SharedHttpTtsDeleteDialog(
+            sourceName = target.name,
+            usedByMultiRole = usedByMultiRole,
+            onConfirm = {
+                graph.books.deleteHttpTtsSource(target.id)
+                narration.onHttpTtsConfigChanged()
+                deletingSource = null
+            },
+            onDismiss = { deletingSource = null },
+        )
+    }
+
+    if (showClearAllConfirm) {
+        SharedHttpTtsClearAllDialog(
+            count = httpSources.size,
+            onConfirm = {
+                graph.books.clearHttpTtsSources()
+                narration.onHttpTtsConfigChanged()
+                showClearAllConfirm = false
+            },
+            onDismiss = { showClearAllConfirm = false },
+        )
+    }
 
     aiPromptReason?.let { reason ->
         SharedAiRequiredDialog(
@@ -2578,7 +2799,7 @@ fun SharedBookTtsManagerDialog(
 
     speakerPickerSource?.let { src ->
         val fresh = httpSources.firstOrNull { it.id == src.id } ?: src
-        SharedQuickSpeakerEmotionDialog(
+        SharedHttpTtsSpeakerEmotionDialog(
             source = fresh,
             configVersion = configVersion,
             narration = narration,
@@ -2590,162 +2811,13 @@ fun SharedBookTtsManagerDialog(
                 graph.books.selectHttpTtsEmotion(fresh, tag)
                 narration.onHttpTtsConfigChanged()
             },
+            onPreviewError = { err ->
+                statusIsError = true
+                statusMsg = "$previewFailedPrefix · $err" // ui-text: data
+            },
             onDismiss = { speakerPickerSource = null },
         )
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SharedQuickSpeakerEmotionDialog(
-    source: HttpTtsSource,
-    configVersion: Int,
-    narration: SharedBookNarrationCoordinator,
-    onSelectSpeaker: (String?) -> Unit,
-    onSelectEmotion: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = rememberSharedSettingsPalette()
-    val activeSpeaker = remember(source, configVersion) { source.activeSpeaker() }
-    val activeEmotion = remember(source, configVersion) { source.activeEmotion() }
-    val narrationState by narration.state.collectAsState()
-    val sampleText = stringResource(Res.string.book_tts_preview_sample)
-    val groups = remember(source) {
-        source.speakers.mapNotNull { it.groupName?.takeIf { g -> g.isNotBlank() } }.distinct()
-    }
-    var selectedGroup by remember(source.id) { mutableStateOf<String?>(null) }
-    var query by remember(source.id) { mutableStateOf("") }
-    val visibleSpeakers = remember(source.speakers, selectedGroup, query) {
-        val q = query.trim()
-        source.speakers.filter { sp ->
-            (selectedGroup == null || sp.groupName == selectedGroup) &&
-                (q.isEmpty() || sp.speakerName.contains(q, ignoreCase = true))
-        }
-    }
-
-    XmAlertDialog(
-        onDismissRequest = {
-            narration.stopPreview()
-            onDismiss()
-        },
-        title = { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (source.emotions.isNotEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.book_tts_http_emotion_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TtsFilterChip(
-                            label = stringResource(Res.string.book_tts_http_emotion_default),
-                            selected = activeEmotion == null,
-                            onClick = { onSelectEmotion(null) },
-                        )
-                        source.emotions.forEach { emo ->
-                            TtsFilterChip(
-                                label = emo.emotionName,
-                                selected = activeEmotion?.emotionTag == emo.emotionTag,
-                                onClick = { onSelectEmotion(emo.emotionTag) },
-                            )
-                        }
-                    }
-                }
-                if (source.speakers.size > 6) {
-                    SharedXmTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(Res.string.book_tts_search_voice),
-                        leadingIcon = SharedIcons.Outlined.Search,
-                        size = SharedFieldSize.Compact,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (groups.size > 1) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TtsFilterChip(
-                            label = stringResource(Res.string.book_tts_http_speaker_all),
-                            selected = selectedGroup == null,
-                            onClick = { selectedGroup = null },
-                        )
-                        groups.forEach { grp ->
-                            TtsFilterChip(
-                                label = grp,
-                                selected = selectedGroup == grp,
-                                onClick = { selectedGroup = grp },
-                            )
-                        }
-                    }
-                }
-                visibleSpeakers.forEach { sp ->
-                    val selected = activeSpeaker?.toneID == sp.toneID
-                    val key = "http:${source.id}:${sp.toneID}"
-                    val previewing = narrationState.previewing && narrationState.previewKey == key
-                    val rowBg = animateSharedColor(
-                        if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
-                        "speakerRowBg",
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(rowBg)
-                            .sharedQuietSelectable(
-                                selected = selected,
-                                role = Role.RadioButton,
-                                onClick = { onSelectSpeaker(sp.toneID) },
-                            )
-                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TtsRadioDot(selected)
-                        Text(
-                            text = sp.speakerName,
-                            fontSize = 14.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) scheme.primary else scheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        TtsCircleIconButton(
-                            icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                            contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
-                            containerColor = if (selected) scheme.primaryContainer else palette.softSurface,
-                            contentColor = if (previewing || selected) scheme.primary else scheme.onSurfaceVariant,
-                            onClick = { narration.previewHttpTts(source, sampleText, speaker = sp, emotion = activeEmotion) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_close),
-                neutral = true,
-                onClick = {
-                    narration.stopPreview()
-                    onDismiss()
-                },
-            )
-        },
-    )
 }
 
 @Composable
@@ -2776,7 +2848,7 @@ private fun QuickSystemVoiceRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (showRadio) {
-                TtsRadioDot(selected)
+                SharedDialogRadioDot(selected)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
@@ -2797,9 +2869,11 @@ private fun QuickSystemVoiceRow(
                     )
                 }
             }
-            TtsCircleIconButton(
+            SharedDialogCircleButton(
                 icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
                 contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
+                size = 32.dp,
+                iconSize = 16.dp,
                 contentColor = if (previewing) scheme.primary else scheme.onSurfaceVariant,
                 onClick = onPreview,
             )

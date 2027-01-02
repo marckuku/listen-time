@@ -83,6 +83,8 @@ import io.github.marckuku.listentime.shared.ProvideSharedLocale
 import io.github.marckuku.listentime.shared.SharedBackDispatcher
 import io.github.marckuku.listentime.shared.playback.SharedPlaybackCoordinator
 import io.github.marckuku.listentime.shared.settings.SharedContentModule
+import io.github.marckuku.listentime.shared.settings.SharedUpdateResult
+import io.github.marckuku.listentime.shared.settings.SharedUpdateState
 import io.github.marckuku.listentime.shared.ui.SharedTextInputFocusTracker
 import java.awt.Desktop
 import java.awt.Dimension
@@ -111,6 +113,11 @@ fun main() {
     val kvFactory = desktopKeyValueStoreFactory(directories)
     val graph = AppGraph(directories = directories, kvFactory = kvFactory)
     val windowStore = DesktopWindowStore(kvFactory.open("desktop-window"))
+    val updateService = DesktopUpdateService(
+        store = kvFactory.open("updates"),
+        scope = graph.processScope,
+        versionName = DesktopAppVersionName,
+    )
     val mediaBridge = createDesktopSystemMediaBridge()
     val audioEngine = createDesktopAudioEngine(
         episodeCache = graph.episodeStreamCache,
@@ -213,6 +220,7 @@ fun main() {
         val nowPlaying by playback.state.collectAsState()
         val narrationState by bookNarration.state.collectAsState()
         val localeOption by graph.localeController.option.collectAsState()
+        val updateState by updateService.state.collectAsState()
 
         suspend fun importLocalBookFile(file: File): String {
             val preface = getString(Res.string.book_local_preface)
@@ -405,6 +413,7 @@ fun main() {
             withContext(Dispatchers.IO) {
                 graph.startup()
             }
+            updateService.checkIfDue()
             if (Desktop.isDesktopSupported()) {
                 runCatching {
                     Desktop.getDesktop().setQuitHandler { _, response ->
@@ -744,6 +753,22 @@ fun main() {
                         quitApplication()
                     }
                 },
+                updateState = SharedUpdateState(
+                    autoCheck = updateState.autoCheck,
+                    ignored = updateState.ignored,
+                    checking = updateState.checking,
+                    result = when (updateState.result) {
+                        DesktopUpdateResult.Available -> SharedUpdateResult.Available
+                        DesktopUpdateResult.Latest -> SharedUpdateResult.Latest
+                        DesktopUpdateResult.Failed -> SharedUpdateResult.Failed
+                        null -> null
+                    },
+                    releaseTag = updateState.releaseTag,
+                    releaseVersion = updateState.releaseVersion,
+                ),
+                onCheckUpdates = { updateService.check(manual = true) },
+                onSetAutoCheck = updateService::setAutoCheck,
+                onRestoreIgnoredUpdate = updateService::restoreIgnored,
             )
 
             droppedBackupDraft?.let { draft ->
@@ -826,6 +851,7 @@ fun main() {
                     onToggleLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
                     onClose = { windowStore.updateLyrics { it.copy(visible = false) } },
                     onPositionChanged = { x, y -> windowStore.updateLyrics { it.copy(x = x, y = y) } },
+                    renderingPaused = !mainWindowVisible || mainWindowMinimized,
                 )
             }
         }

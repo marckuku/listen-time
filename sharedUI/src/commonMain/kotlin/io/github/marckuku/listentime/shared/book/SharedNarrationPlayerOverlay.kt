@@ -140,6 +140,8 @@ import io.github.marckuku.listentime.shared.listen.PlayerStageIconAction
 import io.github.marckuku.listentime.shared.listen.SharedSleepDialog
 import io.github.marckuku.listentime.shared.listen.SharedSpeedDialog
 import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
+import io.github.marckuku.listentime.shared.ui.SharedDialogHeader
+import io.github.marckuku.listentime.shared.ui.SharedFloatingDialog
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
 import io.github.marckuku.listentime.shared.ui.SharedPlayingBars
@@ -551,27 +553,26 @@ fun SharedNarrationPlayerOverlay(
     }
 
     if (showContentsDialog) {
-        XmAlertDialog(
+        SharedFloatingDialog(
             onDismissRequest = { showContentsDialog = false },
-            title = { Text(stringResource(Res.string.book_reader_toc)) },
-            text = {
-                Box(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 460.dp)) {
-                    NarrationChaptersList(
-                        state = state,
-                        emphasis = emphasis,
-                        narration = narration,
-                        onPicked = { showContentsDialog = false },
-                    )
-                }
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_close),
-                    neutral = true,
-                    onClick = { showContentsDialog = false },
+            maxWidth = 540.dp,
+            maxHeight = 600.dp,
+            verticalSpacing = 12.dp,
+        ) {
+            SharedDialogHeader(
+                title = stringResource(Res.string.book_reader_toc),
+                countBadge = state.totalChapters.takeIf { it > 0 },
+                onDismiss = { showContentsDialog = false },
+            )
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 240.dp, max = 480.dp)) {
+                NarrationChaptersList(
+                    state = state,
+                    emphasis = emphasis,
+                    narration = narration,
+                    onPicked = { showContentsDialog = false },
                 )
-            },
-        )
+            }
+        }
     }
 
     if (showVoiceManager) {
@@ -1069,91 +1070,56 @@ private fun SharedNarrationOptionsDialog(
     onDismiss: () -> Unit,
 ) {
     val settings by graph.books.readerSettings.collectAsState()
-    val scheme = MaterialTheme.colorScheme
-    val palette = rememberSharedSettingsPalette()
 
-    XmAlertDialog(
+    SharedFloatingDialog(
         onDismissRequest = onDismiss,
-        title = null,
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.narration_options),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(palette.softSurface)
-                            .sharedPressable(
-                                hoverShape = CircleShape,
-                                role = Role.Button,
-                                onClickLabel = stringResource(Res.string.action_close),
-                                onClick = onDismiss,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            SharedIcons.Outlined.Close,
-                            contentDescription = stringResource(Res.string.action_close),
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                }
+        maxWidth = 460.dp,
+        maxHeight = 460.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = stringResource(Res.string.narration_options),
+            onDismiss = onDismiss,
+        )
 
-                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                    SharedSplicedSettingsRow(
-                        shape = sharedSplicedItemShape(0, 2),
-                        icon = SharedIcons.Outlined.MenuBook,
-                        tone = SharedSettingsTone.Book,
-                        title = stringResource(Res.string.book_tts_follow_page),
-                        checked = settings.ttsFollowPage,
-                        onClick = { narration.setFollowPage(!settings.ttsFollowPage) },
-                        trailing = {
-                            SharedXmSwitch(checked = settings.ttsFollowPage, onCheckedChange = narration::setFollowPage)
-                        },
-                    )
-                    SharedSplicedSettingsRow(
-                        shape = sharedSplicedItemShape(1, 2),
-                        icon = SharedIcons.Filled.SkipNext,
-                        tone = SharedSettingsTone.Neutral,
-                        title = stringResource(Res.string.book_tts_auto_next_chapter),
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            SharedSplicedSettingsRow(
+                shape = sharedSplicedItemShape(0, 2),
+                icon = SharedIcons.Outlined.MenuBook,
+                tone = SharedSettingsTone.Book,
+                title = stringResource(Res.string.book_tts_follow_page),
+                checked = settings.ttsFollowPage,
+                onClick = { narration.setFollowPage(!settings.ttsFollowPage) },
+                trailing = {
+                    SharedXmSwitch(checked = settings.ttsFollowPage, onCheckedChange = narration::setFollowPage)
+                },
+            )
+            SharedSplicedSettingsRow(
+                shape = sharedSplicedItemShape(1, 2),
+                icon = SharedIcons.Filled.SkipNext,
+                tone = SharedSettingsTone.Neutral,
+                title = stringResource(Res.string.book_tts_auto_next_chapter),
+                checked = settings.ttsAutoNextChapter,
+                onClick = { narration.setAutoNextChapter(!settings.ttsAutoNextChapter) },
+                trailing = {
+                    SharedXmSwitch(
                         checked = settings.ttsAutoNextChapter,
-                        onClick = { narration.setAutoNextChapter(!settings.ttsAutoNextChapter) },
-                        trailing = {
-                            SharedXmSwitch(
-                                checked = settings.ttsAutoNextChapter,
-                                onCheckedChange = narration::setAutoNextChapter,
-                            )
-                        },
+                        onCheckedChange = narration::setAutoNextChapter,
                     )
-                }
+                },
+            )
+        }
 
-                SharedSplicedSettingsRow(
-                    shape = sharedSplicedItemShape(0, 1),
-                    icon = SharedIcons.Outlined.AutoAwesome,
-                    tone = SharedSettingsTone.Book,
-                    title = stringResource(Res.string.purify_title),
-                    supporting = stringResource(Res.string.purify_summary, purifyEnabledCount, purifyTotalCount),
-                    showChevron = true,
-                    onClick = onOpenPurify,
-                )
-            }
-        },
-        confirmButton = {},
-    )
+        SharedSplicedSettingsRow(
+            shape = sharedSplicedItemShape(0, 1),
+            icon = SharedIcons.Outlined.AutoAwesome,
+            tone = SharedSettingsTone.Book,
+            title = stringResource(Res.string.purify_title),
+            supporting = stringResource(Res.string.purify_summary, purifyEnabledCount, purifyTotalCount),
+            showChevron = true,
+            onClick = onOpenPurify,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)

@@ -1,17 +1,25 @@
 package io.github.marckuku.listentime.shared.speech
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,15 +30,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -51,17 +58,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
-import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.speech.AlbumGlossary
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
@@ -84,7 +94,6 @@ import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_clear
 import io.github.marckuku.listentime.shared.generated.resources.action_close
-import io.github.marckuku.listentime.shared.generated.resources.action_confirm
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
 import io.github.marckuku.listentime.shared.generated.resources.ai_asr_auto_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_asr_auto_title
@@ -106,11 +115,9 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_glossary_extr
 import io.github.marckuku.listentime.shared.generated.resources.ai_glossary_extract_text_only
 import io.github.marckuku.listentime.shared.generated.resources.ai_glossary_extract_with_images
 import io.github.marckuku.listentime.shared.generated.resources.ai_glossary_extracting
-import io.github.marckuku.listentime.shared.generated.resources.ai_required_msg_unconfigured
-import io.github.marckuku.listentime.shared.generated.resources.ai_required_title_unconfigured
 import io.github.marckuku.listentime.shared.generated.resources.comment_refresh
+import io.github.marckuku.listentime.shared.generated.resources.downloads_delete
 import io.github.marckuku.listentime.shared.generated.resources.player_lyric_back_to_current
-import io.github.marckuku.listentime.shared.generated.resources.player_page_transcript
 import io.github.marckuku.listentime.shared.generated.resources.player_transcript_empty
 import io.github.marckuku.listentime.shared.generated.resources.player_transcript_settings
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear
@@ -135,14 +142,19 @@ import io.github.marckuku.listentime.shared.generated.resources.settings_speech_
 import io.github.marckuku.listentime.shared.generated.resources.settings_speech_pack_ready
 import io.github.marckuku.listentime.shared.generated.resources.settings_speech_section
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_add
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_all_section
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_clear_album
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_clear_confirm
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_empty
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_hint
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_input_placeholder
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_manage
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_manage_all
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_nickname_remove
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_nicknames_hint
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_nicknames_placeholder
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_nicknames_title
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_other_section
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_pronoun_he
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_pronoun_hint
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_pronoun_it
@@ -150,13 +162,14 @@ import io.github.marckuku.listentime.shared.generated.resources.transcript_gloss
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_pronoun_she
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_pronoun_title
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_protagonist_hint
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_protagonist_section
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_protagonist_toggle
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_quick_fix_hint
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_quick_fix_right
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_quick_fix_title
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_quick_fix_wrong
-import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_remove_term
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_save
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_strict_short
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_strict_toggle
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_strict_toggle_hint
 import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_tap_hint
@@ -192,12 +205,16 @@ import io.github.marckuku.listentime.shared.settings.formatStorageSize
 import io.github.marckuku.listentime.shared.ui.LocalSharedRenderingPaused
 import io.github.marckuku.listentime.shared.ui.SharedAiRequiredDialog
 import io.github.marckuku.listentime.shared.ui.SharedAiRequirementReason
-import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
+import io.github.marckuku.listentime.shared.ui.SharedDialogCircleButton
+import io.github.marckuku.listentime.shared.ui.SharedDialogFooter
+import io.github.marckuku.listentime.shared.ui.SharedDialogHeader
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
+import io.github.marckuku.listentime.shared.ui.SharedFloatingDialog
+import io.github.marckuku.listentime.shared.ui.SharedFrostedPill
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
-import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.SharedMenu
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
+import io.github.marckuku.listentime.shared.ui.SharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSettingsToneBadge
@@ -209,8 +226,10 @@ import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
 import io.github.marckuku.listentime.shared.ui.onSecondaryClick
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedAiRequirementReason
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedSplicedItemShape
 import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -221,6 +240,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+
+private const val SummaryPreviewLimit = 6
 
 private fun modelErrorRes(error: ModelError): StringResource = when (error) {
     ModelError.Network -> Res.string.transcript_speech_download_failed_network
@@ -235,6 +256,12 @@ private fun transcriptErrorRes(error: TranscriptError): StringResource = when (e
     TranscriptError.DecodeFailed -> Res.string.transcript_speech_error_decode
     TranscriptError.RecognitionFailed -> Res.string.transcript_speech_error_failed
 }
+
+private fun parseNicknameTokens(raw: String, excludeTerm: String = ""): List<String> = raw
+    .split(',', '，', '、', ';', '；', '/', '|', '\n', '\r', ' ', '\t')
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && it != excludeTerm }
+    .distinct()
 
 /**
  * 1:1 Speech-to-text settings group inside `SharedListenSettingsPanel` (matching Android `SpeechSettingsSection`):
@@ -515,7 +542,7 @@ private fun SharedSpeechPackStatusRow(
         is ModelDownloadState.Failed -> SharedSplicedSettingsRow(
             shape = shape,
             title = stringResource(Res.string.settings_speech_pack),
-            icon = SharedIcons.Outlined.Info,
+            icon = SharedIcons.Outlined.ErrorOutline,
             tone = SharedSettingsTone.Danger,
             supporting = stringResource(modelErrorRes(modelState.error)),
             onClick = onDownload,
@@ -624,40 +651,70 @@ fun SharedSpeechGlossariesPanel(
         }
     }
 
-    val selectedAlbum: AlbumGlossary? = editingAlbumId?.let { glossaries[it] }
-    if (selectedAlbum != null) {
+    val selectedId = editingAlbumId
+    val selectedAlbum: AlbumGlossary? = selectedId?.let { glossaries[it] }
+    if (selectedId != null && selectedAlbum != null) {
         val albumTitle = selectedAlbum.albumTitle.ifBlank {
             stringResource(Res.string.settings_speech_glossary_album_fallback, selectedAlbum.albumId)
         }
-        XmAlertDialog(
+        var confirmClear by remember(selectedAlbum.albumId) { mutableStateOf(false) }
+
+        SharedFloatingDialog(
             onDismissRequest = { editingAlbumId = null },
-            title = { Text(albumTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                SharedAlbumGlossaryEditor(
-                    albumId = selectedAlbum.albumId,
-                    albumTitle = albumTitle,
-                    albumIntro = null,
-                    graph = graph,
-                    onDismissHostDialog = { editingAlbumId = null },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_close),
-                    neutral = true,
-                    onClick = { editingAlbumId = null },
-                )
-            },
-        )
+            maxWidth = 600.dp,
+            maxHeight = 620.dp,
+            verticalSpacing = 12.dp,
+        ) {
+            SharedDialogHeader(
+                title = albumTitle,
+                supporting = stringResource(Res.string.settings_speech_glossary_terms_count, selectedAlbum.entries.size),
+                onDismiss = { editingAlbumId = null },
+                actions = {
+                    if (selectedAlbum.entries.isNotEmpty()) {
+                        SharedDialogCircleButton(
+                            icon = SharedIcons.Outlined.Delete,
+                            contentDescription = stringResource(Res.string.transcript_glossary_clear_album),
+                            onClick = {
+                                if (selectedAlbum.entries.size >= 5) {
+                                    confirmClear = true
+                                } else {
+                                    speech.clearAlbumGlossary(selectedAlbum.albumId)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+            SharedAlbumGlossaryEditor(
+                albumId = selectedAlbum.albumId,
+                albumTitle = selectedAlbum.albumTitle,
+                albumIntro = null,
+                graph = graph,
+                onDismissHostDialog = { editingAlbumId = null },
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+        if (confirmClear) {
+            GlossaryClearConfirmDialog(
+                count = selectedAlbum.entries.size,
+                onDismiss = { confirmClear = false },
+                onConfirm = {
+                    confirmClear = false
+                    speech.clearAlbumGlossary(selectedAlbum.albumId)
+                },
+            )
+        }
+    } else if (selectedId != null) {
+        LaunchedEffect(selectedId) { editingAlbumId = null }
     }
 }
 
 /**
  * Full 1:1 Audiobook Transcript & Live Subtitle Panel (matching Android `PlayerTranscript.kt`):
- * - Displays official manuscript when available (with glossary correction & selectable typography);
- * - Supports on-demand offline Sherpa-ONNX ASR model download + live synced subtitles with click-to-seek,
- *   drag-paused auto-scroll + "Current line" pill, right-click/long-press quick-fix glossary alias,
- *   AI transcript refinement + raw/refined toggle, and album glossary settings dialog.
+ * - Floating top-right refined/original view pill (`已精修` / `原始`) + minimal settings/refresh icons;
+ * - Floating bottom-center frosted status & notice pills for transcribing, AI refining progress (`精修中 X/Y`),
+ *   refine failure with Retry, 4s auto-dismissing refine completion, glossary extraction status, and audio-follow;
+ * - Full wide `SharedFloatingDialog` for Transcript Settings & 2-column Album Glossary Manager.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -676,9 +733,6 @@ fun SharedLiveTranscriptPanel(
     val speech = graph.speech
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
-    val animated = rememberPlatformAnimationsEnabled()
-    val motion = MaterialTheme.motionScheme
-    val scope = rememberCoroutineScope()
 
     var attempt by remember(trackId) { mutableIntStateOf(0) }
     var officialLoading by remember(trackId) { mutableStateOf(true) }
@@ -722,14 +776,24 @@ fun SharedLiveTranscriptPanel(
     val episodeSpeech = allStates[trackId] ?: EpisodeTranscriptionState.Idle
     val refineStates by speech.refiningStates.collectAsState()
     val refineState = refineStates[trackId] ?: TranscriptRefineState.Idle
+    val extractStates by speech.glossaryExtractStates.collectAsState()
+    val extractState = extractStates[albumId] ?: GlossaryExtractState.Idle
     val modelState by speech.modelState.collectAsState()
     val allGlossaries by speech.glossaries.collectAsState()
     val glossaryEntries = allGlossaries[albumId]?.entries.orEmpty()
-    val aiConfig by graph.aiSettings.config.collectAsState()
-    val autoTranscribe by speech.autoTranscribe.collectAsState()
-    val aiReason = sharedAiRequirementReason(aiConfig)
-    val aiReady = aiReason == null
-    var transcriptAiPrompt by remember(trackId) { mutableStateOf<Pair<SharedAiRequirementReason, String>?>(null) }
+
+    LaunchedEffect(extractState, albumId, speech) {
+        if (extractState is GlossaryExtractState.Completed && speech.supported) {
+            delay(4_000L)
+            speech.dismissGlossaryExtractNotice(albumId)
+        }
+    }
+    LaunchedEffect(refineState, trackId, speech) {
+        if (refineState is TranscriptRefineState.Completed && speech.supported) {
+            delay(4_000L)
+            speech.dismissRefineNotice(trackId)
+        }
+    }
 
     fun startManualTranscribe(resetExisting: Boolean = false) {
         preferGenerated = true
@@ -754,6 +818,19 @@ fun SharedLiveTranscriptPanel(
             is ModelDownloadState.Downloading -> pendingAutoStart = true
             ModelDownloadState.NotInstalled, is ModelDownloadState.Failed -> showDownloadPrompt = true
         }
+    }
+
+    fun triggerRefine(resetExisting: Boolean = true) {
+        preferGenerated = true
+        preferRefined = true
+        speech.refineEpisode(
+            albumId = albumId,
+            albumTitle = albumTitle,
+            trackId = trackId,
+            episodeTitle = episode.track.title,
+            albumIntro = episode.album.intro,
+            resetExisting = resetExisting,
+        )
     }
 
     val hasOfficial = !officialText.isNullOrBlank()
@@ -785,143 +862,27 @@ fun SharedLiveTranscriptPanel(
         GlossaryCorrector.applyToCues(merged, glossaryEntries)
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Compact contextual action header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (episodeSpeech is EpisodeTranscriptionState.Running) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = scheme.primary,
-                )
-                Text(
-                    text = stringResource(
-                        if (episodeSpeech.waitingForAudio) Res.string.transcript_speech_following else Res.string.transcript_speech_running,
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.primary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.transcript_speech_cancel),
-                    neutral = true,
-                    onClick = { speech.cancel(trackId) },
-                )
-            } else if (refineState is TranscriptRefineState.Running) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = scheme.primary,
-                )
-                Text(
-                    text = if (refineState.totalCues > 0) {
-                        stringResource(Res.string.ai_asr_refining_progress, refineState.refinedCues, refineState.totalCues)
-                    } else {
-                        stringResource(Res.string.ai_asr_refining)
-                    },
-                    style = MaterialTheme.typography.labelLarge.sharedTabular(),
-                    color = scheme.primary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.ai_asr_cancel_refine),
-                    neutral = true,
-                    onClick = { speech.cancelRefine(trackId) },
-                )
-            } else {
-                Text(
-                    text = stringResource(
-                        if (showGenerated && displayedCues.isNotEmpty()) {
-                            Res.string.transcript_speech_use_generated
-                        } else {
-                            Res.string.player_page_transcript
-                        },
-                    ),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                if (showGenerated && hasRefined) {
-                    SharedBrowseChip(
-                        label = stringResource(if (preferRefined) Res.string.ai_asr_view_refined else Res.string.ai_asr_view_raw),
-                        selected = preferRefined,
-                        onClick = { preferRefined = !preferRefined },
-                    )
-                }
-            }
+    val isRunning = episodeSpeech is EpisodeTranscriptionState.Running
+    val waitingForAudio = (episodeSpeech as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
+    val activelyDecoding = isRunning && !waitingForAudio
+    val refineRunning = refineState as? TranscriptRefineState.Running
+    val refineCompleted = refineState as? TranscriptRefineState.Completed
+    val refineFailed = refineState as? TranscriptRefineState.Failed
+    val isRefining = refineRunning != null
+    val showCompletedPill = refineCompleted != null && !activelyDecoding && !isRefining
+    val cueOverlayHandlesExtract = showGenerated &&
+        (episodeSpeech is EpisodeTranscriptionState.Running || episodeSpeech is EpisodeTranscriptionState.Ready)
 
-            if (!showGenerated) {
-                TranscriptIconAction(
-                    icon = SharedIcons.Outlined.Refresh,
-                    contentDescription = stringResource(Res.string.comment_refresh),
-                    enabled = !officialLoading,
-                    onClick = { attempt++ },
-                )
-            }
-            if (speech.supported) {
-                TranscriptIconAction(
-                    icon = SharedIcons.Outlined.Tune,
-                    contentDescription = stringResource(Res.string.player_transcript_settings),
-                    onClick = { showSettingsDialog = true },
-                )
-            }
-        }
-
-        // Optional refine result banner
-        if (refineState is TranscriptRefineState.Completed || refineState is TranscriptRefineState.Failed) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (refineState is TranscriptRefineState.Failed) scheme.errorContainer else palette.softSurface,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = when (refineState) {
-                            is TranscriptRefineState.Completed -> stringResource(Res.string.ai_asr_refine_done, refineState.refinedCues)
-                            is TranscriptRefineState.Failed -> if (!refineState.message.isNullOrBlank()) {
-                                stringResource(Res.string.ai_asr_refine_failed_detail, refineState.message!!)
-                            } else {
-                                stringResource(Res.string.ai_asr_refine_failed)
-                            }
-                            else -> ""
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (refineState is TranscriptRefineState.Failed) scheme.onErrorContainer else scheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TranscriptIconAction(
-                        icon = SharedIcons.Outlined.Close,
-                        contentDescription = stringResource(Res.string.action_close),
-                        onClick = { speech.dismissRefineNotice(trackId) },
-                    )
-                }
-            }
-        }
-
+    Box(modifier = modifier.fillMaxSize()) {
         when {
             officialLoading && episodeSpeech is EpisodeTranscriptionState.Idle -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
                 }
             }
             officialError != null && episodeSpeech is EpisodeTranscriptionState.Idle && !preferGenerated -> {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
@@ -944,11 +905,11 @@ fun SharedLiveTranscriptPanel(
             }
             showGenerated -> {
                 when {
-                    modelState is ModelDownloadState.Downloading && displayedCues.isEmpty() -> {
+                    pendingAutoStart && modelState is ModelDownloadState.Downloading && displayedCues.isEmpty() -> {
                         val dl = modelState as ModelDownloadState.Downloading
                         val pct = (dl.progress * 100f).toInt().coerceIn(0, 100)
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(28.dp),
+                            modifier = Modifier.fillMaxSize().padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
@@ -995,7 +956,7 @@ fun SharedLiveTranscriptPanel(
                     }
                     episodeSpeech is EpisodeTranscriptionState.Failed && displayedCues.isEmpty() -> {
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
@@ -1012,7 +973,7 @@ fun SharedLiveTranscriptPanel(
                     }
                     episodeSpeech is EpisodeTranscriptionState.Idle -> {
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
@@ -1027,24 +988,9 @@ fun SharedLiveTranscriptPanel(
                             )
                         }
                     }
-                    displayedCues.isEmpty() && episodeSpeech is EpisodeTranscriptionState.Running -> {
+                    !isRunning && displayedCues.isEmpty() -> {
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp, color = scheme.primary)
-                            Text(
-                                text = stringResource(
-                                    if (episodeSpeech.waitingForAudio) Res.string.transcript_speech_following else Res.string.transcript_speech_running,
-                                ),
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    displayedCues.isEmpty() -> {
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
@@ -1060,15 +1006,88 @@ fun SharedLiveTranscriptPanel(
                         }
                     }
                     else -> {
-                        SyncedTranscriptCueList(
-                            cues = displayedCues,
-                            progressFlow = progressFlow,
-                            isPlaying = isPlaying,
-                            pauseAutoFollow = quickFixCue != null,
-                            onSeekTo = onSeekTo,
-                            onQuickFix = { quickFixCue = it },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
+                        Box(Modifier.fillMaxSize()) {
+                            if (displayedCues.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                                }
+                            } else {
+                                SyncedTranscriptCueList(
+                                    cues = displayedCues,
+                                    progressFlow = progressFlow,
+                                    isPlaying = isPlaying,
+                                    pauseAutoFollow = quickFixCue != null,
+                                    onSeekTo = onSeekTo,
+                                    onQuickFix = { quickFixCue = it },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+
+                            val overlayModifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+
+                            when {
+                                activelyDecoding -> SharedTranscriptStatusOverlay(
+                                    running = true,
+                                    label = stringResource(Res.string.transcript_speech_running),
+                                    muted = false,
+                                    showSpinner = true,
+                                    onCancel = { speech.cancel(trackId) },
+                                    modifier = overlayModifier,
+                                )
+                                refineRunning != null -> SharedTranscriptStatusOverlay(
+                                    running = true,
+                                    label = if (refineRunning.refinedCues > 0 && refineRunning.totalCues > 0) {
+                                        stringResource(
+                                            Res.string.ai_asr_refining_progress,
+                                            refineRunning.refinedCues,
+                                            refineRunning.totalCues,
+                                        )
+                                    } else {
+                                        stringResource(Res.string.ai_asr_refining)
+                                    },
+                                    muted = false,
+                                    showSpinner = true,
+                                    onCancel = { speech.cancelRefine(trackId) },
+                                    modifier = overlayModifier,
+                                )
+                                refineFailed != null -> SharedTranscriptNoticeOverlay(
+                                    label = refineFailed.message?.takeIf { it.isNotBlank() }?.let {
+                                        stringResource(Res.string.ai_asr_refine_failed_detail, it)
+                                    } ?: stringResource(Res.string.ai_asr_refine_failed),
+                                    isError = true,
+                                    actionLabel = stringResource(Res.string.action_retry),
+                                    onAction = { triggerRefine(resetExisting = false) },
+                                    onDismiss = { speech.dismissRefineNotice(trackId) },
+                                    modifier = overlayModifier,
+                                )
+                                showCompletedPill -> SharedTranscriptNoticeOverlay(
+                                    label = stringResource(
+                                        Res.string.ai_asr_refine_done,
+                                        refineCompleted.refinedCues.coerceAtLeast(1),
+                                    ),
+                                    isError = false,
+                                    actionLabel = null,
+                                    onAction = null,
+                                    onDismiss = { speech.dismissRefineNotice(trackId) },
+                                    modifier = overlayModifier,
+                                )
+                                extractState !is GlossaryExtractState.Idle -> SharedGlossaryExtractOverlay(
+                                    state = extractState,
+                                    onDismiss = { speech.dismissGlossaryExtractNotice(albumId) },
+                                    modifier = overlayModifier,
+                                )
+                                isRunning -> SharedTranscriptStatusOverlay(
+                                    running = true,
+                                    label = stringResource(Res.string.transcript_speech_following),
+                                    muted = true,
+                                    showSpinner = false,
+                                    onCancel = { speech.cancel(trackId) },
+                                    modifier = overlayModifier,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1076,12 +1095,12 @@ fun SharedLiveTranscriptPanel(
                 val displayOfficial = remember(officialText, glossaryEntries) {
                     GlossaryCorrector.apply(officialText.orEmpty(), glossaryEntries)
                 }
-                SelectionContainer(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                SelectionContainer(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .xmVerticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                            .xmVerticalScroll(rememberScrollState(), topPadding = 44.dp, bottomPadding = 64.dp)
+                            .padding(start = 20.dp, end = 20.dp, top = 46.dp, bottom = 68.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         val paragraphs = remember(displayOfficial) {
@@ -1098,13 +1117,59 @@ fun SharedLiveTranscriptPanel(
                 }
             }
             else -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(Res.string.player_transcript_empty),
                         color = scheme.onSurfaceVariant,
                     )
                 }
             }
+        }
+
+        // Top-right floating action controls (Refined/Original toggle + Refresh/Settings) matching Android PlayerTranscript
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 8.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (showGenerated && hasRefined) {
+                SharedRefinedViewFloatingToggle(
+                    preferRefined = preferRefined,
+                    onToggle = { preferRefined = !preferRefined },
+                )
+            }
+            if (!showGenerated) {
+                SharedFrostedPill(cornerRadius = 18.dp) {
+                    TranscriptIconAction(
+                        icon = SharedIcons.Outlined.Refresh,
+                        contentDescription = stringResource(Res.string.comment_refresh),
+                        enabled = !officialLoading,
+                        onClick = { attempt++ },
+                    )
+                }
+            }
+            if (speech.supported) {
+                SharedFrostedPill(cornerRadius = 18.dp) {
+                    TranscriptIconAction(
+                        icon = SharedIcons.Outlined.Tune,
+                        contentDescription = stringResource(Res.string.player_transcript_settings),
+                        onClick = { showSettingsDialog = true },
+                    )
+                }
+            }
+        }
+
+        // Surface album glossary extraction status even on official manuscripts
+        if (!cueOverlayHandlesExtract && extractState !is GlossaryExtractState.Idle && speech.supported) {
+            SharedGlossaryExtractOverlay(
+                state = extractState,
+                onDismiss = { speech.dismissGlossaryExtractNotice(albumId) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            )
         }
     }
 
@@ -1167,6 +1232,7 @@ fun SharedLiveTranscriptPanel(
         var rightWord by remember(cue) { mutableStateOf("") }
         XmAlertDialog(
             onDismissRequest = { quickFixCue = null },
+            maxWidth = 440.dp,
             title = { Text(stringResource(Res.string.transcript_glossary_quick_fix_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1225,95 +1291,459 @@ fun SharedLiveTranscriptPanel(
     }
 
     if (showSettingsDialog) {
-        val isTranscribing = episodeSpeech is EpisodeTranscriptionState.Running
-        val waitingForAudio = (episodeSpeech as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
-        val canRefineNow = !isTranscribing || waitingForAudio
-        val isRefining = refineState is TranscriptRefineState.Running
-        val autoRefine = aiReady && aiConfig.asrRefineAutoEnabled
-        val refineRunning = refineState as? TranscriptRefineState.Running
-        val refineFailed = refineState as? TranscriptRefineState.Failed
-        val autoRefineFeatureName = stringResource(Res.string.ai_asr_auto_title)
-        val refineFeatureName = stringResource(Res.string.ai_asr_refine_now)
-        val refineSupporting = when {
-            refineRunning != null && refineRunning.refinedCues > 0 && refineRunning.totalCues > 0 -> stringResource(
-                Res.string.ai_asr_refining_progress,
-                refineRunning.refinedCues,
-                refineRunning.totalCues,
+        SharedTranscriptSettingsModal(
+            albumId = albumId,
+            albumTitle = albumTitle,
+            episodeTitle = episode.track.title,
+            albumIntro = episode.album.intro,
+            trackId = trackId,
+            hasOfficialTranscript = hasOfficial,
+            preferGenerated = preferGenerated,
+            onPreferGenerated = { preferGenerated = it },
+            onPreferRefined = { preferRefined = it },
+            graph = graph,
+            onTranscribe = { reset -> triggerTranscribe(resetExisting = reset) },
+            onDismiss = { showSettingsDialog = false },
+        )
+    }
+}
+
+/** Compact liquid-glass pill at top-right of transcript to switch between Refined and Raw views. */
+@Composable
+private fun SharedRefinedViewFloatingToggle(
+    preferRefined: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (preferRefined) scheme.primary else scheme.onSurfaceVariant
+    SharedFrostedPill(
+        modifier = modifier
+            .clip(CircleShape)
+            .sharedQuietClickable(role = Role.Button, onClick = onToggle),
+        cornerRadius = 20.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 34.dp)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = SharedIcons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(14.dp),
             )
-            refineRunning != null -> stringResource(Res.string.ai_asr_refining)
-            refineFailed != null -> refineFailed.message?.takeIf { it.isNotBlank() }?.let {
-                stringResource(Res.string.ai_asr_refine_failed_detail, it)
-            } ?: stringResource(Res.string.ai_asr_refine_failed)
-            refinedCues.isNotEmpty() -> stringResource(Res.string.ai_asr_refine_done, refinedCues.size)
-            else -> stringResource(Res.string.ai_asr_refine_now_hint)
+            Text(
+                text = stringResource(if (preferRefined) Res.string.ai_asr_view_refined else Res.string.ai_asr_view_raw),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = tint,
+                maxLines = 1,
+            )
         }
+    }
+}
 
-        XmAlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
-            title = { Text(stringResource(Res.string.player_transcript_settings)) },
-            text = {
-                Column(
+/** Floating status pill shown while transcribing, refining, or following audio (matches Android `TranscriptStatusOverlay`). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SharedTranscriptStatusOverlay(
+    running: Boolean,
+    label: String,
+    muted: Boolean,
+    showSpinner: Boolean,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val animated = rememberPlatformAnimationsEnabled()
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val scheme = MaterialTheme.colorScheme
+    AnimatedVisibility(
+        visible = running,
+        enter = fadeIn(if (animated) effects else snap()),
+        exit = fadeOut(if (animated) effects else snap()),
+        modifier = modifier,
+    ) {
+        SharedFrostedPill(cornerRadius = 28.dp) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 38.dp)
+                    .padding(start = 14.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showSpinner) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = if (muted) scheme.onSurfaceVariant else scheme.primary,
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                    color = if (muted) scheme.onSurfaceVariant else scheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 480.dp)
-                        .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .clip(CircleShape)
+                        .sharedQuietClickable(role = Role.Button, onClick = onCancel)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
-                    if (hasOfficial) {
-                        SharedSlidingSegments(
-                            labels = listOf(
-                                stringResource(Res.string.transcript_speech_use_official),
-                                stringResource(Res.string.transcript_speech_use_generated),
-                            ),
-                            selected = if (preferGenerated) 1 else 0,
-                            onSelect = { idx ->
-                                preferGenerated = idx == 1
-                                if (preferGenerated && episodeSpeech is EpisodeTranscriptionState.Idle) {
-                                    showSettingsDialog = false
-                                    triggerTranscribe(resetExisting = false)
-                                }
-                            },
-                        )
-                    }
+                    Text(
+                        text = stringResource(Res.string.transcript_speech_cancel),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+/** Floating completion / failure notice pill with optional Retry action and dismiss button (matches Android `TranscriptNoticeOverlay`). */
+@Composable
+private fun SharedTranscriptNoticeOverlay(
+    label: String,
+    isError: Boolean,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = if (isError) scheme.error else scheme.primary
+    SharedFrostedPill(cornerRadius = 28.dp, modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 38.dp)
+                .padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (isError) SharedIcons.Outlined.ErrorOutline else SharedIcons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                color = if (isError) scheme.error else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (actionLabel != null && onAction != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .sharedQuietClickable(role = Role.Button, onClick = onAction)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.primary,
+                    )
+                }
+            }
+            TranscriptIconAction(
+                icon = SharedIcons.Outlined.Close,
+                contentDescription = stringResource(Res.string.action_close),
+                size = 28.dp,
+                iconSize = 15.dp,
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SharedGlossaryExtractOverlay(
+    state: GlossaryExtractState,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        GlossaryExtractState.Idle -> Unit
+        GlossaryExtractState.Running -> SharedFrostedPill(cornerRadius = 28.dp, modifier = modifier) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 38.dp)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(Res.string.ai_glossary_extracting),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        is GlossaryExtractState.Failed -> SharedTranscriptNoticeOverlay(
+            label = stringResource(
+                Res.string.ai_glossary_extract_failed,
+                state.message?.takeIf { it.isNotBlank() } ?: "error",
+            ),
+            isError = true,
+            actionLabel = null,
+            onAction = null,
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
+        is GlossaryExtractState.Completed -> SharedTranscriptNoticeOverlay(
+            label = if (state.addedCount > 0) {
+                stringResource(Res.string.ai_glossary_extract_done, state.addedCount)
+            } else {
+                stringResource(Res.string.ai_glossary_extract_empty)
+            },
+            isError = false,
+            actionLabel = null,
+            onAction = null,
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * Wide landscape-native Transcript Settings modal matching Android `PlayerTranscriptSettingsSheet` 1:1:
+ * compact main settings with `AlbumGlossarySummaryCard` + Spliced action/AI/pack rows,
+ * sliding smoothly in-place into the 2-column `SharedAlbumGlossaryEditor`.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SharedTranscriptSettingsModal(
+    albumId: String,
+    albumTitle: String,
+    episodeTitle: String,
+    albumIntro: String?,
+    trackId: String,
+    hasOfficialTranscript: Boolean,
+    preferGenerated: Boolean,
+    onPreferGenerated: (Boolean) -> Unit,
+    onPreferRefined: (Boolean) -> Unit,
+    graph: AppGraph,
+    onTranscribe: (resetExisting: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val speech = graph.speech
+    val motion = MaterialTheme.motionScheme
+    val animated = rememberPlatformAnimationsEnabled()
+
+    var showGlossaryManager by rememberSaveable(albumId) { mutableStateOf(false) }
+    var confirmClearGlossary by remember(albumId) { mutableStateOf(false) }
+
+    val glossaries by speech.glossaries.collectAsState()
+    val modelState by speech.modelState.collectAsState()
+    val autoTranscribe by speech.autoTranscribe.collectAsState()
+    val states by speech.states.collectAsState()
+    val episodeState = states[trackId] ?: EpisodeTranscriptionState.Idle
+    val refineStates by speech.refiningStates.collectAsState()
+    val refineState = refineStates[trackId] ?: TranscriptRefineState.Idle
+    val extractStates by speech.glossaryExtractStates.collectAsState()
+    val extractState = extractStates[albumId] ?: GlossaryExtractState.Idle
+    val aiConfig by graph.aiSettings.config.collectAsState()
+    val aiReason = sharedAiRequirementReason(aiConfig)
+    val aiReady = aiReason == null
+    var aiPrompt by remember { mutableStateOf<Pair<SharedAiRequirementReason, String>?>(null) }
+
+    val extractFeatureName = stringResource(Res.string.ai_glossary_extract_action)
+    val autoRefineFeatureName = stringResource(Res.string.ai_asr_auto_title)
+    val refineFeatureName = stringResource(Res.string.ai_asr_refine_now)
+    val entries = glossaries[albumId]?.entries.orEmpty()
+
+    val isRunning = episodeState is EpisodeTranscriptionState.Running
+    val waitingForAudio = (episodeState as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
+    val canRefineNow = !isRunning || waitingForAudio
+    val isRefining = refineState is TranscriptRefineState.Running
+    val hasGenerated = when (episodeState) {
+        is EpisodeTranscriptionState.Ready -> episodeState.transcript.cues.isNotEmpty()
+        is EpisodeTranscriptionState.Running -> episodeState.cues.isNotEmpty()
+        else -> false
+    }
+    val hasRefined = when (episodeState) {
+        is EpisodeTranscriptionState.Ready -> episodeState.transcript.refinedCues.isNotEmpty()
+        is EpisodeTranscriptionState.Running -> episodeState.refinedCues.isNotEmpty()
+        else -> false
+    }
+
+    val startExtract: ((Boolean) -> Unit)? = if (albumId.isNotBlank()) ({ includeImages ->
+        speech.startExtractGlossaryFromAlbum(
+            albumId = albumId,
+            albumTitle = albumTitle,
+            albumIntro = albumIntro,
+            includeImages = includeImages,
+            fetchRichIntro = {
+                runCatching { graph.album.introduction(albumId, graph.accounts.primaryCredentials()) }.getOrNull()
+            },
+        )
+    }) else null
+    val requireAiForExtract: (() -> Unit)? = if (!aiReady && albumId.isNotBlank()) ({
+        aiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to extractFeatureName
+    }) else null
+
+    SharedFloatingDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 600.dp,
+        maxHeight = 640.dp,
+        verticalSpacing = 0.dp,
+    ) {
+        AnimatedContent(
+            targetState = showGlossaryManager,
+            modifier = Modifier.fillMaxWidth(),
+            transitionSpec = {
+                if (!animated) {
+                    (EnterTransition.None togetherWith ExitTransition.None) using
+                        SizeTransform(clip = true) { _, _ -> snap() }
+                } else {
+                    val forward = targetState
+                    val enter = slideInHorizontally(motion.defaultSpatialSpec()) { w ->
+                        if (forward) w / 3 else -w / 4
+                    } + fadeIn(motion.defaultEffectsSpec())
+                    val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { w ->
+                        if (forward) -w / 4 else w / 3
+                    } + fadeOut(motion.fastEffectsSpec())
+                    (enter togetherWith exit) using
+                        SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
+                }
+            },
+            label = "sharedTranscriptSettingsView",
+        ) { inGlossaryManager ->
+            if (inGlossaryManager) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SharedDialogHeader(
+                        title = stringResource(Res.string.transcript_glossary_title),
+                        countBadge = entries.size,
+                        supporting = albumTitle.takeIf { it.isNotBlank() },
+                        onBack = { showGlossaryManager = false },
+                        onDismiss = onDismiss,
+                        actions = {
+                            if (entries.isNotEmpty()) {
+                                SharedDialogCircleButton(
+                                    icon = SharedIcons.Outlined.Delete,
+                                    contentDescription = stringResource(Res.string.transcript_glossary_clear_album),
+                                    onClick = {
+                                        if (entries.size >= 5) {
+                                            confirmClearGlossary = true
+                                        } else {
+                                            speech.clearAlbumGlossary(albumId)
+                                        }
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    SharedAlbumGlossaryEditor(
+                        albumId = albumId,
+                        albumTitle = albumTitle,
+                        albumIntro = albumIntro,
+                        graph = graph,
+                        onDismissHostDialog = onDismiss,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SharedDialogHeader(
+                        title = stringResource(Res.string.player_transcript_settings),
+                        supporting = albumTitle.takeIf { it.isNotBlank() },
+                        onDismiss = onDismiss,
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (isTranscribing) {
-                            SharedSettingsPillButton(
-                                label = stringResource(Res.string.transcript_speech_cancel),
-                                danger = true,
-                                onClick = { speech.cancel(trackId) },
-                            )
-                        } else {
-                            SharedSettingsPillButton(
-                                label = stringResource(
-                                    if (rawCues.isNotEmpty()) Res.string.transcript_speech_retry else Res.string.transcript_speech_start,
-                                ),
-                                primary = true,
-                                onClick = {
-                                    showSettingsDialog = false
-                                    triggerTranscribe(resetExisting = rawCues.isNotEmpty())
-                                },
-                            )
-                        }
-                        if (rawCues.isNotEmpty() && !isTranscribing) {
-                            SharedSettingsPillButton(
-                                label = stringResource(Res.string.transcript_speech_delete),
-                                danger = true,
-                                onClick = {
-                                    speech.deleteTranscript(trackId)
-                                    if (hasOfficial) preferGenerated = false
-                                    showSettingsDialog = false
-                                },
-                            )
-                        }
-                    }
+                        AlbumGlossarySummaryCard(
+                            entries = entries,
+                            extractState = extractState,
+                            onStartExtract = startExtract,
+                            onRequireAiForExtract = requireAiForExtract,
+                            onOpenManager = { showGlossaryManager = true },
+                        )
 
-                    // Auto-transcribe + AI Auto-refine + Manual AI refine (1:1 with Android PlayerTranscriptSettingsSheet)
-                    SharedSplicedSettingsGroup {
-                        item { shape ->
+                        if (hasOfficialTranscript && (hasGenerated || isRunning)) {
+                            SharedSlidingSegments(
+                                labels = listOf(
+                                    stringResource(Res.string.transcript_speech_use_official),
+                                    stringResource(Res.string.transcript_speech_use_generated),
+                                ),
+                                selected = if (preferGenerated) 1 else 0,
+                                onSelect = { idx -> onPreferGenerated(idx == 1) },
+                            )
+                        }
+
+                        val rows = mutableListOf<@Composable (Shape) -> Unit>()
+
+                        rows += { shape ->
+                            if (isRunning) {
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    title = stringResource(Res.string.transcript_speech_cancel),
+                                    icon = SharedIcons.Outlined.Cancel,
+                                    tone = SharedSettingsTone.Danger,
+                                    onClick = { speech.cancel(trackId) },
+                                )
+                            } else {
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    title = stringResource(
+                                        if (hasGenerated) Res.string.transcript_speech_retry else Res.string.transcript_speech_start,
+                                    ),
+                                    icon = SharedIcons.Outlined.AutoAwesome,
+                                    tone = SharedSettingsTone.Listen,
+                                    showChevron = true,
+                                    onClick = {
+                                        onPreferGenerated(true)
+                                        onTranscribe(hasGenerated)
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                        }
+
+                        if (hasGenerated) {
+                            rows += { shape ->
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    title = stringResource(Res.string.transcript_speech_delete),
+                                    icon = SharedIcons.Outlined.Delete,
+                                    tone = SharedSettingsTone.Danger,
+                                    enabled = !isRunning,
+                                    onClick = {
+                                        speech.deleteTranscript(trackId)
+                                        if (hasOfficialTranscript) onPreferGenerated(false)
+                                    },
+                                )
+                            }
+                        }
+
+                        rows += { shape ->
                             SharedSplicedSettingsRow(
                                 shape = shape,
                                 title = stringResource(Res.string.settings_speech_auto_transcribe),
@@ -1325,7 +1755,30 @@ fun SharedLiveTranscriptPanel(
                                 trailing = { SharedXmSwitch(checked = autoTranscribe, onCheckedChange = null) },
                             )
                         }
-                        item { shape ->
+
+                        val autoRefine = aiReady && aiConfig.asrRefineAutoEnabled
+                        val refineRunning = refineState as? TranscriptRefineState.Running
+                        val refineFailed = refineState as? TranscriptRefineState.Failed
+                        val refinedCueCount = when (episodeState) {
+                            is EpisodeTranscriptionState.Ready -> episodeState.transcript.refinedCues.size
+                            is EpisodeTranscriptionState.Running -> episodeState.refinedCues.size
+                            else -> 0
+                        }
+                        val refineSupporting = when {
+                            refineRunning != null && refineRunning.refinedCues > 0 && refineRunning.totalCues > 0 -> stringResource(
+                                Res.string.ai_asr_refining_progress,
+                                refineRunning.refinedCues,
+                                refineRunning.totalCues,
+                            )
+                            refineRunning != null -> stringResource(Res.string.ai_asr_refining)
+                            refineFailed != null -> refineFailed.message?.takeIf { it.isNotBlank() }?.let {
+                                stringResource(Res.string.ai_asr_refine_failed_detail, it)
+                            } ?: stringResource(Res.string.ai_asr_refine_failed)
+                            refinedCueCount > 0 -> stringResource(Res.string.ai_asr_refine_done, refinedCueCount)
+                            else -> stringResource(Res.string.ai_asr_refine_now_hint)
+                        }
+
+                        rows += { shape ->
                             SharedSplicedSettingsRow(
                                 shape = shape,
                                 title = stringResource(Res.string.ai_asr_auto_title),
@@ -1335,20 +1788,20 @@ fun SharedLiveTranscriptPanel(
                                 checked = autoRefine,
                                 onClick = {
                                     if (!aiReady) {
-                                        transcriptAiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to autoRefineFeatureName
+                                        aiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to autoRefineFeatureName
                                         return@SharedSplicedSettingsRow
                                     }
                                     val nextEnabled = !autoRefine
                                     graph.aiSettings.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
-                                    if (nextEnabled && rawCues.isNotEmpty() && !hasRefined && canRefineNow && !isRefining) {
-                                        preferGenerated = true
-                                        preferRefined = true
+                                    if (nextEnabled && hasGenerated && !hasRefined && canRefineNow && !isRefining) {
+                                        onPreferGenerated(true)
+                                        onPreferRefined(true)
                                         speech.refineEpisode(
                                             albumId = albumId,
                                             albumTitle = albumTitle,
                                             trackId = trackId,
-                                            episodeTitle = episode.track.title,
-                                            albumIntro = episode.album.intro,
+                                            episodeTitle = episodeTitle,
+                                            albumIntro = albumIntro,
                                             resetExisting = false,
                                         )
                                     }
@@ -1356,8 +1809,9 @@ fun SharedLiveTranscriptPanel(
                                 trailing = { SharedXmSwitch(checked = autoRefine, onCheckedChange = null) },
                             )
                         }
-                        if (rawCues.isNotEmpty()) {
-                            item { shape ->
+
+                        if (hasGenerated) {
+                            rows += { shape ->
                                 if (isRefining) {
                                     SharedSplicedSettingsRow(
                                         shape = shape,
@@ -1373,60 +1827,358 @@ fun SharedLiveTranscriptPanel(
                                         title = stringResource(
                                             if (hasRefined) Res.string.ai_asr_refine_again else Res.string.ai_asr_refine_now,
                                         ),
-                                        icon = SharedIcons.Outlined.Lyrics,
-                                        tone = SharedSettingsTone.Listen,
+                                        icon = SharedIcons.Outlined.Refresh,
+                                        tone = SharedSettingsTone.Book,
                                         supporting = refineSupporting,
                                         enabled = !aiReady || canRefineNow,
+                                        showChevron = true,
                                         onClick = {
                                             if (!aiReady) {
-                                                transcriptAiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to refineFeatureName
+                                                aiPrompt = (aiReason ?: SharedAiRequirementReason.Unconfigured) to refineFeatureName
                                                 return@SharedSplicedSettingsRow
                                             }
-                                            preferGenerated = true
-                                            preferRefined = true
+                                            onPreferGenerated(true)
+                                            onPreferRefined(true)
                                             speech.refineEpisode(
                                                 albumId = albumId,
                                                 albumTitle = albumTitle,
                                                 trackId = trackId,
-                                                episodeTitle = episode.track.title,
-                                                albumIntro = episode.album.intro,
-                                                resetExisting = hasRefined,
+                                                episodeTitle = episodeTitle,
+                                                albumIntro = albumIntro,
+                                                resetExisting = true,
                                             )
-                                            showSettingsDialog = false
+                                            onDismiss()
                                         },
                                     )
                                 }
                             }
                         }
-                    }
 
-                    SharedAlbumGlossaryEditor(
-                        albumId = albumId,
-                        albumTitle = albumTitle,
-                        albumIntro = episode.album.intro,
-                        graph = graph,
-                        onDismissHostDialog = { showSettingsDialog = false },
-                    )
+                        rows += { shape ->
+                            SharedSpeechPackStatusRow(
+                                shape = shape,
+                                modelState = modelState,
+                                packSizeLabel = formatStorageSize(speech.packSizeBytes),
+                                onDownload = { speech.startModelDownload() },
+                                onCancel = { speech.cancelModelDownload() },
+                                onDelete = { speech.deleteModel() },
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                        ) {
+                            val total = rows.size
+                            rows.forEachIndexed { index, rowBlock ->
+                                rowBlock(sharedSplicedItemShape(index, total))
+                            }
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_close),
-                    neutral = true,
-                    onClick = { showSettingsDialog = false },
-                )
+            }
+        }
+    }
+
+    if (confirmClearGlossary) {
+        GlossaryClearConfirmDialog(
+            count = entries.size,
+            onDismiss = { confirmClearGlossary = false },
+            onConfirm = {
+                confirmClearGlossary = false
+                speech.clearAlbumGlossary(albumId)
             },
         )
     }
 
-    transcriptAiPrompt?.let { (reason, featureName) ->
+    aiPrompt?.let { (reason, featureName) ->
         SharedAiRequiredDialog(
             reason = reason,
             featureName = featureName,
-            onDismiss = { transcriptAiPrompt = null },
-            onBeforeNavigate = { showSettingsDialog = false },
+            onDismiss = { aiPrompt = null },
+            onBeforeNavigate = onDismiss,
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlbumGlossarySummaryCard(
+    entries: List<GlossaryEntry>,
+    extractState: GlossaryExtractState,
+    onStartExtract: ((Boolean) -> Unit)?,
+    onRequireAiForExtract: (() -> Unit)?,
+    onOpenManager: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = palette.cardSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sharedQuietClickable(role = Role.Button, onClick = onOpenManager)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SharedSettingsToneBadge(icon = SharedIcons.Outlined.Person, tone = SharedSettingsTone.Listen)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.transcript_glossary_title),
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (entries.isNotEmpty()) {
+                            Text(
+                                text = entries.size.toString(),
+                                style = MaterialTheme.typography.labelSmall.sharedTabular().copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(palette.softSurface)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    val statusLine = extractStatusText(extractState)
+                    when {
+                        statusLine != null -> Text(
+                            text = statusLine.first,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = if (statusLine.second) scheme.error else scheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        entries.isEmpty() -> Text(
+                            text = stringResource(Res.string.transcript_glossary_empty),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (onStartExtract != null || onRequireAiForExtract != null) {
+                    GlossaryExtractButton(
+                        extractState = extractState,
+                        onStartExtract = onStartExtract ?: {},
+                        onRequireAi = onRequireAiForExtract,
+                    )
+                } else {
+                    Icon(
+                        imageVector = SharedIcons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (entries.isNotEmpty()) {
+                val previewEntries = remember(entries) {
+                    entries.sortedByDescending { it.protagonist }.take(SummaryPreviewLimit)
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    previewEntries.forEach { entry ->
+                        val dotColor = pronounAccentColor(entry.pronoun, palette)
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (entry.protagonist) scheme.primaryContainer.copy(alpha = 0.5f)
+                                    else palette.softSurface,
+                                )
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (entry.protagonist) {
+                                Icon(
+                                    imageVector = SharedIcons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            } else if (dotColor != null) {
+                                Box(
+                                    Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                            }
+                            Text(
+                                text = entry.term,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = if (entry.protagonist) FontWeight.Medium else FontWeight.Normal,
+                                ),
+                                color = if (entry.protagonist) scheme.onPrimaryContainer else scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(scheme.primaryContainer.copy(alpha = 0.72f))
+                            .padding(start = 9.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = if (entries.size > SummaryPreviewLimit) {
+                                stringResource(Res.string.transcript_glossary_manage_all, entries.size)
+                            } else {
+                                stringResource(Res.string.transcript_glossary_manage)
+                            },
+                            style = MaterialTheme.typography.labelMedium.sharedTabular().copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = scheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = SharedIcons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = scheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlossaryExtractButton(
+    extractState: GlossaryExtractState,
+    onStartExtract: (includeImages: Boolean) -> Unit,
+    onRequireAi: (() -> Unit)? = null,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    if (extractState is GlossaryExtractState.Running) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(scheme.primaryContainer.copy(alpha = 0.7f))
+                .heightIn(min = 32.dp)
+                .padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(13.dp),
+                strokeWidth = 2.dp,
+                color = scheme.onPrimaryContainer,
+            )
+            Text(
+                text = stringResource(Res.string.ai_glossary_extracting),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onPrimaryContainer,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Box {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.ai_glossary_extract_action),
+                trailingIcon = if (onRequireAi == null) SharedIcons.Filled.ArrowDropDown else null,
+                onClick = {
+                    if (onRequireAi != null) {
+                        onRequireAi()
+                    } else {
+                        menuExpanded = true
+                    }
+                },
+            )
+            SharedMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                SharedMenuItem(
+                    text = stringResource(Res.string.ai_glossary_extract_text_only),
+                    icon = SharedIcons.Outlined.Description,
+                    onClick = {
+                        menuExpanded = false
+                        onStartExtract(false)
+                    },
+                )
+                SharedMenuItem(
+                    text = stringResource(Res.string.ai_glossary_extract_with_images),
+                    icon = SharedIcons.Outlined.ViewCarousel,
+                    onClick = {
+                        menuExpanded = false
+                        onStartExtract(true)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlossaryClearConfirmDialog(
+    count: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.transcript_glossary_clear_album)) },
+        text = { Text(stringResource(Res.string.transcript_glossary_clear_confirm, count)) },
+        dismissButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.action_cancel),
+                neutral = true,
+                onClick = onDismiss,
+            )
+        },
+        confirmButton = {
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.downloads_delete),
+                danger = true,
+                onClick = onConfirm,
+            )
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1480,9 +2232,9 @@ private fun SyncedTranscriptCueList(
     Box(modifier = modifier) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 40.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, topPadding = 16.dp, bottomPadding = 56.dp),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, topPadding = 44.dp, bottomPadding = 64.dp),
         ) {
             itemsIndexed(cues, key = { idx, cue -> "${cue.startMs}-${cue.endMs}-$idx" }) { idx, cue ->
                 val isCurrent = idx == activeIndex
@@ -1540,7 +2292,7 @@ private fun SyncedTranscriptCueList(
             visible = userHoldAutoScroll && activeIndex >= 0,
             enter = if (animated) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
             exit = if (animated) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 58.dp),
         ) {
             SharedSettingsPillButton(
                 label = stringResource(Res.string.player_lyric_back_to_current),
@@ -1574,7 +2326,11 @@ private fun findActiveCueIndex(cues: List<TranscriptCue>, positionMs: Long): Int
     return best
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * 1:1 Reusable two-column Album Glossary editor matching Android `AlbumGlossaryEditor`:
+ * aligned add bar, section header + AI extract dropdown, pinned protagonist cards at top,
+ * and rich per-term options dialog with interactive nickname chips & 2-char strict guard.
+ */
 @Composable
 private fun SharedAlbumGlossaryEditor(
     albumId: String,
@@ -1582,9 +2338,11 @@ private fun SharedAlbumGlossaryEditor(
     albumIntro: String?,
     graph: AppGraph,
     onDismissHostDialog: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val speech = graph.speech
     val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
     val aiConfig by graph.aiSettings.config.collectAsState()
     val aiReason = sharedAiRequirementReason(aiConfig)
     val glossaries by speech.glossaries.collectAsState()
@@ -1594,9 +2352,13 @@ private fun SharedAlbumGlossaryEditor(
 
     var input by remember(albumId) { mutableStateOf("") }
     var editingEntry by remember(albumId) { mutableStateOf<GlossaryEntry?>(null) }
-    var showExtractMenu by remember(albumId) { mutableStateOf(false) }
-    var confirmClear by remember(albumId) { mutableStateOf(false) }
     var aiPromptReason by remember(albumId) { mutableStateOf<SharedAiRequirementReason?>(null) }
+
+    val protagonists = remember(entries) { entries.filter { it.protagonist } }
+    val others = remember(entries) { entries.filterNot { it.protagonist } }
+    val protagonistPairs = remember(protagonists) { protagonists.chunked(2) }
+    val otherPairs = remember(others) { others.chunked(2) }
+    val listState = rememberLazyListState()
 
     fun submitTerms() {
         val trimmed = input.trim()
@@ -1606,108 +2368,24 @@ private fun SharedAlbumGlossaryEditor(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(Res.string.transcript_glossary_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            if (albumId.isNotBlank()) {
-                Box {
-                    SharedSettingsPillButton(
-                        label = stringResource(
-                            if (extractState is GlossaryExtractState.Running) Res.string.ai_glossary_extracting else Res.string.ai_glossary_extract_action,
-                        ),
-                        enabled = extractState !is GlossaryExtractState.Running,
-                        onClick = {
-                            if (aiReason != null) {
-                                aiPromptReason = aiReason
-                            } else {
-                                showExtractMenu = true
-                            }
-                        },
-                    )
-                    SharedMenu(expanded = showExtractMenu, onDismissRequest = { showExtractMenu = false }) {
-                        SharedMenuItem(
-                            text = stringResource(Res.string.ai_glossary_extract_text_only),
-                            onClick = {
-                                showExtractMenu = false
-                                speech.startExtractGlossaryFromAlbum(
-                                    albumId = albumId,
-                                    albumTitle = albumTitle,
-                                    albumIntro = albumIntro,
-                                    includeImages = false,
-                                    fetchRichIntro = {
-                                        runCatching {
-                                            graph.album.introduction(albumId, graph.accounts.primaryCredentials())
-                                        }.getOrNull()
-                                    },
-                                )
-                            },
-                        )
-                        SharedMenuItem(
-                            text = stringResource(Res.string.ai_glossary_extract_with_images),
-                            onClick = {
-                                showExtractMenu = false
-                                speech.startExtractGlossaryFromAlbum(
-                                    albumId = albumId,
-                                    albumTitle = albumTitle,
-                                    albumIntro = albumIntro,
-                                    includeImages = true,
-                                    fetchRichIntro = {
-                                        runCatching {
-                                            graph.album.introduction(albumId, graph.accounts.primaryCredentials())
-                                        }.getOrNull()
-                                    },
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        aiPromptReason?.let { reason ->
-            SharedAiRequiredDialog(
-                reason = reason,
-                featureName = stringResource(Res.string.ai_glossary_extract_action),
-                onDismiss = { aiPromptReason = null },
-                onBeforeNavigate = onDismissHostDialog,
-            )
-        }
-
-        Text(
-            text = stringResource(Res.string.transcript_glossary_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
+    val startExtract: ((Boolean) -> Unit)? = if (albumId.isNotBlank()) ({ includeImages ->
+        speech.startExtractGlossaryFromAlbum(
+            albumId = albumId,
+            albumTitle = albumTitle,
+            albumIntro = albumIntro,
+            includeImages = includeImages,
+            fetchRichIntro = {
+                runCatching { graph.album.introduction(albumId, graph.accounts.primaryCredentials()) }.getOrNull()
+            },
         )
+    }) else null
+    val requireAi: (() -> Unit)? = if (aiReason != null && albumId.isNotBlank()) ({
+        aiPromptReason = aiReason
+    }) else null
 
-        if (extractState is GlossaryExtractState.Completed || extractState is GlossaryExtractState.Failed) {
-            val statusText = when (extractState) {
-                is GlossaryExtractState.Completed -> if (extractState.addedCount > 0) {
-                    stringResource(Res.string.ai_glossary_extract_done, extractState.addedCount)
-                } else {
-                    stringResource(Res.string.ai_glossary_extract_empty)
-                }
-                is GlossaryExtractState.Failed -> stringResource(
-                    Res.string.ai_glossary_extract_failed,
-                    extractState.message.orEmpty(),
-                )
-                else -> ""
-            }
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (extractState is GlossaryExtractState.Failed) scheme.error else scheme.primary,
-            )
-        }
+    val statusLine = extractStatusText(extractState)
 
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1724,167 +2402,508 @@ private fun SharedAlbumGlossaryEditor(
             )
             SharedInlineActionButton(
                 label = stringResource(Res.string.transcript_glossary_add),
+                primary = true,
                 enabled = input.isNotBlank(),
                 size = SharedFieldSize.Compact,
                 onClick = ::submitTerms,
             )
         }
 
-        if (entries.isEmpty()) {
-            Text(
-                text = stringResource(Res.string.transcript_glossary_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-        } else {
-            Text(
-                text = stringResource(Res.string.transcript_glossary_tap_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+        if (startExtract != null || requireAi != null || entries.isNotEmpty() || statusLine != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                entries.forEach { entry ->
-                    val badge = buildString {
-                        if (entry.protagonist) append("★ ") // ui-text: data
-                        append(entry.term)
-                        when (entry.pronoun) {
-                            GlossaryPronoun.He -> append(" · ").append(stringResource(Res.string.transcript_glossary_pronoun_he)) // ui-text: data
-                            GlossaryPronoun.She -> append(" · ").append(stringResource(Res.string.transcript_glossary_pronoun_she)) // ui-text: data
-                            GlossaryPronoun.It -> append(" · ").append(stringResource(Res.string.transcript_glossary_pronoun_it)) // ui-text: data
-                            GlossaryPronoun.None -> Unit
-                        }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val primarySectionTitle = when {
+                        protagonists.isNotEmpty() -> stringResource(Res.string.transcript_glossary_protagonist_section, protagonists.size)
+                        entries.isNotEmpty() -> stringResource(Res.string.transcript_glossary_all_section, entries.size)
+                        else -> null
                     }
-                    SharedBrowseChip(
-                        label = badge,
-                        selected = entry.protagonist,
-                        onClick = { editingEntry = entry },
+                    if (primarySectionTitle != null) {
+                        Text(
+                            text = primarySectionTitle,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (protagonists.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (statusLine != null) {
+                        Text(
+                            text = statusLine.first,
+                            fontSize = 12.sp,
+                            color = if (statusLine.second) scheme.error else scheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (startExtract != null || requireAi != null) {
+                    GlossaryExtractButton(
+                        extractState = extractState,
+                        onStartExtract = startExtract ?: {},
+                        onRequireAi = requireAi,
                     )
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.transcript_glossary_clear_album),
-                    danger = true,
-                    onClick = { confirmClear = true },
+        }
+
+        if (entries.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = palette.cardSurface,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = stringResource(Res.string.transcript_glossary_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .xmVerticalScrollbar(listState),
+                contentPadding = PaddingValues(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (protagonistPairs.isNotEmpty()) {
+                    items(
+                        items = protagonistPairs,
+                        key = { pair -> "pro:" + pair.joinToString("\u0000") { it.term } },
+                    ) { pair ->
+                        GlossaryGridPairRow(
+                            pair = pair,
+                            cardBg = palette.cardSurface,
+                            onSelect = { editingEntry = it },
+                        )
+                    }
+                }
+                if (protagonists.isNotEmpty() && others.isNotEmpty()) {
+                    item(key = "hdr_others") {
+                        Text(
+                            text = stringResource(Res.string.transcript_glossary_other_section, others.size),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 2.dp, top = 6.dp),
+                        )
+                    }
+                }
+                if (otherPairs.isNotEmpty()) {
+                    items(
+                        items = otherPairs,
+                        key = { pair -> "oth:" + pair.joinToString("\u0000") { it.term } },
+                    ) { pair ->
+                        GlossaryGridPairRow(
+                            pair = pair,
+                            cardBg = palette.cardSurface,
+                            onSelect = { editingEntry = it },
+                        )
+                    }
+                }
+            }
+            Text(
+                text = stringResource(Res.string.transcript_glossary_tap_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+    }
+
+    aiPromptReason?.let { reason ->
+        SharedAiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(Res.string.ai_glossary_extract_action),
+            onDismiss = { aiPromptReason = null },
+            onBeforeNavigate = onDismissHostDialog,
+        )
+    }
+
+    editingEntry?.let { entry ->
+        SharedGlossaryTermOptionsDialog(
+            entry = entry,
+            onDismiss = { editingEntry = null },
+            onDelete = {
+                speech.removeTerm(albumId, entry.term)
+                editingEntry = null
+            },
+            onSave = { strict, pronoun, protagonist, nicknames ->
+                speech.updateEntry(
+                    albumId = albumId,
+                    albumTitle = albumTitle,
+                    term = entry.term,
+                    strict = strict,
+                    pronoun = pronoun,
+                    protagonist = protagonist,
+                    nicknames = nicknames,
+                )
+                editingEntry = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun GlossaryGridPairRow(
+    pair: List<GlossaryEntry>,
+    cardBg: Color,
+    onSelect: (GlossaryEntry) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlossaryTermGridCell(
+            entry = pair[0],
+            cardBg = cardBg,
+            onClick = { onSelect(pair[0]) },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        if (pair.size > 1) {
+            GlossaryTermGridCell(
+                entry = pair[1],
+                cardBg = cardBg,
+                onClick = { onSelect(pair[1]) },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun GlossaryTermGridCell(
+    entry: GlossaryEntry,
+    cardBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val strictActive = entry.strict && entry.term.length == 2
+    val pronounLabel = pronounShortLabel(entry.pronoun)
+    val cellBg = if (entry.protagonist) scheme.primaryContainer.copy(alpha = 0.42f) else cardBg
+    val cellBorder = BorderStroke(
+        width = 0.5.dp,
+        color = if (entry.protagonist) scheme.primary.copy(alpha = 0.30f) else scheme.outlineVariant.copy(alpha = 0.45f),
+    )
+
+    Surface(
+        modifier = modifier.heightIn(min = 42.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = cellBg,
+        border = cellBorder,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .sharedQuietClickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (entry.protagonist) {
+                    Icon(
+                        imageVector = SharedIcons.Filled.Star,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Text(
+                    text = entry.term,
+                    fontSize = 14.sp,
+                    fontWeight = if (entry.protagonist) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (entry.protagonist) scheme.onPrimaryContainer else scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (pronounLabel != null) {
+                    val (bg, fg) = pronounBadgeColors(entry.pronoun, palette)
+                    Text(
+                        text = pronounLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(bg)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                if (strictActive) {
+                    Text(
+                        text = stringResource(Res.string.transcript_glossary_strict_short),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.amberFg,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.amberBg)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            if (entry.nicknames.isNotEmpty()) {
+                Text(
+                    text = entry.nicknames.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    color = if (entry.protagonist) scheme.onPrimaryContainer.copy(alpha = 0.72f) else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
     }
+}
 
-    editingEntry?.let { entry ->
-        var strict by remember(entry) { mutableStateOf(entry.strict) }
-        var protagonist by remember(entry) { mutableStateOf(entry.protagonist) }
-        var pronoun by remember(entry) { mutableStateOf(entry.pronoun) }
-        var nicknamesText by remember(entry) { mutableStateOf(entry.nicknames.joinToString(", ")) }
-        XmAlertDialog(
-            onDismissRequest = { editingEntry = null },
-            title = { Text(entry.term) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(Res.string.transcript_glossary_protagonist_toggle), style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(Res.string.transcript_glossary_protagonist_hint), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                        }
-                        SharedXmSwitch(checked = protagonist, onCheckedChange = { protagonist = it })
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(Res.string.transcript_glossary_strict_toggle), style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(Res.string.transcript_glossary_strict_toggle_hint), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                        }
-                        SharedXmSwitch(checked = strict, onCheckedChange = { strict = it })
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(Res.string.transcript_glossary_pronoun_title), style = MaterialTheme.typography.bodyMedium)
-                        Text(stringResource(Res.string.transcript_glossary_pronoun_hint), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                        SharedSlidingSegments(
-                            labels = listOf(
-                                stringResource(Res.string.transcript_glossary_pronoun_none),
-                                stringResource(Res.string.transcript_glossary_pronoun_he),
-                                stringResource(Res.string.transcript_glossary_pronoun_she),
-                                stringResource(Res.string.transcript_glossary_pronoun_it),
-                            ),
-                            selected = pronoun.ordinal,
-                            onSelect = { idx -> pronoun = GlossaryPronoun.entries.getOrElse(idx) { GlossaryPronoun.None } },
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SharedGlossaryTermOptionsDialog(
+    entry: GlossaryEntry,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onSave: (strict: Boolean, pronoun: GlossaryPronoun, protagonist: Boolean, nicknames: List<String>) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    var protagonist by remember(entry) { mutableStateOf(entry.protagonist) }
+    var pronoun by remember(entry) { mutableStateOf(entry.pronoun) }
+    var strict by remember(entry) { mutableStateOf(entry.strict) }
+    var nicknames by remember(entry) { mutableStateOf(entry.nicknames) }
+    var nicknameInput by remember(entry) { mutableStateOf("") }
+    val isTwoChar = entry.term.length == 2
+
+    fun appendPendingNicknames(current: List<String>, raw: String): List<String> {
+        val parsed = parseNicknameTokens(raw, excludeTerm = entry.term)
+        return if (parsed.isEmpty()) current else (current + parsed).distinct()
+    }
+
+    fun addNicknamesFromInput() {
+        if (nicknameInput.isBlank()) return
+        nicknames = appendPendingNicknames(nicknames, nicknameInput)
+        nicknameInput = ""
+    }
+
+    SharedFloatingDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 500.dp,
+        maxHeight = 580.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = entry.term,
+            onDismiss = onDismiss,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.cardSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .sharedQuietClickable(role = Role.Switch) { protagonist = !protagonist },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            stringResource(Res.string.transcript_glossary_protagonist_toggle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            stringResource(Res.string.transcript_glossary_protagonist_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(Res.string.transcript_glossary_nicknames_title), style = MaterialTheme.typography.bodyMedium)
-                        SharedXmTextField(
-                            value = nicknamesText,
-                            onValueChange = { nicknamesText = it },
-                            placeholder = stringResource(Res.string.transcript_glossary_nicknames_placeholder),
-                            size = SharedFieldSize.Compact,
-                        )
-                        Text(stringResource(Res.string.transcript_glossary_nicknames_hint), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    SharedXmSwitch(checked = protagonist, onCheckedChange = null)
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(Res.string.transcript_glossary_nicknames_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SharedXmTextField(
+                        value = nicknameInput,
+                        onValueChange = { nicknameInput = it },
+                        placeholder = stringResource(Res.string.transcript_glossary_nicknames_placeholder),
+                        size = SharedFieldSize.Compact,
+                        imeAction = ImeAction.Done,
+                        onImeAction = ::addNicknamesFromInput,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SharedInlineActionButton(
+                        label = stringResource(Res.string.transcript_glossary_add),
+                        primary = true,
+                        enabled = nicknameInput.isNotBlank(),
+                        size = SharedFieldSize.Compact,
+                        onClick = ::addNicknamesFromInput,
+                    )
+                }
+                if (nicknames.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        nicknames.forEach { nick ->
+                            val removeDesc = stringResource(Res.string.transcript_glossary_nickname_remove, nick)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.softSurface)
+                                    .sharedQuietClickable(
+                                        role = Role.Button,
+                                        onClickLabel = removeDesc,
+                                    ) { nicknames = nicknames - nick }
+                                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = nick,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    imageVector = SharedIcons.Outlined.Close,
+                                    contentDescription = removeDesc,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
                     }
                 }
-            },
-            dismissButton = {
+                Text(
+                    stringResource(Res.string.transcript_glossary_nicknames_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(Res.string.transcript_glossary_pronoun_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                )
+                SharedSlidingSegments(
+                    labels = listOf(
+                        stringResource(Res.string.transcript_glossary_pronoun_none),
+                        stringResource(Res.string.transcript_glossary_pronoun_he),
+                        stringResource(Res.string.transcript_glossary_pronoun_she),
+                        stringResource(Res.string.transcript_glossary_pronoun_it),
+                    ),
+                    selected = pronoun.ordinal,
+                    onSelect = { idx -> pronoun = GlossaryPronoun.entries.getOrElse(idx) { GlossaryPronoun.None } },
+                )
+                Text(
+                    stringResource(Res.string.transcript_glossary_pronoun_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+
+            if (isTwoChar) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.cardSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .sharedQuietClickable(role = Role.Switch) { strict = !strict },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(Res.string.transcript_glossary_strict_toggle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                stringResource(Res.string.transcript_glossary_strict_toggle_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        SharedXmSwitch(checked = strict, onCheckedChange = null)
+                    }
+                }
+            }
+        }
+
+        SharedDialogFooter(
+            leading = {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.transcript_glossary_remove_term, entry.term),
+                    label = stringResource(Res.string.downloads_delete),
                     danger = true,
-                    onClick = {
-                        speech.removeTerm(albumId, entry.term)
-                        editingEntry = null
-                    },
+                    onClick = onDelete,
                 )
             },
-            confirmButton = {
+            trailing = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    neutral = true,
+                    onClick = onDismiss,
+                )
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.transcript_glossary_save),
                     primary = true,
                     onClick = {
-                        val parsedNicks = nicknamesText.split(',', '，', '、', ';', '；', ' ')
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                        speech.updateEntry(
-                            albumId = albumId,
-                            albumTitle = albumTitle,
-                            term = entry.term,
-                            strict = strict,
-                            pronoun = pronoun,
-                            protagonist = protagonist,
-                            nicknames = parsedNicks,
-                        )
-                        editingEntry = null
-                    },
-                )
-            },
-        )
-    }
-
-    if (confirmClear) {
-        XmAlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(Res.string.transcript_glossary_clear_album)) },
-            text = { Text(stringResource(Res.string.transcript_glossary_clear_confirm, entries.size)) },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    neutral = true,
-                    onClick = { confirmClear = false },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_clear),
-                    danger = true,
-                    onClick = {
-                        speech.clearAlbumGlossary(albumId)
-                        confirmClear = false
+                        val finalNicknames = appendPendingNicknames(nicknames, nicknameInput)
+                        onSave(if (isTwoChar) strict else false, pronoun, protagonist, finalNicknames)
                     },
                 )
             },
@@ -1893,16 +2912,62 @@ private fun SharedAlbumGlossaryEditor(
 }
 
 @Composable
+private fun extractStatusText(state: GlossaryExtractState): Pair<String, Boolean>? = when (state) {
+    GlossaryExtractState.Idle, GlossaryExtractState.Running -> null
+    is GlossaryExtractState.Completed -> {
+        val text = if (state.addedCount > 0) {
+            stringResource(Res.string.ai_glossary_extract_done, state.addedCount)
+        } else {
+            stringResource(Res.string.ai_glossary_extract_empty)
+        }
+        text to false
+    }
+    is GlossaryExtractState.Failed -> stringResource(
+        Res.string.ai_glossary_extract_failed,
+        state.message?.takeIf { it.isNotBlank() } ?: "error",
+    ) to true
+}
+
+private fun pronounAccentColor(
+    pronoun: GlossaryPronoun,
+    palette: SharedSettingsPalette,
+): Color? = when (pronoun) {
+    GlossaryPronoun.None -> null
+    GlossaryPronoun.He -> palette.bookFg
+    GlossaryPronoun.She -> palette.musicFg
+    GlossaryPronoun.It -> palette.neutralFg
+}
+
+private fun pronounBadgeColors(
+    pronoun: GlossaryPronoun,
+    palette: SharedSettingsPalette,
+): Pair<Color, Color> = when (pronoun) {
+    GlossaryPronoun.He -> palette.bookBg to palette.bookFg
+    GlossaryPronoun.She -> palette.musicBg to palette.musicFg
+    GlossaryPronoun.It, GlossaryPronoun.None -> palette.neutralBg to palette.neutralFg
+}
+
+@Composable
+private fun pronounShortLabel(pronoun: GlossaryPronoun): String? = when (pronoun) {
+    GlossaryPronoun.None -> null
+    GlossaryPronoun.He -> stringResource(Res.string.transcript_glossary_pronoun_he)
+    GlossaryPronoun.She -> stringResource(Res.string.transcript_glossary_pronoun_she)
+    GlossaryPronoun.It -> stringResource(Res.string.transcript_glossary_pronoun_it)
+}
+
+@Composable
 private fun TranscriptIconAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     enabled: Boolean = true,
+    size: androidx.compose.ui.unit.Dp = 34.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 18.dp,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(size)
             .clip(CircleShape)
             .sharedPressable(
                 enabled = enabled,
@@ -1910,14 +2975,15 @@ private fun TranscriptIconAction(
                 role = Role.Button,
                 onClickLabel = contentDescription,
                 onClick = onClick,
-            ),
+            )
+            .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = if (enabled) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.35f),
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }

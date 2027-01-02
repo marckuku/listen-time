@@ -234,6 +234,7 @@ import io.github.marckuku.listentime.shared.settings.SharedContentModules
 import io.github.marckuku.listentime.shared.settings.SharedListenSettingsPanel
 import io.github.marckuku.listentime.shared.settings.SharedMusicSettingsPanel
 import io.github.marckuku.listentime.shared.settings.SharedThemeMode
+import io.github.marckuku.listentime.shared.settings.SharedUpdateState
 import io.github.marckuku.listentime.shared.settings.sharedAiSummaryText
 import io.github.marckuku.listentime.shared.ui.LocalSharedOpenAiSettings
 import io.github.marckuku.listentime.shared.ui.LocalSharedPlaybackRunning
@@ -265,7 +266,7 @@ import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-private const val DesktopAppVersionName = "0.4.0-rc.1"
+internal const val DesktopAppVersionName = "0.4.0-rc.1"
 
 /** Signals composables to suspend non-essential frame requests when the window is minimized or hidden to tray (§6.3). */
 val LocalDesktopRenderingPaused = staticCompositionLocalOf { false }
@@ -370,6 +371,10 @@ fun WindowScope.DesktopAppRoot(
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onRequestClose: () -> Unit,
+    updateState: SharedUpdateState? = null,
+    onCheckUpdates: (() -> Unit)? = null,
+    onSetAutoCheck: ((Boolean) -> Unit)? = null,
+    onRestoreIgnoredUpdate: (() -> Unit)? = null,
 ) {
     val localeOption by graph.localeController.option.collectAsState()
     val appScope = rememberCoroutineScope()
@@ -1569,6 +1574,10 @@ fun WindowScope.DesktopAppRoot(
                                         localeOption = localeOption,
                                         onLocaleOption = graph.localeController::select,
                                         onBeforeAccountMutation = playback::settleBeforeAccountMutation,
+                                        updateState = updateState,
+                                        onCheckUpdates = onCheckUpdates,
+                                        onSetAutoCheck = onSetAutoCheck,
+                                        onRestoreIgnoredUpdate = onRestoreIgnoredUpdate,
                                     )
                                 }
                                 }
@@ -1717,6 +1726,10 @@ private fun DesktopMePane(
     localeOption: AppLocaleOption,
     onLocaleOption: (AppLocaleOption) -> Unit,
     onBeforeAccountMutation: suspend (String?) -> Unit,
+    updateState: SharedUpdateState? = null,
+    onCheckUpdates: (() -> Unit)? = null,
+    onSetAutoCheck: ((Boolean) -> Unit)? = null,
+    onRestoreIgnoredUpdate: (() -> Unit)? = null,
 ) {
     val spec = LocalWindowSpec.current
     var compactShowingDetail by remember { mutableStateOf(false) }
@@ -2285,6 +2298,10 @@ private fun DesktopMePane(
                     SharedAboutPanel(
                         versionName = DesktopAppVersionName,
                         onOpenUrl = onOpenExternalUrl,
+                        updateState = updateState,
+                        onCheckUpdates = onCheckUpdates,
+                        onSetAutoCheck = onSetAutoCheck,
+                        onRestoreIgnoredUpdate = onRestoreIgnoredUpdate,
                     )
                 }
             }

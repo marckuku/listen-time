@@ -76,6 +76,7 @@ import io.github.marckuku.listentime.shared.ui.animateSharedFloat
 import io.github.marckuku.listentime.shared.ui.sharedPressable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
@@ -108,6 +109,7 @@ fun DesktopLyricOverlayWindow(
     onToggleLock: () -> Unit,
     onClose: () -> Unit,
     onPositionChanged: (Int, Int) -> Unit,
+    renderingPaused: Boolean = false,
 ) {
     if (!state.visible) return
 
@@ -231,6 +233,7 @@ fun DesktopLyricOverlayWindow(
                     narrationState = narrationState,
                     isPlaying = isPlaying,
                     showLockToast = showLockToast,
+                    renderingPaused = renderingPaused,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = 24.dp),
@@ -332,11 +335,17 @@ private fun DesktopLyricLines(
     narrationState: SharedBookNarrationState,
     isPlaying: Boolean,
     showLockToast: Boolean,
+    renderingPaused: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val narrationActive = narrationState.active && !nowPlaying.isPlaying
-    val displayFlow = remember(nowPlaying, narrationState, narrationActive, state.showTranslation) {
+    val displayProgressFlow = if (renderingPaused) {
+        remember(renderingPaused) { MutableStateFlow(progressFlow.value) }
+    } else {
         progressFlow
+    }
+    val displayFlow = remember(nowPlaying, narrationState, narrationActive, state.showTranslation, displayProgressFlow) {
+        displayProgressFlow
             .map { progress ->
                 if (narrationActive && narrationState.currentText.isNotBlank()) {
                     val secondary = buildString {

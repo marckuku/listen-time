@@ -155,7 +155,11 @@ import io.github.marckuku.listentime.shared.generated.resources.purify_title
 import io.github.marckuku.listentime.shared.generated.resources.settings_action_clear
 import io.github.marckuku.listentime.shared.generated.resources.settings_book_settings
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
+import io.github.marckuku.listentime.shared.ui.SharedDialogFooter
+import io.github.marckuku.listentime.shared.ui.SharedDialogHeader
+import io.github.marckuku.listentime.shared.ui.SharedFloatingDialog
 import io.github.marckuku.listentime.shared.ui.SharedSegmentedSettingsCard
+import io.github.marckuku.listentime.shared.ui.isWideDesktopModal
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceRow
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -1011,31 +1015,58 @@ private fun SharedBookPurifySubPage(
             }.getOrNull()
         }
 
-        XmAlertDialog(
+        val wide = isWideDesktopModal()
+        SharedFloatingDialog(
             onDismissRequest = { editingRule = null },
-            title = {
-                Text(
-                    stringResource(if (initial.id == 0L) Res.string.purify_new else Res.string.purify_edit),
+            maxWidth = 560.dp,
+            maxHeight = 620.dp,
+            verticalSpacing = 12.dp,
+        ) {
+            SharedDialogHeader(
+                title = stringResource(if (initial.id == 0L) Res.string.purify_new else Res.string.purify_edit),
+                onDismiss = { editingRule = null },
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SharedXmTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(Res.string.purify_name),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    SharedXmTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = stringResource(Res.string.purify_name),
+                SharedXmTextField(
+                    value = pattern,
+                    onValueChange = { pattern = it },
+                    label = stringResource(Res.string.purify_pattern),
+                    isError = pattern.isNotEmpty() && !patternValid,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (wide) {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    SharedXmTextField(
-                        value = pattern,
-                        onValueChange = { pattern = it },
-                        label = stringResource(Res.string.purify_pattern),
-                        isError = pattern.isNotEmpty() && !patternValid,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SharedXmTextField(
+                            value = replacement,
+                            onValueChange = { replacement = it },
+                            label = stringResource(Res.string.purify_replacement),
+                            modifier = Modifier.weight(1f),
+                        )
+                        SharedXmTextField(
+                            value = scopeText,
+                            onValueChange = { scopeText = it },
+                            label = stringResource(Res.string.purify_scope),
+                            placeholder = stringResource(Res.string.purify_scope_hint),
+                            imeAction = ImeAction.Done,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
                     SharedXmTextField(
                         value = replacement,
                         onValueChange = { replacement = it },
@@ -1050,111 +1081,118 @@ private fun SharedBookPurifySubPage(
                         imeAction = ImeAction.Done,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.purify_regex),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        SharedXmSwitch(checked = isRegex, onCheckedChange = { isRegex = it })
-                    }
-                    SharedXmTextField(
-                        value = sampleText,
-                        onValueChange = { sampleText = it },
-                        label = stringResource(Res.string.purify_preview),
-                        placeholder = stringResource(Res.string.purify_before),
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.purify_regex),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (previewResult != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth(),
+                    SharedXmSwitch(checked = isRegex, onCheckedChange = { isRegex = it })
+                }
+                SharedXmTextField(
+                    value = sampleText,
+                    onValueChange = { sampleText = it },
+                    label = stringResource(Res.string.purify_preview),
+                    placeholder = stringResource(Res.string.purify_before),
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (previewResult != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.purify_after),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = previewResult,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            Text(
+                                text = stringResource(Res.string.purify_after),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = previewResult,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 }
-            },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    onClick = { editingRule = null },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
-                    enabled = patternValid,
-                    onClick = {
-                        onSaveRule(
-                            initial.copy(
-                                name = name.trim(),
-                                pattern = pattern,
-                                replacement = replacement,
-                                scope = scopeText.trim().takeIf { it.isNotEmpty() },
-                                isRegex = isRegex,
-                            ),
-                        )
-                        editingRule = null
-                    },
-                )
-            },
-        )
+            }
+            SharedDialogFooter(
+                trailing = {
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.action_cancel),
+                        neutral = true,
+                        onClick = { editingRule = null },
+                    )
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.action_confirm),
+                        primary = true,
+                        enabled = patternValid,
+                        onClick = {
+                            onSaveRule(
+                                initial.copy(
+                                    name = name.trim(),
+                                    pattern = pattern,
+                                    replacement = replacement,
+                                    scope = scopeText.trim().takeIf { it.isNotEmpty() },
+                                    isRegex = isRegex,
+                                ),
+                            )
+                            editingRule = null
+                        },
+                    )
+                },
+            )
+        }
     }
 
     if (showImportDialog) {
-        XmAlertDialog(
+        SharedFloatingDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text(stringResource(Res.string.purify_import)) },
-            text = {
-                SharedXmTextField(
-                    value = importRaw,
-                    onValueChange = { importRaw = it },
-                    placeholder = stringResource(Res.string.purify_input),
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    onClick = { showImportDialog = false },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
-                    enabled = importRaw.isNotBlank(),
-                    onClick = {
-                        onImportRules(importRaw)
-                        showImportDialog = false
-                    },
-                )
-            },
-        )
+            maxWidth = 540.dp,
+            maxHeight = 520.dp,
+            verticalSpacing = 12.dp,
+        ) {
+            SharedDialogHeader(
+                title = stringResource(Res.string.purify_import),
+                onDismiss = { showImportDialog = false },
+            )
+            SharedXmTextField(
+                value = importRaw,
+                onValueChange = { importRaw = it },
+                placeholder = stringResource(Res.string.purify_input),
+                minLines = 5,
+                maxLines = 10,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SharedDialogFooter(
+                trailing = {
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.action_cancel),
+                        neutral = true,
+                        onClick = { showImportDialog = false },
+                    )
+                    SharedSettingsPillButton(
+                        label = stringResource(Res.string.action_confirm),
+                        primary = true,
+                        enabled = importRaw.isNotBlank(),
+                        onClick = {
+                            onImportRules(importRaw)
+                            showImportDialog = false
+                        },
+                    )
+                },
+            )
+        }
     }
 }
 

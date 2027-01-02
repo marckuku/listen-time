@@ -54,8 +54,13 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
+import io.github.marckuku.listentime.shared.book.SharedHttpTtsClearAllDialog
+import io.github.marckuku.listentime.shared.book.SharedHttpTtsDeleteDialog
+import io.github.marckuku.listentime.shared.book.SharedHttpTtsEditDialog
+import io.github.marckuku.listentime.shared.book.SharedHttpTtsImportDialog
 import io.github.marckuku.listentime.shared.book.SharedHttpTtsLoginUiDialog
 import io.github.marckuku.listentime.shared.book.SharedHttpTtsRefreshSummary
+import io.github.marckuku.listentime.shared.book.SharedHttpTtsSpeakerEmotionDialog
 import io.github.marckuku.listentime.shared.book.SharedVoiceSlotPickerDialog
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
@@ -901,10 +906,11 @@ internal fun SharedBookTtsSubPage(
     }
 
     if (showImportDialog) {
-        HttpTtsImportDialog(
+        SharedHttpTtsImportDialog(
             onDismiss = { showImportDialog = false },
             onImportText = { raw ->
                 val res = graph.books.importHttpTtsFromText(raw)
+                narration?.onHttpTtsConfigChanged()
                 scope.launch {
                     statusBanner = if (res.totalImported > 0) {
                         getString(Res.string.book_tts_http_import_done, res.totalImported, res.added, res.updated)
@@ -919,6 +925,7 @@ internal fun SharedBookTtsSubPage(
                     val res = graph.books.importHttpTtsFromUrl(url)
                     statusBanner = res.fold(
                         onSuccess = { outcome ->
+                            narration?.onHttpTtsConfigChanged()
                             if (outcome.totalImported > 0) {
                                 getString(Res.string.book_tts_http_import_done, outcome.totalImported, outcome.added, outcome.updated)
                             } else {
@@ -937,7 +944,7 @@ internal fun SharedBookTtsSubPage(
     }
 
     editingSource?.let { initial ->
-        HttpTtsEditDialog(
+        SharedHttpTtsEditDialog(
             initial = initial,
             isNew = creatingNewSource,
             onDismiss = { editingSource = null },
@@ -951,11 +958,10 @@ internal fun SharedBookTtsSubPage(
 
     speakerPickerSource?.let { src ->
         val freshSrc = httpSources.firstOrNull { it.id == src.id } ?: src
-        HttpTtsSpeakerPickerDialog(
+        SharedHttpTtsSpeakerEmotionDialog(
             source = freshSrc,
             configVersion = configVersion,
             narration = narration,
-            sampleText = sampleText,
             onSelectSpeaker = { toneId ->
                 graph.books.selectHttpTtsSpeaker(freshSrc, toneId)
                 narration?.onHttpTtsConfigChanged()
@@ -973,59 +979,27 @@ internal fun SharedBookTtsSubPage(
 
     deletingSource?.let { target ->
         val usedByMultiRole = remember(target.id) { graph.books.isHttpTtsSourceUsedByMultiRole(target.id) }
-        XmAlertDialog(
-            onDismissRequest = { deletingSource = null },
-            title = { Text(stringResource(Res.string.purify_delete)) },
-            text = {
-                Text(
-                    stringResource(
-                        if (usedByMultiRole) Res.string.book_tts_http_delete_used_confirm else Res.string.book_tts_http_delete_confirm,
-                        target.name,
-                    ),
-                )
+        SharedHttpTtsDeleteDialog(
+            sourceName = target.name,
+            usedByMultiRole = usedByMultiRole,
+            onConfirm = {
+                graph.books.deleteHttpTtsSource(target.id)
+                narration?.onHttpTtsConfigChanged()
+                deletingSource = null
             },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    onClick = { deletingSource = null },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.purify_delete),
-                    primary = true,
-                    onClick = {
-                        graph.books.deleteHttpTtsSource(target.id)
-                        narration?.onHttpTtsConfigChanged()
-                        deletingSource = null
-                    },
-                )
-            },
+            onDismiss = { deletingSource = null },
         )
     }
 
     if (showClearAllDialog) {
-        XmAlertDialog(
-            onDismissRequest = { showClearAllDialog = false },
-            title = { Text(stringResource(Res.string.book_tts_http_clear_all)) },
-            text = { Text(stringResource(Res.string.book_tts_http_clear_confirm, httpSources.size)) },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    onClick = { showClearAllDialog = false },
-                )
+        SharedHttpTtsClearAllDialog(
+            count = httpSources.size,
+            onConfirm = {
+                graph.books.clearHttpTtsSources()
+                narration?.onHttpTtsConfigChanged()
+                showClearAllDialog = false
             },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_clear),
-                    primary = true,
-                    onClick = {
-                        graph.books.clearHttpTtsSources()
-                        narration?.onHttpTtsConfigChanged()
-                        showClearAllDialog = false
-                    },
-                )
-            },
+            onDismiss = { showClearAllDialog = false },
         )
     }
 
@@ -1157,368 +1131,6 @@ private fun SystemVoiceSelectableRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HttpTtsImportDialog(
-    onDismiss: () -> Unit,
-    onImportText: (String) -> Unit,
-    onImportUrl: (String, () -> Unit) -> Unit,
-) {
-    var mode by rememberSaveable { mutableStateOf(0) } // 0 = URL, 1 = Paste JSON
-    var urlText by rememberSaveable { mutableStateOf("") }
-    var rawJson by rememberSaveable { mutableStateOf("") }
-    var importing by remember { mutableStateOf(false) }
-
-    XmAlertDialog(
-        onDismissRequest = { if (!importing) onDismiss() },
-        title = { Text(stringResource(Res.string.book_tts_import)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SharedSlidingSegments(
-                    labels = listOf(
-                        stringResource(Res.string.book_sources_import_url),
-                        stringResource(Res.string.book_sources_import_paste),
-                    ),
-                    selected = mode,
-                    onSelect = { if (!importing) mode = it },
-                )
-                if (mode == 0) {
-                    SharedXmTextField(
-                        value = urlText,
-                        onValueChange = { urlText = it },
-                        label = stringResource(Res.string.book_tts_http_import_url_label),
-                        placeholder = stringResource(Res.string.book_tts_http_import_url_hint),
-                        leadingIcon = SharedIcons.Outlined.Link,
-                        imeAction = ImeAction.Done,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    SharedXmTextField(
-                        value = rawJson,
-                        onValueChange = { rawJson = it },
-                        placeholder = stringResource(Res.string.book_tts_http_import_paste_hint),
-                        minLines = 4,
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        dismissButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_cancel),
-                enabled = !importing,
-                onClick = onDismiss,
-            )
-        },
-        confirmButton = {
-            val canConfirm = !importing && if (mode == 0) urlText.isNotBlank() else rawJson.isNotBlank()
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_confirm),
-                primary = true,
-                enabled = canConfirm,
-                onClick = {
-                    if (mode == 0) {
-                        importing = true
-                        onImportUrl(urlText.trim()) { importing = false }
-                    } else {
-                        onImportText(rawJson)
-                    }
-                },
-            )
-        },
-    )
-}
-
-@Composable
-private fun HttpTtsEditDialog(
-    initial: HttpTtsSource,
-    isNew: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (HttpTtsSource) -> Unit,
-) {
-    var name by remember(initial) { mutableStateOf(initial.name) }
-    var url by remember(initial) { mutableStateOf(initial.url) }
-    var contentType by remember(initial) { mutableStateOf(initial.contentType.orEmpty()) }
-    var header by remember(initial) { mutableStateOf(initial.header.orEmpty()) }
-    var concurrentRate by remember(initial) { mutableStateOf(initial.concurrentRate.orEmpty()) }
-    var importUrl by remember(initial) { mutableStateOf(initial.importUrl.orEmpty()) }
-    val valid = name.isNotBlank() && url.isNotBlank()
-
-    XmAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (isNew) Res.string.book_tts_http_new else Res.string.book_tts_http_edit)) },
-        text = {
-            Column(
-                modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SharedXmTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = stringResource(Res.string.book_tts_http_name_label),
-                    placeholder = stringResource(Res.string.book_tts_http_name_hint),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SharedXmTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = stringResource(Res.string.book_tts_http_url_label),
-                    placeholder = stringResource(Res.string.book_tts_http_url_hint),
-                    minLines = 2,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SharedXmTextField(
-                    value = contentType,
-                    onValueChange = { contentType = it },
-                    label = stringResource(Res.string.book_tts_http_content_type_label),
-                    placeholder = stringResource(Res.string.book_tts_http_content_type_hint),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SharedXmTextField(
-                    value = header,
-                    onValueChange = { header = it },
-                    label = stringResource(Res.string.book_tts_http_header_label),
-                    placeholder = stringResource(Res.string.book_tts_http_header_hint),
-                    minLines = 1,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SharedXmTextField(
-                    value = concurrentRate,
-                    onValueChange = { concurrentRate = it },
-                    label = stringResource(Res.string.book_tts_http_rate_label),
-                    placeholder = stringResource(Res.string.book_tts_http_rate_hint),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SharedXmTextField(
-                    value = importUrl,
-                    onValueChange = { importUrl = it },
-                    label = stringResource(Res.string.book_tts_http_import_url_label),
-                    placeholder = stringResource(Res.string.book_tts_http_import_url_optional_hint),
-                    imeAction = ImeAction.Done,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        dismissButton = {
-            SharedSettingsPillButton(label = stringResource(Res.string.action_cancel), onClick = onDismiss)
-        },
-        confirmButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_confirm),
-                primary = true,
-                enabled = valid,
-                onClick = {
-                    onSave(
-                        initial.copy(
-                            name = name.trim(),
-                            url = url.trim(),
-                            contentType = contentType.trim().takeIf { it.isNotEmpty() },
-                            header = header.trim().takeIf { it.isNotEmpty() },
-                            concurrentRate = concurrentRate.trim().ifEmpty { "0" },
-                            importUrl = importUrl.trim().takeIf { it.isNotEmpty() },
-                        ),
-                    )
-                },
-            )
-        },
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HttpTtsSpeakerPickerDialog(
-    source: HttpTtsSource,
-    configVersion: Int,
-    narration: SharedBookNarrationCoordinator?,
-    sampleText: String,
-    onSelectSpeaker: (String?) -> Unit,
-    onSelectEmotion: (String?) -> Unit,
-    onPreviewError: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val groups = remember(source) {
-        source.speakers.mapNotNull { it.groupName?.takeIf { g -> g.isNotBlank() } }.distinct()
-    }
-    var selectedGroup by remember(source.id) { mutableStateOf<String?>(null) }
-    var query by remember(source.id) { mutableStateOf("") }
-    val activeSpeaker = remember(source, configVersion) { source.activeSpeaker() }
-    val activeEmotion = remember(source, configVersion) { source.activeEmotion() }
-    val narrationState = narration?.state?.collectAsState()?.value
-
-    val visibleSpeakers = remember(source.speakers, selectedGroup, query) {
-        val q = query.trim()
-        source.speakers.filter { sp ->
-            (selectedGroup == null || sp.groupName == selectedGroup) &&
-                (q.isEmpty() || sp.speakerName.contains(q, ignoreCase = true) || sp.tags.any { it.contains(q, ignoreCase = true) })
-        }
-    }
-
-    XmAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(source.name) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (source.emotions.isNotEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.book_tts_http_emotion_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TtsSelectChip(
-                            label = stringResource(Res.string.book_tts_http_emotion_default),
-                            selected = activeEmotion == null,
-                            onClick = { onSelectEmotion(null) },
-                        )
-                        source.emotions.forEach { emo ->
-                            TtsSelectChip(
-                                label = emo.emotionName,
-                                selected = activeEmotion?.emotionTag == emo.emotionTag,
-                                onClick = { onSelectEmotion(emo.emotionTag) },
-                            )
-                        }
-                    }
-                }
-
-                if (source.speakers.size > 6) {
-                    SharedXmTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(Res.string.book_tts_search_voice),
-                        leadingIcon = SharedIcons.Outlined.Search,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                if (groups.size > 1) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TtsSelectChip(
-                            label = stringResource(Res.string.book_tts_http_speaker_all),
-                            selected = selectedGroup == null,
-                            onClick = { selectedGroup = null },
-                        )
-                        groups.forEach { grp ->
-                            TtsSelectChip(
-                                label = grp,
-                                selected = selectedGroup == grp,
-                                onClick = { selectedGroup = grp },
-                            )
-                        }
-                    }
-                }
-
-                visibleSpeakers.forEach { sp ->
-                    val selected = activeSpeaker?.toneID == sp.toneID
-                    val key = "http:${source.id}:${sp.toneID}"
-                    val previewing = narrationState?.previewing == true && narrationState.previewKey == key
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        else MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .sharedQuietClickable { onSelectSpeaker(sp.toneID) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = sp.speakerName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                )
-                                val meta = (listOfNotNull(sp.groupName) + sp.tags).joinToString(" · ") // ui-text: data
-                                if (meta.isNotBlank()) {
-                                    Text(
-                                        text = meta,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            if (narration != null) {
-                                IconButton(
-                                    onClick = {
-                                        narration.previewHttpTts(
-                                            source = source,
-                                            sampleText = sampleText,
-                                            speaker = sp,
-                                            emotion = activeEmotion,
-                                            onError = onPreviewError,
-                                        )
-                                    },
-                                    modifier = Modifier.size(30.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                        contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
-                                        tint = if (previewing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                            }
-                            if (selected) {
-                                Icon(
-                                    SharedIcons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_close),
-                primary = true,
-                onClick = onDismiss,
-            )
-        },
-    )
-}
-
-@Composable
-private fun TtsSelectChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
-        modifier = Modifier.sharedQuietClickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        )
     }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.marckuku.listentime.shared.ui.SharedThinSlider
@@ -79,6 +80,17 @@ import io.github.marckuku.listentime.shared.generated.resources.about_notice_not
 import io.github.marckuku.listentime.shared.generated.resources.about_project_page
 import io.github.marckuku.listentime.shared.generated.resources.about_summary
 import io.github.marckuku.listentime.shared.generated.resources.about_version
+import io.github.marckuku.listentime.shared.generated.resources.about_update_available
+import io.github.marckuku.listentime.shared.generated.resources.about_update_auto
+import io.github.marckuku.listentime.shared.generated.resources.about_update_auto_hint
+import io.github.marckuku.listentime.shared.generated.resources.about_update_check
+import io.github.marckuku.listentime.shared.generated.resources.about_update_checking
+import io.github.marckuku.listentime.shared.generated.resources.about_update_failed
+import io.github.marckuku.listentime.shared.generated.resources.about_update_ignored
+import io.github.marckuku.listentime.shared.generated.resources.about_update_latest
+import io.github.marckuku.listentime.shared.generated.resources.about_update_restore
+import io.github.marckuku.listentime.shared.generated.resources.settings_updates
+import io.github.marckuku.listentime.shared.generated.resources.update_open_page
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
@@ -916,6 +928,10 @@ private fun SharedTextSizeDialog(
 fun SharedAboutPanel(
     versionName: String,
     onOpenUrl: ((String) -> Unit)? = null,
+    updateState: SharedUpdateState? = null,
+    onCheckUpdates: (() -> Unit)? = null,
+    onSetAutoCheck: ((Boolean) -> Unit)? = null,
+    onRestoreIgnoredUpdate: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val animate = rememberPlatformAnimationsEnabled()
@@ -1001,10 +1017,85 @@ fun SharedAboutPanel(
                         }
                     }
                 }
+                if (updateState != null && onCheckUpdates != null && onSetAutoCheck != null) {
+                    SharedSplicedSettingsGroup(label = stringResource(Res.string.settings_updates)) {
+                        item { shape ->
+                            val supporting = when {
+                                updateState.checking -> stringResource(Res.string.about_update_checking)
+                                updateState.result == SharedUpdateResult.Available && updateState.releaseVersion != null ->
+                                    stringResource(Res.string.about_update_available, updateState.releaseVersion)
+                                updateState.result == SharedUpdateResult.Latest -> stringResource(Res.string.about_update_latest)
+                                updateState.result == SharedUpdateResult.Failed -> stringResource(Res.string.about_update_failed)
+                                else -> null
+                            }
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Refresh,
+                                tone = SharedSettingsTone.Amber,
+                                title = stringResource(Res.string.about_update_check),
+                                supporting = supporting,
+                                enabled = !updateState.checking,
+                                onClick = onCheckUpdates,
+                                trailing = if (updateState.checking) {
+                                    { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                                } else null,
+                            )
+                        }
+                        item { shape ->
+                            SharedSplicedSettingsRow(
+                                shape = shape,
+                                icon = SharedIcons.Outlined.Sync,
+                                tone = SharedSettingsTone.Neutral,
+                                title = stringResource(Res.string.about_update_auto),
+                                supporting = stringResource(Res.string.about_update_auto_hint),
+                                checked = updateState.autoCheck,
+                                onClick = { onSetAutoCheck(!updateState.autoCheck) },
+                                trailing = {
+                                    SharedXmSwitch(checked = updateState.autoCheck, onCheckedChange = null)
+                                },
+                            )
+                        }
+                        updateState.ignored?.let { tag ->
+                            item { shape ->
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    icon = SharedIcons.Outlined.Cancel,
+                                    tone = SharedSettingsTone.Neutral,
+                                    title = stringResource(Res.string.about_update_ignored, tag),
+                                    supporting = stringResource(Res.string.about_update_restore),
+                                    onClick = onRestoreIgnoredUpdate,
+                                )
+                            }
+                        }
+                        if (updateState.result == SharedUpdateResult.Failed || updateState.releaseTag != null) {
+                            item { shape ->
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    icon = SharedIcons.Outlined.Link,
+                                    tone = SharedSettingsTone.Neutral,
+                                    title = stringResource(Res.string.update_open_page),
+                                    showChevron = true,
+                                    onClick = { onOpenUrl?.invoke("https://github.com/marckuku/listen-time/releases") },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+enum class SharedUpdateResult { Available, Latest, Failed }
+
+data class SharedUpdateState(
+    val autoCheck: Boolean,
+    val ignored: String?,
+    val checking: Boolean,
+    val result: SharedUpdateResult?,
+    val releaseTag: String?,
+    val releaseVersion: String?,
+)
 
 @Composable
 private fun SharedLicensesSubPage(onBack: () -> Unit) {

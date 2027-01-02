@@ -1,11 +1,22 @@
 package io.github.marckuku.listentime.shared.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,11 +24,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -29,16 +42,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.ai.AiConfig
 import io.github.marckuku.listentime.core.ai.AiProviderType
 import io.github.marckuku.listentime.core.ai.AiThinkingOffMode
 import io.github.marckuku.listentime.core.book.narration.ExtraVoiceMode
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
@@ -109,18 +127,26 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_u
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_empty_summary
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_summary
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_title
+import io.github.marckuku.listentime.shared.generated.resources.purify_save
 import io.github.marckuku.listentime.shared.generated.resources.settings_ai_service
 import io.github.marckuku.listentime.shared.ui.SharedChoiceOption
+import io.github.marckuku.listentime.shared.ui.SharedDialogCircleButton
+import io.github.marckuku.listentime.shared.ui.SharedDialogFooter
+import io.github.marckuku.listentime.shared.ui.SharedDialogHeader
+import io.github.marckuku.listentime.shared.ui.SharedDialogRadioDot
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
+import io.github.marckuku.listentime.shared.ui.SharedFloatingDialog
 import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceDialog
-import io.github.marckuku.listentime.shared.ui.SharedSettingsChoiceRow
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsGroup
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.isWideDesktopModal
+import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
@@ -150,9 +176,8 @@ fun sharedAiSummaryText(config: AiConfig): String = when {
 }
 
 /**
- * Shared Smart Service (AI) settings panel matching Android `AiSettingsScreen`:
- * OpenAI/Anthropic provider selection, Base URL, API key masking, model fetching & picker,
- * thinking suppression controls, live connection test with latency, and feature toggles.
+ * Shared Smart Service (AI) settings panel matching Android `AiSettingsScreen` 1:1,
+ * with wide landscape-native desktop modals for Model Picker and Thinking configuration.
  */
 @Composable
 fun SharedAiSettingsPanel(
@@ -250,12 +275,15 @@ fun SharedAiSettingsPanel(
             if (!sameTarget) return@launch
             res.fold(
                 onSuccess = { outcome ->
+                    testError = null
                     lastTestThinking = outcome.thinkingDetected
                     lastTestReasoningTokens = outcome.reasoningTokens
                     graph.aiSettings.update { it.copy(lastTestLatencyMs = outcome.latencyMs) }
                 },
                 onFailure = { err ->
-                    testError = err.message ?: ""
+                    testError = err.message?.trim()?.take(80).orEmpty()
+                    lastTestThinking = null
+                    lastTestReasoningTokens = null
                     graph.aiSettings.update { it.copy(lastTestLatencyMs = null) }
                 },
             )
@@ -300,10 +328,10 @@ fun SharedAiSettingsPanel(
             item { shape ->
                 SharedSplicedSettingsRow(
                     shape = shape,
-                    icon = SharedIcons.Outlined.Tune,
+                    icon = SharedIcons.Outlined.CloudUpload,
                     tone = SharedSettingsTone.Neutral,
                     title = stringResource(Res.string.ai_provider_title),
-                    endValue = stringResource(config.provider.labelRes()),
+                    supporting = stringResource(config.provider.labelRes()),
                     showDropdownCaret = true,
                     onClick = { showProviderDialog = true },
                 )
@@ -322,8 +350,8 @@ fun SharedAiSettingsPanel(
             item { shape ->
                 SharedSplicedSettingsRow(
                     shape = shape,
-                    icon = SharedIcons.Outlined.VisibilityOff,
-                    tone = SharedSettingsTone.Neutral,
+                    icon = SharedIcons.Outlined.Key,
+                    tone = SharedSettingsTone.Amber,
                     title = stringResource(Res.string.ai_api_key_title),
                     supporting = maskedKey ?: stringResource(
                         if (config.requiresApiKey) Res.string.ai_field_unset else Res.string.ai_api_key_optional,
@@ -335,8 +363,8 @@ fun SharedAiSettingsPanel(
             item { shape ->
                 SharedSplicedSettingsRow(
                     shape = shape,
-                    icon = SharedIcons.Outlined.Extension,
-                    tone = SharedSettingsTone.Book,
+                    icon = SharedIcons.Outlined.Tune,
+                    tone = SharedSettingsTone.Neutral,
                     title = stringResource(Res.string.ai_model_title),
                     supporting = config.effectiveModel.ifBlank { stringResource(Res.string.ai_field_unset) },
                     showChevron = true,
@@ -351,8 +379,8 @@ fun SharedAiSettingsPanel(
                 }
                 SharedSplicedSettingsRow(
                     shape = shape,
-                    icon = SharedIcons.Outlined.Speed,
-                    tone = SharedSettingsTone.Neutral,
+                    icon = SharedIcons.Outlined.AutoAwesome,
+                    tone = SharedSettingsTone.Book,
                     title = stringResource(Res.string.ai_thinking_title),
                     supporting = thinkingSummary,
                     showChevron = true,
@@ -362,13 +390,13 @@ fun SharedAiSettingsPanel(
             item { shape ->
                 val statusTone = when {
                     testError != null -> SharedSettingsTone.Danger
-                    stillThinkingWarning -> SharedSettingsTone.Book
+                    stillThinkingWarning -> SharedSettingsTone.Amber
                     config.hasValidConnection && config.lastTestLatencyMs != null -> SharedSettingsTone.Listen
                     else -> SharedSettingsTone.Neutral
                 }
                 SharedSplicedSettingsRow(
                     shape = shape,
-                    icon = SharedIcons.Outlined.Sync,
+                    icon = if (testError != null) SharedIcons.Outlined.ErrorOutline else SharedIcons.Outlined.CloudUpload,
                     tone = statusTone,
                     title = stringResource(Res.string.ai_status_title),
                     supporting = connSupporting,
@@ -377,7 +405,9 @@ fun SharedAiSettingsPanel(
                     onClick = if (config.hasValidConnection && !testing) ::triggerConnectionTest else null,
                     trailing = {
                         if (testing) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            }
                         } else {
                             SharedSettingsPillButton(
                                 label = stringResource(Res.string.ai_action_test),
@@ -425,7 +455,7 @@ fun SharedAiSettingsPanel(
                 SharedSplicedSettingsRow(
                     shape = shape,
                     icon = SharedIcons.Outlined.AutoAwesome,
-                    tone = SharedSettingsTone.Book,
+                    tone = SharedSettingsTone.Amber,
                     title = stringResource(Res.string.ai_purify_feature_title),
                     supporting = stringResource(Res.string.ai_purify_feature_hint),
                     checked = config.smartPurifyEnabled,
@@ -463,17 +493,19 @@ fun SharedAiSettingsPanel(
             val trimmed = draft.trim()
             resetTestFeedback()
             graph.aiClient.clearThinkingCache()
-            graph.aiSettings.update {
-                if (trimmed != it.baseUrl) {
-                    it.copy(baseUrl = trimmed, cachedModels = emptyList(), lastTestLatencyMs = null)
-                } else {
-                    it
-                }
+            graph.aiSettings.update { cur ->
+                val changed = trimmed != cur.baseUrl.trim()
+                cur.copy(
+                    baseUrl = trimmed,
+                    cachedModels = if (changed) emptyList() else cur.cachedModels,
+                    lastTestLatencyMs = if (changed) null else cur.lastTestLatencyMs,
+                )
             }
             showUrlDialog = false
         }
         XmAlertDialog(
             onDismissRequest = { showUrlDialog = false },
+            maxWidth = 460.dp,
             title = { Text(stringResource(Res.string.ai_base_url_title)) },
             text = {
                 SharedXmTextField(
@@ -495,7 +527,7 @@ fun SharedAiSettingsPanel(
             },
             confirmButton = {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
+                    label = stringResource(Res.string.purify_save),
                     primary = true,
                     onClick = ::saveUrl,
                 )
@@ -506,13 +538,27 @@ fun SharedAiSettingsPanel(
     if (showKeyDialog) {
         var draft by remember(config.apiKey) { mutableStateOf(config.apiKey) }
         var reveal by remember { mutableStateOf(false) }
+        fun saveKey() {
+            val trimmed = draft.trim()
+            resetTestFeedback()
+            graph.aiSettings.update { cur ->
+                val changed = trimmed != cur.apiKey.trim()
+                cur.copy(
+                    apiKey = trimmed,
+                    lastTestLatencyMs = if (changed) null else cur.lastTestLatencyMs,
+                )
+            }
+            showKeyDialog = false
+        }
         XmAlertDialog(
             onDismissRequest = { showKeyDialog = false },
+            maxWidth = 460.dp,
             title = { Text(stringResource(Res.string.ai_api_key_title)) },
             text = {
                 SharedXmTextField(
                     value = draft,
                     onValueChange = { draft = it },
+                    label = stringResource(config.provider.labelRes()),
                     placeholder = stringResource(Res.string.ai_api_key_placeholder),
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -524,11 +570,7 @@ fun SharedAiSettingsPanel(
                         }
                     },
                     imeAction = ImeAction.Done,
-                    onImeAction = {
-                        resetTestFeedback()
-                        graph.aiSettings.update { it.copy(apiKey = draft.trim(), lastTestLatencyMs = null) }
-                        showKeyDialog = false
-                    },
+                    onImeAction = ::saveKey,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -541,225 +583,491 @@ fun SharedAiSettingsPanel(
             },
             confirmButton = {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
+                    label = stringResource(Res.string.purify_save),
                     primary = true,
-                    onClick = {
-                        resetTestFeedback()
-                        graph.aiSettings.update { it.copy(apiKey = draft.trim(), lastTestLatencyMs = null) }
-                        showKeyDialog = false
-                    },
+                    onClick = ::saveKey,
                 )
             },
         )
     }
 
     if (showModelDialog) {
-        var draft by remember(config.model) { mutableStateOf(config.model) }
-        var fetching by remember { mutableStateOf(false) }
-        var fetchHint by remember { mutableStateOf<String?>(null) }
-        val filtered = remember(config.cachedModels, draft) {
-            val q = draft.trim()
-            if (q.isEmpty()) config.cachedModels
-            else config.cachedModels.filter { it.contains(q, ignoreCase = true) }
-        }
-        XmAlertDialog(
-            onDismissRequest = { showModelDialog = false },
-            title = { Text(stringResource(Res.string.ai_model_picker_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        SharedXmTextField(
-                            value = draft,
-                            onValueChange = { draft = it },
-                            placeholder = stringResource(Res.string.ai_model_input_placeholder),
-                            size = SharedFieldSize.Compact,
-                            imeAction = ImeAction.Done,
-                            onImeAction = {
-                                resetTestFeedback()
-                                graph.aiClient.clearThinkingCache()
-                                graph.aiSettings.update { it.copy(model = draft.trim(), lastTestLatencyMs = null) }
-                                showModelDialog = false
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SharedInlineActionButton(
-                            label = stringResource(Res.string.ai_action_fetch_models),
-                            size = SharedFieldSize.Compact,
-                            primary = false,
-                            enabled = config.effectiveBaseUrl.isNotBlank() && !fetching,
-                            onClick = {
-                                scope.launch {
-                                    fetching = true
-                                    fetchHint = null
-                                    val res = graph.aiClient.listModels()
-                                    fetching = false
-                                    res.fold(
-                                        onSuccess = { list ->
-                                            graph.aiSettings.update { it.copy(cachedModels = list) }
-                                            fetchHint = if (list.isEmpty()) {
-                                                getString(Res.string.ai_models_empty)
-                                            } else {
-                                                getString(Res.string.ai_models_fetched_count, list.size)
-                                            }
-                                        },
-                                        onFailure = { err ->
-                                            val msg = err.message.orEmpty().trim()
-                                            fetchHint = if (msg.isNotEmpty()) {
-                                                getString(Res.string.ai_models_fetch_failed_detail, msg)
-                                            } else {
-                                                getString(Res.string.ai_models_fetch_failed)
-                                            }
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                    }
-                    if (!fetchHint.isNullOrBlank()) {
-                        Text(
-                            text = fetchHint.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (filtered.isNotEmpty()) {
-                        val modelsListState = rememberLazyListState()
-                        LazyColumn(
-                            state = modelsListState,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).xmVerticalScrollbar(modelsListState),
-                            contentPadding = PaddingValues(end = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            items(filtered, key = { it }) { modelId ->
-                                SharedSettingsChoiceRow(
-                                    label = modelId,
-                                    selected = draft.trim() == modelId,
-                                    onClick = { draft = modelId },
-                                )
-                            }
-                        }
-                    }
+        SharedAiModelPickerModal(
+            config = config,
+            onFetchModels = { graph.aiClient.listModels(config) },
+            onSaveModels = { models -> graph.aiSettings.update { it.copy(cachedModels = models) } },
+            onSelect = { model ->
+                val trimmed = model.trim()
+                resetTestFeedback()
+                graph.aiClient.clearThinkingCache()
+                graph.aiSettings.update { cur ->
+                    val changed = trimmed != cur.model.trim()
+                    cur.copy(
+                        model = trimmed,
+                        lastTestLatencyMs = if (changed) null else cur.lastTestLatencyMs,
+                    )
                 }
+                showModelDialog = false
             },
-            dismissButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
-                    neutral = true,
-                    onClick = { showModelDialog = false },
-                )
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
-                    onClick = {
-                        resetTestFeedback()
-                        graph.aiClient.clearThinkingCache()
-                        graph.aiSettings.update { it.copy(model = draft.trim(), lastTestLatencyMs = null) }
-                        showModelDialog = false
-                    },
-                )
-            },
+            onDismiss = { showModelDialog = false },
         )
     }
 
     if (showThinkingDialog) {
-        var thinkingOn by remember(config.thinkingEnabled) { mutableStateOf(config.thinkingEnabled) }
-        var offMode by remember(config.effectiveThinkingOffMode) { mutableStateOf(config.effectiveThinkingOffMode) }
-        var customJson by remember(config.thinkingCustomJson) { mutableStateOf(config.thinkingCustomJson) }
-        val supportedModes = remember(config.provider) {
-            AiThinkingOffMode.entries.filter { it.isSupportedBy(config.provider) }
-        }
-        val customValid = offMode != AiThinkingOffMode.Custom ||
-            (customJson.isNotBlank() && AiConfig.parseCustomThinkingJson(customJson) != null)
+        SharedAiThinkingModal(
+            config = config,
+            onSave = { thinkingOn, offMode, customJson ->
+                resetTestFeedback()
+                graph.aiClient.clearThinkingCache()
+                graph.aiSettings.update { cur ->
+                    cur.copy(
+                        thinkingEnabled = thinkingOn,
+                        thinkingOffMode = offMode,
+                        thinkingCustomJson = customJson.trim(),
+                        lastTestLatencyMs = null,
+                    )
+                }
+                showThinkingDialog = false
+            },
+            onDismiss = { showThinkingDialog = false },
+        )
+    }
+}
 
-        XmAlertDialog(
-            onDismissRequest = { showThinkingDialog = false },
-            title = { Text(stringResource(Res.string.ai_thinking_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+/**
+ * Wide landscape-native Model Picker modal aligned 1:1 with Android `AiModelPickerSheet`:
+ * Refresh icon button in header, input + aligned Confirm button on one clean row,
+ * centered fetch button when empty, and 2-column selectable model grid on desktop.
+ */
+@Composable
+private fun SharedAiModelPickerModal(
+    config: AiConfig,
+    onFetchModels: suspend () -> Result<List<String>>,
+    onSaveModels: (List<String>) -> Unit,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val wide = isWideDesktopModal()
+
+    var input by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+
+    val cachedModels = config.cachedModels
+    val visibleModels = remember(cachedModels, input) {
+        val q = input.trim()
+        if (q.isEmpty()) cachedModels
+        else cachedModels.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    fun refreshModels() {
+        if (loading || config.effectiveBaseUrl.isBlank()) return
+        loading = true
+        statusText = null
+        statusIsError = false
+        scope.launch {
+            val res = onFetchModels()
+            loading = false
+            res.fold(
+                onSuccess = { list ->
+                    onSaveModels(list)
+                    statusIsError = false
+                    statusText = if (list.isEmpty()) {
+                        getString(Res.string.ai_models_empty)
+                    } else {
+                        getString(Res.string.ai_models_fetched_count, list.size)
+                    }
+                },
+                onFailure = { err ->
+                    val detail = err.message?.trim()?.take(80).orEmpty()
+                    statusIsError = true
+                    statusText = if (detail.isNotEmpty()) {
+                        getString(Res.string.ai_models_fetch_failed_detail, detail)
+                    } else {
+                        getString(Res.string.ai_models_fetch_failed)
+                    }
+                },
+            )
+        }
+    }
+
+    SharedFloatingDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 580.dp,
+        maxHeight = 560.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = stringResource(Res.string.ai_model_picker_title),
+            supporting = config.effectiveModel.takeIf { it.isNotBlank() },
+            onDismiss = onDismiss,
+            actions = {
+                SharedDialogCircleButton(
+                    icon = SharedIcons.Outlined.Refresh,
+                    contentDescription = stringResource(Res.string.ai_action_fetch_models),
+                    enabled = config.effectiveBaseUrl.isNotBlank(),
+                    busy = loading,
+                    onClick = ::refreshModels,
+                )
+            },
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SharedXmTextField(
+                value = input,
+                onValueChange = { input = it },
+                placeholder = stringResource(Res.string.ai_model_input_placeholder),
+                size = SharedFieldSize.Compact,
+                imeAction = ImeAction.Done,
+                onImeAction = { if (input.isNotBlank()) onSelect(input) },
+                modifier = Modifier.weight(1f),
+            )
+            SharedInlineActionButton(
+                label = stringResource(Res.string.action_confirm),
+                size = SharedFieldSize.Compact,
+                primary = true,
+                enabled = input.isNotBlank(),
+                onClick = { onSelect(input) },
+            )
+        }
+
+        statusText?.takeIf { it.isNotBlank() }?.let { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (statusIsError) scheme.error else scheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (cachedModels.isEmpty() && config.effectiveBaseUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.ai_action_fetch_models),
+                    enabled = !loading,
+                    onClick = ::refreshModels,
+                )
+            }
+        } else if (visibleModels.isNotEmpty()) {
+            val listState = rememberLazyListState()
+            val rows = remember(visibleModels, wide) {
+                if (wide) visibleModels.chunked(2) else visibleModels.map { listOf(it) }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(max = 360.dp)
+                    .xmVerticalScrollbar(listState),
+                contentPadding = PaddingValues(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(rows, key = { pair -> pair.joinToString("\u0000") }) { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = stringResource(Res.string.ai_thinking_title),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = stringResource(Res.string.ai_thinking_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        rowItems.forEach { modelId ->
+                            val selected = modelId == config.effectiveModel
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .sharedQuietClickable(role = Role.RadioButton) { onSelect(modelId) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) scheme.primaryContainer else palette.cardSurface,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
+                                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = modelId,
+                                        modifier = Modifier.weight(1f),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    SharedDialogRadioDot(selected = selected)
+                                }
+                            }
                         }
-                        SharedXmSwitch(checked = thinkingOn, onCheckedChange = { thinkingOn = it })
-                    }
-                    if (!thinkingOn) {
-                        Text(
-                            text = stringResource(Res.string.ai_thinking_off_section),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        supportedModes.forEach { mode ->
-                            SharedSettingsChoiceRow(
-                                label = stringResource(mode.labelRes()),
-                                supporting = if (mode == AiThinkingOffMode.Auto) {
-                                    stringResource(Res.string.ai_thinking_mode_auto_hint)
-                                } else null,
-                                selected = offMode == mode,
-                                onClick = { offMode = mode },
-                            )
-                        }
-                        if (offMode == AiThinkingOffMode.Custom) {
-                            SharedXmTextField(
-                                value = customJson,
-                                onValueChange = { customJson = it },
-                                label = stringResource(Res.string.ai_thinking_custom_label),
-                                placeholder = stringResource(Res.string.ai_thinking_custom_placeholder),
-                                supportingText = stringResource(
-                                    if (customValid) Res.string.ai_thinking_custom_hint else Res.string.ai_thinking_custom_invalid,
-                                ),
-                                isError = !customValid,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        if (wide && rowItems.size == 1) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-            },
-            dismissButton = {
+            }
+        }
+    }
+}
+
+/**
+ * Wide landscape-native Thinking configuration modal aligned 1:1 with Android `AiThinkingSheet`:
+ * Top toggle card, smooth animated expansion, 2-column desktop radio grid for off-modes,
+ * live-validated custom JSON editor, and pinned Cancel / Save footer.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SharedAiThinkingModal(
+    config: AiConfig,
+    onSave: (enabled: Boolean, offMode: AiThinkingOffMode, customJson: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val motion = MaterialTheme.motionScheme
+    val animations = rememberPlatformAnimationsEnabled()
+    val wide = isWideDesktopModal()
+
+    var enabled by remember(config) { mutableStateOf(config.thinkingEnabled) }
+    var offMode by remember(config) { mutableStateOf(config.effectiveThinkingOffMode) }
+    var customJson by remember(config) { mutableStateOf(config.thinkingCustomJson) }
+
+    val availableModes = remember(config.provider) {
+        AiThinkingOffMode.entries.filter { it.isSupportedBy(config.provider) }
+    }
+    val customValid = AiConfig.parseCustomThinkingJson(customJson) != null
+    val canSave = enabled || offMode != AiThinkingOffMode.Custom || customValid
+    val scrollState = rememberScrollState()
+
+    SharedFloatingDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 580.dp,
+        maxHeight = 600.dp,
+        verticalSpacing = 12.dp,
+    ) {
+        SharedDialogHeader(
+            title = stringResource(Res.string.ai_thinking_title),
+            onDismiss = onDismiss,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .xmVerticalScroll(scrollState, contentEndPadding = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .sharedQuietClickable(role = Role.Switch) { enabled = !enabled },
+                shape = RoundedCornerShape(16.dp),
+                color = palette.cardSurface,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.ai_thinking_title),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(Res.string.ai_thinking_hint),
+                            fontSize = 12.5.sp,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    SharedXmSwitch(checked = enabled, onCheckedChange = null)
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !enabled,
+                enter = if (animations) {
+                    fadeIn(motion.fastEffectsSpec()) + expandVertically(motion.defaultSpatialSpec())
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (animations) {
+                    fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
+                } else {
+                    fadeOut(snap())
+                },
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.ai_thinking_off_section),
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurfaceVariant,
+                    )
+
+                    val autoMode = availableModes.firstOrNull { it == AiThinkingOffMode.Auto }
+                    val otherModes = remember(availableModes) {
+                        availableModes.filterNot { it == AiThinkingOffMode.Auto }
+                    }
+
+                    @Composable
+                    fun ModeCard(
+                        mode: AiThinkingOffMode,
+                        subtitle: String? = null,
+                        modifier: Modifier = Modifier,
+                    ) {
+                        val selected = offMode == mode
+                        Surface(
+                            modifier = modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .sharedQuietClickable(role = Role.RadioButton) { offMode = mode },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) scheme.primaryContainer else palette.cardSurface,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp)
+                                    .padding(horizontal = 13.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(mode.labelRes()),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (subtitle != null) {
+                                        Text(
+                                            text = subtitle,
+                                            fontSize = 12.sp,
+                                            color = if (selected) {
+                                                scheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                            } else {
+                                                scheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                                SharedDialogRadioDot(selected = selected)
+                            }
+                        }
+                    }
+
+                    if (autoMode != null) {
+                        ModeCard(
+                            mode = autoMode,
+                            subtitle = stringResource(Res.string.ai_thinking_mode_auto_hint),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (wide) {
+                        otherModes.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ModeCard(
+                                    mode = pair[0],
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                                if (pair.size > 1) {
+                                    ModeCard(
+                                        mode = pair[1],
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        otherModes.forEach { mode ->
+                            ModeCard(mode = mode, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = offMode == AiThinkingOffMode.Custom,
+                        enter = if (animations) {
+                            fadeIn(motion.fastEffectsSpec()) + expandVertically(motion.defaultSpatialSpec())
+                        } else {
+                            fadeIn(snap())
+                        },
+                        exit = if (animations) {
+                            fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
+                        } else {
+                            fadeOut(snap())
+                        },
+                    ) {
+                        val showInvalid = customJson.isNotBlank() && !customValid
+                        SharedXmTextField(
+                            value = customJson,
+                            onValueChange = { customJson = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            label = stringResource(Res.string.ai_thinking_custom_label),
+                            placeholder = stringResource(Res.string.ai_thinking_custom_placeholder),
+                            supportingText = stringResource(
+                                if (showInvalid) Res.string.ai_thinking_custom_invalid else Res.string.ai_thinking_custom_hint,
+                            ),
+                            isError = showInvalid,
+                            minLines = 3,
+                            maxLines = 5,
+                        )
+                    }
+                }
+            }
+        }
+
+        SharedDialogFooter(
+            trailing = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
                     neutral = true,
-                    onClick = { showThinkingDialog = false },
+                    onClick = onDismiss,
                 )
-            },
-            confirmButton = {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
+                    label = stringResource(Res.string.purify_save),
                     primary = true,
-                    enabled = customValid,
-                    onClick = {
-                        resetTestFeedback()
-                        graph.aiClient.clearThinkingCache()
-                        graph.aiSettings.update {
-                            it.copy(
-                                thinkingEnabled = thinkingOn,
-                                thinkingOffMode = offMode,
-                                thinkingCustomJson = customJson.trim(),
-                            )
-                        }
-                        showThinkingDialog = false
-                    },
+                    enabled = canSave,
+                    onClick = { onSave(enabled, offMode, customJson) },
                 )
             },
         )

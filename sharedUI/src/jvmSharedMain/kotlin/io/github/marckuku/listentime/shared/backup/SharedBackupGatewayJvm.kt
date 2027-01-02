@@ -56,6 +56,10 @@ import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.builtins.ListSerializer
 
 private data class JvmBackupSettings(
+    val appearanceThemeMode: String? = null,
+    val appearanceSeedColor: Long? = null,
+    val appearanceOledBlack: Boolean? = null,
+    val appearanceTextScale: Float? = null,
     val musicPlayQuality: MusicQuality? = null,
     val musicDownloadQuality: MusicQuality? = null,
     val musicBrowsePrefs: SharedMusicBrowsePrefsSnapshot? = null,
@@ -113,6 +117,13 @@ private class JvmSharedBackupGateway(
         target.parentFile?.mkdirs()
 
         val settingsObj = buildJsonObject {
+            putJsonObject("appearance") {
+                put("themeMode", graph.kvFactory.open("desktop-window").getString("theme_mode", "system"))
+                val desktopPrefs = graph.kvFactory.open("desktop-window")
+                if (desktopPrefs.contains("seed_color")) put("seedColor", desktopPrefs.getLong("seed_color", 0L)) else put("seedColor", JsonNull)
+                put("oledBlack", desktopPrefs.getBoolean("oled_black", false))
+                put("textScale", desktopPrefs.getString("text_scale", "1")?.toFloatOrNull() ?: 1f)
+            }
             putJsonObject("musicQuality") {
                 put("play", graph.musicQuality.play.value.key)
                 put("download", graph.musicQuality.download.value.key)
@@ -297,6 +308,15 @@ private class JvmSharedBackupGateway(
 
             jvmDraft.settings?.let { s ->
                 s.musicPlayQuality?.let(graph.musicQuality::setPlay)
+                val desktopPrefs = graph.kvFactory.open("desktop-window")
+                if (s.appearanceThemeMode != null || s.appearanceSeedColor != null || s.appearanceOledBlack != null || s.appearanceTextScale != null) {
+                    desktopPrefs.edit {
+                        s.appearanceThemeMode?.let { putString("theme_mode", it) }
+                        if (s.appearanceSeedColor == null) remove("seed_color") else putLong("seed_color", s.appearanceSeedColor)
+                        s.appearanceOledBlack?.let { putBoolean("oled_black", it) }
+                        s.appearanceTextScale?.let { putString("text_scale", it.toString()) }
+                    }
+                }
                 s.musicDownloadQuality?.let(graph.musicQuality::setDownload)
                 s.musicBrowsePrefs?.let(graph.musicBrowsePrefs::restoreSnapshot)
                 s.episodeCacheLimit?.let { limit ->
@@ -487,6 +507,7 @@ private class JvmSharedBackupGateway(
     }
 
     private fun decodeSettings(root: JsonObject): JvmBackupSettings {
+        val appearance = root["appearance"] as? JsonObject
         val mq = root["musicQuality"] as? JsonObject
         val musicBrowsePrefs = (root["musicBrowsePrefs"] as? JsonObject)?.let { obj ->
             val scopeEl = obj["aggregateScope"]
@@ -525,6 +546,10 @@ private class JvmSharedBackupGateway(
             (root["firstContentModule"] as? JsonPrimitive)?.contentOrNull,
         )
         return JvmBackupSettings(
+            appearanceThemeMode = (appearance?.get("themeMode") as? JsonPrimitive)?.contentOrNull,
+            appearanceSeedColor = (appearance?.get("seedColor") as? JsonPrimitive)?.longOrNull,
+            appearanceOledBlack = (appearance?.get("oledBlack") as? JsonPrimitive)?.booleanOrNull,
+            appearanceTextScale = (appearance?.get("textScale") as? JsonPrimitive)?.floatOrNull,
             musicPlayQuality = mq?.str("play")?.let(MusicQuality::fromKey),
             musicDownloadQuality = mq?.str("download")?.let(MusicQuality::fromKey),
             musicBrowsePrefs = musicBrowsePrefs,

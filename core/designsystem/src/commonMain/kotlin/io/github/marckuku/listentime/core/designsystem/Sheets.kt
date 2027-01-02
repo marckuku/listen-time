@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -304,7 +306,10 @@ fun XmAlertDialog(
     textContentColor: Color = AlertDialogDefaults.textContentColor,
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     properties: DialogProperties = DialogProperties(),
+    maxWidth: Dp = 380.dp,
 ) {
+    val windowSpec = LocalWindowSpec.current
+    val resolvedMaxWidth = (windowSpec.widthDp - 48.dp).coerceIn(280.dp, maxWidth)
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.4f
     val defaultShape = AlertDialogDefaults.shape
@@ -355,7 +360,7 @@ fun XmAlertDialog(
             ) {
                 Surface(
                     modifier = modifier
-                        .widthIn(min = 280.dp, max = 380.dp)
+                        .widthIn(min = 280.dp, max = resolvedMaxWidth)
                         .fillMaxWidth()
                         .graphicsLayer {
                             val s = 0.96f + 0.04f * p
@@ -450,6 +455,122 @@ fun XmAlertDialog(
                             confirmButton()
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Landscape-native floating glass modal for rich multi-section desktop / tablet workflows
+ * (AI model picker, thinking config, transcript settings & glossary, TTS & cast managers, smart purify).
+ * Adapts smoothly to [LocalWindowSpec] so wide desktop windows use comfortable horizontal proportions
+ * without cramming content into a narrow phone-width alert box.
+ */
+@Composable
+fun XmModalDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 560.dp,
+    maxHeight: Dp = 640.dp,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
+    verticalSpacing: Dp = 12.dp,
+    containerColor: Color = Color.Unspecified,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val windowSpec = LocalWindowSpec.current
+    val resolvedMaxWidth = (windowSpec.widthDp - 48.dp).coerceIn(300.dp, maxWidth)
+    val resolvedMaxHeight = ((windowSpec.heightDp - 56.dp) * 0.94f).coerceIn(280.dp, maxHeight)
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.4f
+    val resolvedContainer = if (containerColor == Color.Unspecified) {
+        if (isDark) Color(0xFF1C1F26) else Color.White
+    } else {
+        containerColor
+    }
+    val topRim = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.94f)
+    val borderStroke = BorderStroke(
+        0.5.dp,
+        if (isDark) Color.White.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f),
+    )
+
+    val animated = rememberPlatformAnimationsEnabled()
+    val progress = remember { Animatable(if (animated) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (animated) {
+            progress.animateTo(1f, tween(durationMillis = 190, easing = FastOutSlowInEasing))
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = platformAlertDialogProperties(properties),
+    ) {
+        XmSheetTextScale {
+            val p = progress.value.coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (properties.dismissOnClickOutside) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismissRequest,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = modifier
+                        .widthIn(min = 300.dp, max = resolvedMaxWidth)
+                        .heightIn(max = resolvedMaxHeight)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val s = 0.97f + 0.03f * p
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                        }
+                        .xmShadow(XmShadowLevel.Modal, FloatingSheetShape, darkOverride = isDark)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    shape = FloatingSheetShape,
+                    color = resolvedContainer,
+                    contentColor = contentColorFor(resolvedContainer),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = borderStroke,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawWithContent {
+                                drawContent()
+                                val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                val y = 0.75.dp.toPx()
+                                drawLine(
+                                    color = topRim,
+                                    start = Offset(inset, y),
+                                    end = Offset(size.width - inset, y),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                            .padding(contentPadding),
+                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                        content = content,
+                    )
                 }
             }
         }
