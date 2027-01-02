@@ -48,8 +48,8 @@
     <string name="player_speed_scope_tag">仅当前专辑</string>
     <string name="player_speed_scope">倍速只记在本专辑上；其他专辑各用各的，没调过的按 1×播放。</string>
     <string name="player_volume">音量</string>
-    <string name="player_volume_value">%1$d%%</string>
-    <string name="player_volume_reset">恢复 100%%</string>
+    <string name="player_volume_value">%1$d%</string>
+    <string name="player_volume_reset">恢复 100%</string>
     <string name="player_volume_scope">音量记在本专辑上；手机的音量键仍决定整体大小。</string>
     <string name="player_volume_mute">全部专辑静音</string>
     <string name="player_volume_muted">已静音</string>
@@ -137,10 +137,10 @@
     <string name="appearance_oled">纯黑</string>
     <string name="appearance_oled_hint">深色主题下主背景使用纯黑</string>
     <string name="appearance_text_size">字号</string>
-    <string name="appearance_text_size_value">%1$d%%</string>
+    <string name="appearance_text_size_value">%1$d%</string>
     <string name="appearance_text_size_hint">在系统字号基础上调整，系统无障碍缩放仍然生效</string>
     <string name="appearance_text_preview">文字预览 0123456789</string>
-    <string name="appearance_text_size_reset">恢复 100%%</string>
+    <string name="appearance_text_size_reset">恢复 100%</string>
     <string name="appearance_wallpaper">壁纸取色</string>
     <string name="appearance_wallpaper_hint">系统支持时使用壁纸配色</string>
     <string name="about_app_name">Listen Time</string>
@@ -167,7 +167,7 @@
     <string name="update_accelerate">国内加速</string>
     <string name="update_download">下载更新</string>
     <string name="update_cancel">取消下载</string>
-    <string name="update_downloading">正在下载 %1$d%%</string>
+    <string name="update_downloading">正在下载 %1$d%</string>
     <string name="update_verifying">正在校验安装包…</string>
     <string name="update_ready_title">可以安装</string>
     <string name="update_ready_body">接下来打开系统安装程序。如果询问，请允许“Listen Time”安装应用。</string>
@@ -324,16 +324,16 @@
     <string name="anchor_no_matches">没有匹配的专辑</string>
     <string name="anchor_track_limit">仅可查看前 %1$d 条节目</string>
     <plurals name="episode_count">
-        <item quantity="other">%d 集</item>
+        <item quantity="other">%1$d 集</item>
     </plurals>
     <plurals name="anchor_album_count">
-        <item quantity="other">%s 张专辑</item>
+        <item quantity="other">%1$s 张专辑</item>
     </plurals>
     <plurals name="anchor_sound_count">
-        <item quantity="other">%s 个声音</item>
+        <item quantity="other">%1$s 个声音</item>
     </plurals>
     <plurals name="anchor_follower_count">
-        <item quantity="other">%s 粉丝</item>
+        <item quantity="other">%1$s 粉丝</item>
     </plurals>
     <string name="browse_all_albums">全部专辑</string>
     <string name="browse_category_all">全部</string>
@@ -344,16 +344,16 @@
     <string name="ranking_full">完整榜单</string>
     <string name="discover_mode_recommend">推荐</string>
     <string name="discover_mode_categories">分类</string>
-    <string name="category_featured">%s精选</string>
+    <string name="category_featured">%1$s精选</string>
     <string name="category_filter">筛选</string>
-    <string name="category_filter_count">筛选 · %d</string>
+    <string name="category_filter_count">筛选 · %1$d</string>
     <string name="category_filter_retry">重试筛选</string>
     <string name="filter_reset">重置</string>
     <string name="filter_apply">应用</string>
     <string name="sort_newest">最新</string>
     <string name="discover_mode_rankings">排行</string>
-    <string name="rank_plays">%s播放</string>
-    <string name="rank_score">%s分</string>
+    <string name="rank_plays">%1$s播放</string>
+    <string name="rank_score">%1$s分</string>
     <string name="album_tab_introduction">简介</string>
     <string name="album_tab_episodes">节目</string>
     <string name="album_tab_reviews">评价</string>
@@ -536,15 +536,15 @@
     <string name="music_tab_songs">单曲</string>
     <string name="music_tab_albums">专辑</string>
     <string name="music_play_all">播放全部</string>
-    <string name="music_fans">%s 粉丝</string>
+    <string name="music_fans">%1$s 粉丝</string>
     <plurals name="music_song_count">
-        <item quantity="other">%d 首</item>
+        <item quantity="other">%1$d 首</item>
     </plurals>
     <plurals name="music_search_result_count">
-        <item quantity="other">共 %d 条结果</item>
+        <item quantity="other">共 %1$d 条结果</item>
     </plurals>
     <plurals name="music_search_source_count">
-        <item quantity="other">%d 个源</item>
+        <item quantity="other">%1$d 个源</item>
     </plurals>
     <string name="music_search_all_capsule">全部 · %1$d 个源</string>
     <string name="music_search_all_title">全部（聚合）</string>
@@ -687,7 +687,7 @@
     <string name="music_play_quality">默认播放音质</string>
     <string name="music_download_quality">下载音质</string>
     <string name="downloads_queued">已加入下载</string>
-    <string name="downloads_downloading_percent">下载中 %1$d%%</string>
+    <string name="downloads_downloading_percent">下载中 %1$d%</string>
     <string name="music_source_value">来源：%1$s</string>
     <string name="music_cross_source_value">换源：%1$s</string>
     <string name="music_resolver_value">解析：%1$s</string>
@@ -851,7 +851,7 @@
     <string name="settings_speech_pack">离线语音识别包</string>
     <string name="settings_speech_pack_not_installed">未下载（约 %1$s）</string>
     <string name="settings_speech_pack_ready">已下载 · %1$s</string>
-    <string name="settings_speech_pack_downloading">下载中 · %1$d%%</string>
+    <string name="settings_speech_pack_downloading">下载中 · %1$d%</string>
     <string name="settings_speech_pack_delete">删除</string>
     <string name="settings_speech_cache">已生成文稿</string>
     <string name="settings_speech_cache_summary">%1$d 集 · %2$s</string>
@@ -1000,7 +1000,7 @@
     <string name="book_detail_toc_empty">未获取到章节目录</string>
     <string name="book_detail_view_info">查看详情</string>
     <string name="book_unread">未读</string>
-    <string name="book_progress_percent">%1$d%%</string>
+    <string name="book_progress_percent">%1$d%</string>
     <string name="book_switch_source">换源</string>
     <string name="book_switch_source_searching">正在搜索其他书源…</string>
     <string name="book_switch_source_empty">暂未找到其他可用书源</string>
@@ -1327,7 +1327,7 @@
     <string name="settings_cache_limit_dialog_hint">已用 %1$s，超出上限时自动移除最早缓存的音频。</string>
     <string name="settings_cache_limit_dialog_hint_unknown">超出上限时自动移除最早缓存的音频。</string>
     <string name="settings_cache_used_ratio">已用 %1$s / %2$s</string>
-    <string name="settings_cache_percent">%1$d%%</string>
+    <string name="settings_cache_percent">%1$d%</string>
     <string name="settings_action_clear_cache">清理缓存</string>
     <string name="settings_action_done">完成</string>
     <string name="settings_action_download">下载</string>

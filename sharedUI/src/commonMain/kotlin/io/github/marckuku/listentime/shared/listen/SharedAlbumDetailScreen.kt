@@ -1158,7 +1158,7 @@ fun SharedAlbumDetailScreen(
 private fun buildAlbumStatsLine(detail: AlbumDetail): String {
     val count = detail.album.trackCount
     return listOfNotNull(
-        detail.stats.playCount?.let { stringResource(Res.string.rank_plays, formatSharedCount(it)) },
+        detail.stats.playCount?.takeIf { it > 0L }?.let { stringResource(Res.string.rank_plays, formatSharedCount(it)) },
         if (count > 0) pluralStringResource(Res.plurals.episode_count, count, count) else null,
         stringResource(if (detail.stats.finished) Res.string.album_status_finished else Res.string.album_status_ongoing),
         if (detail.paid) stringResource(Res.string.album_paid) else null,

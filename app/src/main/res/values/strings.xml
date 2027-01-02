@@ -50,7 +50,7 @@
     <string name="player_speed_scope">Remembered for this album only. Other albums keep their own speed, and one you haven\u2019t adjusted plays at 1×.</string>
     <string name="player_volume">Volume</string>
     <string name="player_volume_value">%1$d%%</string>
-    <string name="player_volume_reset">Reset to 100%%</string>
+    <string name="player_volume_reset">Reset to 100%</string>
     <string name="player_volume_scope">Remembered for this album. Your phone\u2019s volume keys still set the overall level.</string>
     <string name="player_volume_mute">Mute all albums</string>
     <string name="player_volume_muted">Muted</string>
@@ -143,7 +143,7 @@
     <string name="appearance_text_size_value">%1$d%%</string>
     <string name="appearance_text_size_hint">Built on the system text size, so accessibility scaling still applies</string>
     <string name="appearance_text_preview">Text preview 0123456789</string>
-    <string name="appearance_text_size_reset">Reset to 100%%</string>
+    <string name="appearance_text_size_reset">Reset to 100%</string>
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
     <string name="about_app_name">Listen Time</string>

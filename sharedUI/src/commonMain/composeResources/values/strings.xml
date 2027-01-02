@@ -52,8 +52,8 @@
     <string name="player_speed_step_up" translatable="false">+%1$s</string>
     <string name="player_speed_scope">Remembered for this album only. Other albums keep their own speed, and one you haven\u2019t adjusted plays at 1×.</string>
     <string name="player_volume">Volume</string>
-    <string name="player_volume_value">%1$d%%</string>
-    <string name="player_volume_reset">Reset to 100%%</string>
+    <string name="player_volume_value">%1$d%</string>
+    <string name="player_volume_reset">Reset to 100%</string>
     <string name="player_volume_scope">Remembered for this album. Your phone\u2019s volume keys still set the overall level.</string>
     <string name="player_volume_mute">Mute all albums</string>
     <string name="player_volume_muted">Muted</string>
@@ -143,10 +143,10 @@
     <string name="appearance_oled">Pure black</string>
     <string name="appearance_oled_hint">In the dark theme, backgrounds turn black</string>
     <string name="appearance_text_size">Text size</string>
-    <string name="appearance_text_size_value">%1$d%%</string>
+    <string name="appearance_text_size_value">%1$d%</string>
     <string name="appearance_text_size_hint">Built on the system text size, so accessibility scaling still applies</string>
     <string name="appearance_text_preview">Text preview 0123456789</string>
-    <string name="appearance_text_size_reset">Reset to 100%%</string>
+    <string name="appearance_text_size_reset">Reset to 100%</string>
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
     <string name="about_app_name">Listen Time</string>
@@ -188,7 +188,7 @@
     <string name="update_accelerate">Use China mirror</string>
     <string name="update_download">Download</string>
     <string name="update_cancel">Cancel download</string>
-    <string name="update_downloading">Downloading %1$d%%</string>
+    <string name="update_downloading">Downloading %1$d%</string>
     <string name="update_verifying">Checking the package…</string>
     <string name="update_ready_title">Ready to install</string>
     <string name="update_ready_body">The system installer opens next. Allow installing apps from Listen Time when it asks.</string>
@@ -345,20 +345,20 @@
     <string name="anchor_no_matches">No albums match this search</string>
     <string name="anchor_track_limit">Only the first %1$d episodes are available.</string>
     <plurals name="episode_count">
-        <item quantity="one">%d episode</item>
-        <item quantity="other">%d episodes</item>
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
     </plurals>
     <plurals name="anchor_album_count">
-        <item quantity="one">%s album</item>
-        <item quantity="other">%s albums</item>
+        <item quantity="one">%1$s album</item>
+        <item quantity="other">%1$s albums</item>
     </plurals>
     <plurals name="anchor_sound_count">
-        <item quantity="one">%s sound</item>
-        <item quantity="other">%s sounds</item>
+        <item quantity="one">%1$s sound</item>
+        <item quantity="other">%1$s sounds</item>
     </plurals>
     <plurals name="anchor_follower_count">
-        <item quantity="one">%s follower</item>
-        <item quantity="other">%s followers</item>
+        <item quantity="one">%1$s follower</item>
+        <item quantity="other">%1$s followers</item>
     </plurals>
     <string name="browse_all_albums">All albums</string>
     <string name="browse_category_all">All</string>
@@ -369,16 +369,16 @@
     <string name="ranking_full">Full chart</string>
     <string name="discover_mode_recommend">For you</string>
     <string name="discover_mode_categories">Categories</string>
-    <string name="category_featured">%s picks</string>
+    <string name="category_featured">%1$s picks</string>
     <string name="category_filter">Filter</string>
-    <string name="category_filter_count">Filter · %d</string>
+    <string name="category_filter_count">Filter · %1$d</string>
     <string name="category_filter_retry">Retry filter</string>
     <string name="filter_reset">Reset</string>
     <string name="filter_apply">Apply</string>
     <string name="sort_newest">Newest</string>
     <string name="discover_mode_rankings">Charts</string>
-    <string name="rank_plays">%s plays</string>
-    <string name="rank_score">Rating %s</string>
+    <string name="rank_plays">%1$s plays</string>
+    <string name="rank_score">Rating %1$s</string>
     <string name="album_tab_introduction">Introduction</string>
     <string name="album_tab_episodes">Episodes</string>
     <string name="album_tab_reviews">Reviews</string>
@@ -570,18 +570,18 @@
     <string name="music_tab_songs">Songs</string>
     <string name="music_tab_albums">Albums</string>
     <string name="music_play_all">Play all</string>
-    <string name="music_fans">%s fans</string>
+    <string name="music_fans">%1$s fans</string>
     <plurals name="music_song_count">
-        <item quantity="one">%d song</item>
-        <item quantity="other">%d songs</item>
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
     </plurals>
     <plurals name="music_search_result_count">
-        <item quantity="one">%d result</item>
-        <item quantity="other">%d results</item>
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
     </plurals>
     <plurals name="music_search_source_count">
-        <item quantity="one">%d source</item>
-        <item quantity="other">%d sources</item>
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
     </plurals>
     <string name="music_search_all_capsule">All · %1$d</string>
     <string name="music_search_all_title">All (combined)</string>
@@ -726,7 +726,7 @@
     <string name="music_play_quality">Default play quality</string>
     <string name="music_download_quality">Download quality</string>
     <string name="downloads_queued">Added to downloads</string>
-    <string name="downloads_downloading_percent">Downloading %1$d%%</string>
+    <string name="downloads_downloading_percent">Downloading %1$d%</string>
     <string name="music_source_value">Source: %1$s</string>
     <string name="music_cross_source_value">Matched: %1$s</string>
     <string name="music_resolver_value">Resolver: %1$s</string>
@@ -891,7 +891,7 @@
     <string name="settings_speech_pack">Offline speech pack</string>
     <string name="settings_speech_pack_not_installed">Not downloaded (%1$s)</string>
     <string name="settings_speech_pack_ready">Downloaded · %1$s</string>
-    <string name="settings_speech_pack_downloading">Downloading · %1$d%%</string>
+    <string name="settings_speech_pack_downloading">Downloading · %1$d%</string>
     <string name="settings_speech_pack_delete">Remove</string>
     <string name="settings_speech_cache">Recognized transcripts</string>
     <string name="settings_speech_cache_summary">%1$d episodes · %2$s</string>
@@ -1040,7 +1040,7 @@
     <string name="book_detail_toc_empty">No chapters found</string>
     <string name="book_detail_view_info">Book details</string>
     <string name="book_unread">Unread</string>
-    <string name="book_progress_percent">%1$d%%</string>
+    <string name="book_progress_percent">%1$d%</string>
     <string name="book_switch_source">Switch source</string>
     <string name="book_switch_source_searching">Finding other sources…</string>
     <string name="book_switch_source_empty">No other matching sources</string>
@@ -1367,7 +1367,7 @@
     <string name="settings_cache_limit_dialog_hint">Used %1$s. Oldest cached audio is removed automatically above this limit.</string>
     <string name="settings_cache_limit_dialog_hint_unknown">Oldest cached audio is removed automatically above this limit.</string>
     <string name="settings_cache_used_ratio">Used %1$s / %2$s</string>
-    <string name="settings_cache_percent">%1$d%%</string>
+    <string name="settings_cache_percent">%1$d%</string>
     <string name="settings_action_clear_cache">Clear cache</string>
     <string name="settings_action_done">Done</string>
     <string name="settings_action_download">Download</string>
