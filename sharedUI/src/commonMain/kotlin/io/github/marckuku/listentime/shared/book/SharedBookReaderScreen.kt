@@ -1078,6 +1078,7 @@ fun SharedBookReaderScreen(
                                 overlayBorder = overlayBorder,
                                 topSafePadding = stageTopSafe,
                                 isDesktopMode = isDesktopReader,
+                                readerMenuVisible = menusVisible || topBarPinned,
                                 chromeBlockingEdges = menusVisible || panelMode != ReaderPanelMode.None || (showTocDrawer && !tocPinned),
                                 activeNarrationParagraph = activeNarrationParagraph,
                                 narrationAccent = narrationAccent,
@@ -1102,6 +1103,7 @@ fun SharedBookReaderScreen(
                                     onSpeakingPosition = speakingOnPage
                                     persistProgress(curChapter.index, charOff, curChapter.title)
                                 },
+                                onSpeakingPositionChanged = { onSpeakingPosition = it },
                                 onUserManualTurn = {
                                     selectionPopup = null
                                     if (isReadingThisBook) detachedFromNarration = true
@@ -2330,7 +2332,7 @@ fun SharedBookReaderScreen(
  * Exact [TextMeasurer]-paginated reading stage with:
  * - Seamless cross-chapter [HorizontalPager] sentinel pages (zero-flash turns);
  * - Cover / Slide / Fade / None turn transitions;
- * - Desktop hover edge arrows (`<` / `>`), mouse-wheel/trackpad turns, and non-conflicting drag selection;
+ * - Desktop menu-synced edge arrows (`<` / `>`), mouse-wheel/trackpad turns, and non-conflicting drag selection;
  * - Reflow paragraph anchor preservation + 1.2s soft focus highlight wash;
  * - Two-page paper spread with static center binding gutter.
  */
@@ -2356,6 +2358,7 @@ private fun PagedReaderStage(
     overlayBorder: Color,
     topSafePadding: Dp,
     isDesktopMode: Boolean,
+    readerMenuVisible: Boolean,
     chromeBlockingEdges: Boolean,
     activeNarrationParagraph: Int?,
     narrationAccent: Color,
@@ -2365,6 +2368,7 @@ private fun PagedReaderStage(
     onBindPageTurn: ((Int) -> Unit) -> Unit,
     onTapCenter: () -> Unit,
     onPageSettled: (firstPara: Int, charOff: Int, pageIndicator: String, progressPct: String, speakingOnPage: Boolean) -> Unit,
+    onSpeakingPositionChanged: (Boolean) -> Unit,
     onUserManualTurn: () -> Unit,
     onCrossPrevChapter: () -> Unit,
     onCrossNextChapter: () -> Unit,
@@ -2561,7 +2565,6 @@ private fun PagedReaderStage(
             else -> findSpreadIndexForCharOffset(pages, anchorCharOffset, useTwoPage)
         }
 
-        var hoverStage by remember { mutableStateOf(false) }
         var lastWheelTurnMs by remember { mutableLongStateOf(0L) }
 
         key(chapter.index, chapter.body, geometryKey, prevOffset, hasNextChapter) {
@@ -2605,6 +2608,18 @@ private fun PagedReaderStage(
 
             LaunchedEffect(pagerState, totalPagerPages) {
                 onBindPageTurn { delta -> turnBy(delta, manual = true) }
+            }
+
+            // Narration can advance to another paragraph without changing pages. Keep the
+            // detached read-aloud capsule in sync with the live highlighted paragraph.
+            LaunchedEffect(pagerState.settledPage, activeNarrationParagraph, spreads.size, prevOffset) {
+                val p = pagerState.settledPage
+                val realIdx = (p - prevOffset).coerceIn(0, (spreads.size - 1).coerceAtLeast(0))
+                val spread = spreads.getOrNull(realIdx)
+                val speakingOnPage = activeNarrationParagraph == null || spread == null ||
+                    spread.left.paragraphs.any { it.paragraphIndex == activeNarrationParagraph } ||
+                    (spread.right?.paragraphs?.any { it.paragraphIndex == activeNarrationParagraph } == true)
+                onSpeakingPositionChanged(speakingOnPage)
             }
 
             // Explicit return to speaking page
@@ -2681,12 +2696,6 @@ private fun PagedReaderStage(
                                             }
                                             event.changes.forEach { it.consume() }
                                         }
-                                    }
-                                    PointerEventType.Enter, PointerEventType.Move -> {
-                                        if (isDesktopMode) hoverStage = true
-                                    }
-                                    PointerEventType.Exit -> {
-                                        hoverStage = false
                                     }
                                 }
                             }
@@ -2891,12 +2900,12 @@ private fun PagedReaderStage(
                         }
                     }
 
-                    // Desktop symmetric left/right page-turn arrows (< / >) when hovering over reading canvas
-                    if (isDesktopMode && !chromeBlockingEdges) {
+                    // Desktop symmetric left/right page-turn arrows (< / >) while the reader menu is visible
+                    if (isDesktopMode && readerMenuVisible) {
                         val canGoPrev = pagerState.currentPage > 0 || hasPrevChapter
                         val canGoNext = pagerState.currentPage < totalPagerPages - 1 || hasNextChapter
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = hoverStage,
+                            visible = readerMenuVisible,
                             enter = fadeIn(tween(140)),
                             exit = fadeOut(tween(180)),
                             modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
@@ -2912,7 +2921,7 @@ private fun PagedReaderStage(
                             )
                         }
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = hoverStage,
+                            visible = readerMenuVisible,
                             enter = fadeIn(tween(140)),
                             exit = fadeOut(tween(180)),
                             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp),
