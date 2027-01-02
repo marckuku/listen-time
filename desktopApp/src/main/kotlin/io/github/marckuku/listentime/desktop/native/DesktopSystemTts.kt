@@ -3,7 +3,10 @@ package io.github.marckuku.listentime.desktop.native
 import io.github.marckuku.listentime.core.media.PlatformSystemTts
 import io.github.marckuku.listentime.core.media.SystemTtsEngineInfo
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -25,11 +28,31 @@ class DesktopSystemTts : PlatformSystemTts {
     }
 
     override suspend fun queryVoices(enginePackage: String): List<SystemTtsVoiceInfo> = withContext(Dispatchers.IO) {
-        when (DesktopOs.current) {
+        val raw = when (DesktopOs.current) {
             DesktopOs.Mac -> queryMacVoices()
             DesktopOs.Windows -> queryWindowsVoices()
             DesktopOs.Linux -> queryLinuxVoices()
         }
+        sortVoicesByLocalePriority(raw)
+    }
+
+    private fun sortVoicesByLocalePriority(voices: List<SystemTtsVoiceInfo>): List<SystemTtsVoiceInfo> {
+        val defaultLang = Locale.getDefault().language.lowercase()
+        return voices.sortedWith(
+            compareBy<SystemTtsVoiceInfo>(
+                { v ->
+                    val tag = v.localeTag.lowercase()
+                    when {
+                        tag.startsWith("zh-cn") || tag.startsWith("zh_cn") -> 0
+                        tag.startsWith("zh") -> 1
+                        defaultLang.isNotBlank() && tag.startsWith(defaultLang) -> 2
+                        tag.startsWith("en") -> 3
+                        else -> 4
+                    }
+                },
+                { it.displayName.lowercase() },
+            ),
+        )
     }
 
     override suspend fun speak(
@@ -89,7 +112,14 @@ class DesktopSystemTts : PlatformSystemTts {
                     add("-v")
                     add(voiceName)
                 }
-                add(text)
+                // Apply pitch via macOS Speech Synthesis Manager embedded pbas command when non-default.
+                val spokenText = if (abs(clampedPitch - 1f) > 0.04f) {
+                    val pbas = (48f + (clampedPitch - 1f) * 18f).roundToInt().coerceIn(30, 68)
+                    "[[pbas $pbas]] $text"
+                } else {
+                    text
+                }
+                add(spokenText)
             }
             DesktopOs.Windows -> {
                 val sapiRate = ((clampedRate - 1f) * 5f).toInt().coerceIn(-10, 10)

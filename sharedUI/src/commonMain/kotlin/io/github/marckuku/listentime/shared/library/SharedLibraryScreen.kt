@@ -211,10 +211,14 @@ private fun ListenRecord.displaySecondaryTitle(): String = when (kind) {
     ContentKind.Narration -> if (albumTitle.isNotBlank()) trackTitle else anchor
 }
 
-private fun ListenRecord.isCurrentlyPlaying(currentTrackId: String?, currentSongKey: String?): Boolean = when (kind) {
+private fun ListenRecord.isCurrentlyPlaying(
+    currentTrackId: String?,
+    currentSongKey: String?,
+    currentNarrationBookKey: String? = null,
+): Boolean = when (kind) {
     ContentKind.Episode -> currentTrackId != null && trackId == currentTrackId
     ContentKind.Song -> currentSongKey != null && albumId == currentSongKey
-    ContentKind.Narration -> false
+    ContentKind.Narration -> currentNarrationBookKey != null && albumId == "tts:$currentNarrationBookKey"
 }
 
 /**
@@ -254,6 +258,7 @@ fun SharedLibraryScreen(
     onPlaySong: (MusicItem, List<MusicItem>) -> Unit,
     onOpenStarredSheet: (MusicSheet) -> Unit,
     onOpenBookmark: (BookmarkEntry) -> Unit,
+    currentNarrationBookKey: String? = null,
     onResumeSong: ((MusicItem, List<MusicItem>, Long) -> Unit)? = null,
     onOpenAlbum: (Album) -> Unit = {},
     onOpenAnchor: (String) -> Unit = {},
@@ -474,6 +479,7 @@ fun SharedLibraryScreen(
             compactContinueCards = if (!spec.isDualPane && !managingSheets) continueCards else emptyList(),
             currentTrackId = currentTrackId,
             currentSongKey = currentSongKey,
+            currentNarrationBookKey = currentNarrationBookKey,
             bookmarksCount = bookmarks.size,
             likedSongs = likedSongs,
             userSheets = userSheets,
@@ -577,6 +583,7 @@ fun SharedLibraryScreen(
                             onSelectFilter = { recentFilter = it },
                             currentTrackId = currentTrackId,
                             currentSongKey = currentSongKey,
+                            currentNarrationBookKey = currentNarrationBookKey,
                             showBack = showBack,
                             onBack = { compactShowingDetail = false },
                             onRequestClear = { showClearHistoryDialog = true },
@@ -950,6 +957,7 @@ private fun LibraryIndexPane(
     compactContinueCards: List<ListenRecord>,
     currentTrackId: String?,
     currentSongKey: String?,
+    currentNarrationBookKey: String?,
     bookmarksCount: Int,
     likedSongs: List<MusicItem>,
     userSheets: List<UserSheet>,
@@ -1035,7 +1043,7 @@ private fun LibraryIndexPane(
                             ContinueCoverCard(
                                 record = record,
                                 showKindBadge = hasMultipleCompactKinds,
-                                isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
+                                isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey, currentNarrationBookKey),
                                 onClick = { onResumeRecord(record) },
                                 onOpenAlbum = record.toAlbumOrNull()?.let { alb -> { onOpenAlbum(alb) } },
                                 onRemove = { onRemoveRecord(record) },
@@ -1659,6 +1667,7 @@ private fun RecentStagePane(
     onSelectFilter: (RecentFilter) -> Unit,
     currentTrackId: String?,
     currentSongKey: String?,
+    currentNarrationBookKey: String?,
     showBack: Boolean,
     onBack: () -> Unit,
     onRequestClear: () -> Unit,
@@ -1780,7 +1789,7 @@ private fun RecentStagePane(
                     RecentHistoryRow(
                         record = record,
                         showKindBadge = effectiveFilter == RecentFilter.All && presentKinds >= 2,
-                        isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey),
+                        isPlaying = record.isCurrentlyPlaying(currentTrackId, currentSongKey, currentNarrationBookKey),
                         onClick = { onResumeRecord(record) },
                         onOpenAlbum = record.toAlbumOrNull()?.let { alb -> { onOpenAlbum(alb) } },
                         onRemove = { onRemoveRecord(record) },

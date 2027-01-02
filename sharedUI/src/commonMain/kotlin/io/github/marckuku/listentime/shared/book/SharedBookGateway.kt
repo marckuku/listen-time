@@ -14,7 +14,9 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.RssArticle
 import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.narration.BookCast
 import io.github.marckuku.listentime.core.book.narration.RoleGender
+import io.github.marckuku.listentime.core.book.narration.RoleTier
 import io.github.marckuku.listentime.core.book.narration.SegmentKind
 import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
@@ -76,6 +78,7 @@ data class SharedHttpTtsRefreshSummary(
 data class SharedNarrationUtterance(
     val index: Int,
     val paragraphIndex: Int,
+    val charOffset: Int = 0,
     val text: String,
     val kind: SegmentKind = SegmentKind.Narration,
 )
@@ -85,6 +88,40 @@ data class SharedNarrationLineRole(
     val segmentIndex: Int,
     val speaker: String? = null,
     val emotion: String? = null,
+    val manualOverride: Boolean = false,
+)
+
+/** Speaker badge displayed above a dialogue paragraph in multi-role narration. */
+data class SharedParagraphSpeakerChip(
+    val utteranceIndex: Int,
+    val speaker: String,
+    val isExtra: Boolean,
+    val gender: RoleGender,
+)
+
+/** Cross-platform mirror of a Legado HTTP TTS `loginUi` form row. */
+data class SharedLoginUiRow(
+    val name: String,
+    val label: String,
+    val type: String,
+    val action: String? = null,
+    val chars: List<String> = emptyList(),
+    val defaultValue: String? = null,
+    val flexBasisPercent: Float = -1f,
+)
+
+/** Resolved Legado HTTP TTS `loginUi` form state. */
+data class SharedLoginUiFormState(
+    val rows: List<SharedLoginUiRow>,
+    val values: Map<String, String>,
+    val toastMessage: String? = null,
+)
+
+/** Result of running a `loginUi` row action or saving & running `login()`. */
+data class SharedLoginUiActionOutcome(
+    val ok: Boolean,
+    val toastMessage: String? = null,
+    val errorMessage: String? = null,
 )
 
 /** Cross-platform text cleanup rule mirrored from Legado `ReplaceRule`. */
@@ -162,8 +199,15 @@ interface SharedBookGateway {
     val rssFavorites: StateFlow<List<RssArticle>>
     val httpTtsConfigVersion: StateFlow<Int>
         get() = DefaultZeroFlow
+    val purificationVersion: StateFlow<Int>
+        get() = DefaultZeroFlow
     val voicePool: StateFlow<VoicePoolConfig>
         get() = DefaultVoicePoolFlow
+    val casts: StateFlow<Map<String, BookCast>>
+        get() = DefaultCastsFlow
+
+    fun bookKeyFor(bookUrl: String): String = bookUrl
+    fun findShelfBook(bookUrl: String): Book? = shelf.value.firstOrNull { it.bookUrl == bookUrl }
 
     fun enabledTextSourcesCount(): Int = sources.value.count { it.enabled && it.isTextSource() }
 
@@ -278,6 +322,41 @@ interface SharedBookGateway {
     ) = Unit
     fun clearForcedNarratorFallback() = Unit
 
+    fun castFor(bookUrl: String): BookCast = casts.value[bookKeyFor(bookUrl)] ?: BookCast(bookKey = bookKeyFor(bookUrl))
+    fun upsertManualCharacter(
+        bookUrl: String,
+        bookName: String,
+        name: String,
+        gender: RoleGender = RoleGender.Unknown,
+        tier: RoleTier = RoleTier.Main,
+    ) = Unit
+    fun setCharacterTier(bookUrl: String, bookName: String, characterName: String, tier: RoleTier) = Unit
+    fun pinCharacterVoice(bookUrl: String, bookName: String, characterName: String, voice: VoiceRef?) = Unit
+    fun removeCharacter(bookUrl: String, characterName: String) = Unit
+    fun saveManualChapterRoles(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterTitle: String,
+        utterances: List<SharedNarrationUtterance>,
+        assignments: Map<Int, SharedNarrationLineRole>,
+    ) = Unit
+
+    suspend fun loadHttpTtsLoginForm(source: HttpTtsSource): Result<SharedLoginUiFormState> =
+        Result.failure(UnsupportedOperationException("unsupported"))
+    suspend fun runHttpTtsLoginAction(
+        source: HttpTtsSource,
+        row: SharedLoginUiRow,
+        values: Map<String, String>,
+        longClick: Boolean = false,
+    ): SharedLoginUiActionOutcome = SharedLoginUiActionOutcome(ok = false, errorMessage = "unsupported")
+    suspend fun saveHttpTtsLoginAndRun(
+        source: HttpTtsSource,
+        values: Map<String, String>,
+    ): SharedLoginUiActionOutcome = SharedLoginUiActionOutcome(ok = false, errorMessage = "unsupported")
+
+    fun readCachedHttpTtsAudio(cacheKey: String): SharedHttpTtsAudio? = null
+    fun writeCachedHttpTtsAudio(cacheKey: String, audio: SharedHttpTtsAudio) = Unit
+
     fun splitChapterForNarration(
         title: String,
         body: String,
@@ -286,12 +365,21 @@ interface SharedBookGateway {
         val out = ArrayList<SharedNarrationUtterance>()
         var seq = 0
         if (title.isNotBlank()) {
-            out += SharedNarrationUtterance(index = seq++, paragraphIndex = -1, text = title.trim())
+            out += SharedNarrationUtterance(index = seq++, paragraphIndex = -1, charOffset = 0, text = title.trim())
         }
+        var offset = 0
         splitChapterParagraphs(body).forEachIndexed { idx, para ->
+            var localOffset = 0
             splitSpeakableChunks(para).forEach { chunk ->
-                out += SharedNarrationUtterance(index = seq++, paragraphIndex = idx, text = chunk)
+                out += SharedNarrationUtterance(
+                    index = seq++,
+                    paragraphIndex = idx,
+                    charOffset = offset + localOffset,
+                    text = chunk,
+                )
+                localOffset += chunk.length
             }
+            offset += para.length + 1
         }
         return out
     }
@@ -306,6 +394,7 @@ interface SharedBookGateway {
         chapterIndex: Int,
         chapterTitle: String,
         utterances: List<SharedNarrationUtterance>,
+        startIndex: Int = 0,
         availableEmotions: List<String> = emptyList(),
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
         onPartialUpdate: (Map<Int, SharedNarrationLineRole>) -> Unit = {},
@@ -344,6 +433,7 @@ interface SharedBookGateway {
 
 private val DefaultZeroFlow: StateFlow<Int> = MutableStateFlow(0)
 private val DefaultVoicePoolFlow: StateFlow<VoicePoolConfig> = MutableStateFlow(VoicePoolConfig())
+private val DefaultCastsFlow: StateFlow<Map<String, BookCast>> = MutableStateFlow(emptyMap())
 
 expect fun createSharedBookGateway(
     directories: AppDirectories,

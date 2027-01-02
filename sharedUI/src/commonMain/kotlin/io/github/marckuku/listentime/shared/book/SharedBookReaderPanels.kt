@@ -85,12 +85,15 @@ import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
 import io.github.marckuku.listentime.shared.generated.resources.appearance_color_default
+import io.github.marckuku.listentime.shared.generated.resources.ai_cast_tab_roles
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_analyzing
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_analyzing_progress
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_hint
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_title
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_error
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_pick_speaker
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_manage_engines
+import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.book_cache_title
 import io.github.marckuku.listentime.shared.generated.resources.book_detail_toc_title
 import io.github.marckuku.listentime.shared.generated.resources.book_preset_edit
@@ -1522,10 +1525,14 @@ internal fun ReaderReadAloudInspectorContent(
     isDesktopInspector: Boolean,
     onStartHere: () -> Unit,
     onClose: () -> Unit,
+    onOpenFullscreenPlayer: (() -> Unit)? = null,
+    onOpenAiSettings: (() -> Unit)? = null,
 ) {
     val httpTtsSources by graph.books.httpTtsSources.collectAsState()
     val httpConfigVersion by graph.books.httpTtsConfigVersion.collectAsState()
     val aiConfig by graph.aiSettings.config.collectAsState()
+    var showVoiceManager by remember { mutableStateOf(false) }
+    var showCastManager by remember { mutableStateOf(false) }
     val activeHttpSource = remember(httpTtsSources, settings.ttsHttpSourceId, httpConfigVersion) {
         if (settings.ttsEngineType == TtsEngineType.Http) {
             settings.ttsHttpSourceId?.let { id -> httpTtsSources.firstOrNull { it.id == id } }
@@ -1567,18 +1574,47 @@ internal fun ReaderReadAloudInspectorContent(
                 }
             }
             if (state.active) {
-                TextButton(onClick = narration::stop) {
-                    Text(
-                        text = stringResource(Res.string.book_tts_stop),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.book_tts_stop),
+                    danger = true,
+                    onClick = narration::stop,
+                )
             }
             IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
                 Icon(
                     SharedIcons.Outlined.Close,
                     contentDescription = stringResource(Res.string.action_close),
                     modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        // Quick entry strip: Fullscreen Narration Player / Voice Manager / Book Cast
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.active && onOpenFullscreenPlayer != null) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.player_open),
+                    primary = true,
+                    onClick = {
+                        onClose()
+                        onOpenFullscreenPlayer()
+                    },
+                )
+            }
+            SharedSettingsPillButton(
+                label = stringResource(Res.string.book_tts_manage_engines),
+                neutral = true,
+                onClick = { showVoiceManager = true },
+            )
+            if (state.active && aiConfig.isConfigured && aiConfig.multiRoleEnabled && state.bookUrl.isNotBlank()) {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.ai_cast_tab_roles),
+                    neutral = true,
+                    onClick = { showCastManager = true },
                 )
             }
         }
@@ -1809,6 +1845,7 @@ internal fun ReaderReadAloudInspectorContent(
                     checked = aiConfig.multiRoleEnabled,
                     onCheckedChange = { enabled ->
                         graph.aiSettings.update { it.copy(multiRoleEnabled = enabled) }
+                        narration.refreshMultiRoleBindings(requeue = true)
                     },
                 )
             }
@@ -1830,6 +1867,25 @@ internal fun ReaderReadAloudInspectorContent(
                 SharedXmSwitch(checked = settings.ttsAutoNextChapter, onCheckedChange = narration::setAutoNextChapter)
             }
         }
+    }
+
+    if (showVoiceManager) {
+        SharedBookTtsManagerDialog(
+            graph = graph,
+            narration = narration,
+            onOpenAiSettings = onOpenAiSettings,
+            onDismiss = { showVoiceManager = false },
+        )
+    }
+
+    if (showCastManager && state.bookUrl.isNotBlank()) {
+        SharedBookCastManagerDialog(
+            graph = graph,
+            narration = narration,
+            bookUrl = state.bookUrl,
+            bookName = state.bookName,
+            onDismiss = { showCastManager = false },
+        )
     }
 }
 

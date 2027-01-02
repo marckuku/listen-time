@@ -125,6 +125,7 @@ import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimation
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
@@ -253,6 +254,8 @@ fun SharedBookReaderScreen(
     readerCommandEvent: Pair<Int, SharedReaderCommand>? = null,
     topLeadingInset: Dp = 0.dp,
     topSafeInset: Dp = 0.dp,
+    onOpenNarrationPlayer: (() -> Unit)? = null,
+    onOpenAiSettings: (() -> Unit)? = null,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1199,7 +1202,7 @@ fun SharedBookReaderScreen(
                     }
                 }
 
-                // Compact corner narration bubble when read-aloud is active and panels are hidden
+                // Compact corner narration bubble with progress ring + cover thumbnail (1:1 with Android NarrationBubble)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isReadingThisBook && !showTopChrome && !showBottomScrubber && !chapterSwitching,
                     enter = if (animate) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
@@ -1216,21 +1219,53 @@ fun SharedBookReaderScreen(
                         modifier = Modifier.xmShadow(XmShadowLevel.Floating, CircleShape, darkOverride = isDarkPaper),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .sharedQuietClickable {
+                                        if (onOpenNarrationPlayer != null) {
+                                            onOpenNarrationPlayer()
+                                        } else {
+                                            panelMode = ReaderPanelMode.ReadAloud
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SharedArtworkImage(
+                                    url = narrationState.bookCoverUrl ?: book.displayCoverUrl,
+                                    shape = CircleShape,
+                                    fallbackIcon = SharedIcons.Outlined.MenuBook,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                                CircularProgressIndicator(
+                                    progress = { narrationState.progress },
+                                    modifier = Modifier.size(36.dp),
+                                    color = narrationAccent,
+                                    strokeWidth = 2.dp,
+                                    trackColor = overlayFg.copy(alpha = 0.14f),
+                                )
+                            }
                             SharedPlayingBars(
                                 running = narrationState.speaking && !narrationState.paused,
                                 color = narrationAccent,
                             )
-                            Spacer(Modifier.width(2.dp))
                             Text(
                                 text = stringResource(Res.string.book_tts_title),
                                 style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.sharedQuietClickable {
-                                    panelMode = ReaderPanelMode.ReadAloud
-                                },
+                                modifier = Modifier
+                                    .sharedQuietClickable {
+                                        if (onOpenNarrationPlayer != null) {
+                                            onOpenNarrationPlayer()
+                                        } else {
+                                            panelMode = ReaderPanelMode.ReadAloud
+                                        }
+                                    }
+                                    .padding(horizontal = 2.dp),
                             )
                             IconButton(
                                 onClick = narration::togglePlayPause,
@@ -1658,6 +1693,8 @@ fun SharedBookReaderScreen(
                                         )
                                     },
                                     onClose = { panelMode = ReaderPanelMode.None },
+                                    onOpenFullscreenPlayer = onOpenNarrationPlayer,
+                                    onOpenAiSettings = onOpenAiSettings,
                                 )
                                 ReaderPanelMode.None -> Unit
                             }
@@ -1732,6 +1769,8 @@ fun SharedBookReaderScreen(
                                             )
                                         },
                                         onClose = { panelMode = ReaderPanelMode.None },
+                                        onOpenFullscreenPlayer = onOpenNarrationPlayer,
+                                        onOpenAiSettings = onOpenAiSettings,
                                     )
                                     ReaderPanelMode.None -> Unit
                                 }

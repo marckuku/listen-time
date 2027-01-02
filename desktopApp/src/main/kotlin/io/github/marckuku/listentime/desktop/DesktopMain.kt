@@ -122,6 +122,9 @@ fun main() {
         scope = graph.processScope,
         audioClipPlayer = audioClipPlayer,
         aiSettings = graph.aiSettings,
+        listens = graph.listens,
+        sessionStore = kvFactory.open("narration"),
+        timerStore = kvFactory.open("narration-timer"),
         onPauseExternalAudio = {
             if (playback.state.value.isPlaying) {
                 playback.togglePlayPause()

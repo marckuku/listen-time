@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,7 +53,9 @@ import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
+import io.github.marckuku.listentime.shared.book.SharedHttpTtsLoginUiDialog
 import io.github.marckuku.listentime.shared.book.SharedHttpTtsRefreshSummary
+import io.github.marckuku.listentime.shared.book.SharedVoiceSlotPickerDialog
 import io.github.marckuku.listentime.shared.generated.resources.Res
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
@@ -90,6 +90,7 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_export_
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_follow_page
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_clear_all
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_clear_confirm
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_config
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_content_type_hint
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_content_type_label
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_copy_config
@@ -197,6 +198,7 @@ internal fun SharedBookTtsSubPage(
     var editingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
     var creatingNewSource by remember { mutableStateOf(false) }
     var speakerPickerSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var loginConfigSource by remember { mutableStateOf<HttpTtsSource?>(null) }
     var deletingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
     var showClearAllDialog by rememberSaveable { mutableStateOf(false) }
     var editingPoolSlot by remember { mutableStateOf<VoicePoolSlot?>(null) }
@@ -635,6 +637,14 @@ internal fun SharedBookTtsSubPage(
                                         )
                                     }
 
+                                    if (src.hasLoginConfig()) {
+                                        SharedSettingsPillButton(
+                                            label = stringResource(Res.string.book_tts_http_config),
+                                            neutral = true,
+                                            onClick = { loginConfigSource = src },
+                                        )
+                                    }
+
                                     if (narration != null) {
                                         IconButton(
                                             onClick = {
@@ -675,6 +685,16 @@ internal fun SharedBookTtsSubPage(
                                             expanded = showRowMenu,
                                             onDismissRequest = { showRowMenu = false },
                                         ) {
+                                            if (src.hasLoginConfig()) {
+                                                SharedMenuItem(
+                                                    text = stringResource(Res.string.book_tts_http_config),
+                                                    icon = SharedIcons.Outlined.Tune,
+                                                    onClick = {
+                                                        showRowMenu = false
+                                                        loginConfigSource = src
+                                                    },
+                                                )
+                                            }
                                             if (src.hasImportUrl()) {
                                                 SharedMenuItem(
                                                     text = stringResource(Res.string.book_tts_http_refresh),
@@ -750,12 +770,14 @@ internal fun SharedBookTtsSubPage(
                     checked = aiConfig.multiRoleEnabled,
                     onClick = {
                         graph.aiSettings.update { it.copy(multiRoleEnabled = !it.multiRoleEnabled) }
+                        narration?.refreshMultiRoleBindings(requeue = true)
                     },
                     trailing = {
                         SharedXmSwitch(
                             checked = aiConfig.multiRoleEnabled,
                             onCheckedChange = { enabled ->
                                 graph.aiSettings.update { it.copy(multiRoleEnabled = enabled) }
+                                narration?.refreshMultiRoleBindings(requeue = true)
                             },
                         )
                     },
@@ -824,6 +846,7 @@ internal fun SharedBookTtsSubPage(
                             onSelect = { idx ->
                                 val mode = if (idx == 0) ExtraVoiceMode.SplitByGender else ExtraVoiceMode.Unified
                                 graph.books.updateVoicePool { it.copy(extraVoiceMode = mode) }
+                                narration?.refreshMultiRoleBindings(requeue = true)
                             },
                         )
                     }
@@ -991,12 +1014,43 @@ internal fun SharedBookTtsSubPage(
         )
     }
 
+    loginConfigSource?.let { src ->
+        SharedHttpTtsLoginUiDialog(
+            graph = graph,
+            source = src,
+            onConfigUpdated = { narration?.onHttpTtsConfigChanged() },
+            onDismiss = { loginConfigSource = null },
+        )
+    }
+
     editingPoolSlot?.let { slot ->
-        VoicePoolSlotPickerDialog(
-            slot = slot,
-            pool = voicePool,
+        val isMulti = slot == VoicePoolSlot.MaleMain || slot == VoicePoolSlot.FemaleMain
+        val titleRes = when (slot) {
+            VoicePoolSlot.Narrator -> Res.string.ai_voice_slot_narrator
+            VoicePoolSlot.MaleMain -> Res.string.ai_voice_slot_male_main
+            VoicePoolSlot.FemaleMain -> Res.string.ai_voice_slot_female_main
+            VoicePoolSlot.MaleExtra -> Res.string.ai_voice_slot_male_extra
+            VoicePoolSlot.FemaleExtra -> Res.string.ai_voice_slot_female_extra
+            VoicePoolSlot.UnifiedExtra -> Res.string.ai_voice_slot_unified_extra
+        }
+        SharedVoiceSlotPickerDialog(
+            title = stringResource(titleRes),
+            multiSelect = isMulti,
+            initialSingle = when (slot) {
+                VoicePoolSlot.Narrator -> voicePool.narrator
+                VoicePoolSlot.MaleExtra -> voicePool.maleExtraVoice
+                VoicePoolSlot.FemaleExtra -> voicePool.femaleExtraVoice
+                VoicePoolSlot.UnifiedExtra -> voicePool.unifiedExtraVoice
+                else -> null
+            },
+            initialMulti = when (slot) {
+                VoicePoolSlot.MaleMain -> voicePool.maleMainVoices
+                VoicePoolSlot.FemaleMain -> voicePool.femaleMainVoices
+                else -> emptyList()
+            },
             voices = voices,
             httpSources = httpSources,
+            narration = narration,
             onDismiss = { editingPoolSlot = null },
             onSaveSingle = { picked ->
                 graph.books.updateVoicePool { cur ->
@@ -1008,6 +1062,7 @@ internal fun SharedBookTtsSubPage(
                         else -> cur
                     }
                 }
+                narration?.refreshMultiRoleBindings(requeue = true)
                 editingPoolSlot = null
             },
             onSaveMulti = { pickedList ->
@@ -1020,6 +1075,7 @@ internal fun SharedBookTtsSubPage(
                     }
                     else -> Unit
                 }
+                narration?.refreshMultiRoleBindings(requeue = true)
                 editingPoolSlot = null
             },
         )
@@ -1426,197 +1482,6 @@ private fun HttpTtsSpeakerPickerDialog(
                 primary = true,
                 onClick = onDismiss,
             )
-        },
-    )
-}
-
-@Composable
-private fun VoicePoolSlotPickerDialog(
-    slot: VoicePoolSlot,
-    pool: VoicePoolConfig,
-    voices: List<SystemTtsVoiceInfo>,
-    httpSources: List<HttpTtsSource>,
-    onDismiss: () -> Unit,
-    onSaveSingle: (VoiceRef?) -> Unit,
-    onSaveMulti: (List<VoiceRef>) -> Unit,
-) {
-    val isMulti = slot == VoicePoolSlot.MaleMain || slot == VoicePoolSlot.FemaleMain
-    val titleRes = when (slot) {
-        VoicePoolSlot.Narrator -> Res.string.ai_voice_slot_narrator
-        VoicePoolSlot.MaleMain -> Res.string.ai_voice_slot_male_main
-        VoicePoolSlot.FemaleMain -> Res.string.ai_voice_slot_female_main
-        VoicePoolSlot.MaleExtra -> Res.string.ai_voice_slot_male_extra
-        VoicePoolSlot.FemaleExtra -> Res.string.ai_voice_slot_female_extra
-        VoicePoolSlot.UnifiedExtra -> Res.string.ai_voice_slot_unified_extra
-    }
-
-    val candidates = remember(voices, httpSources) {
-        buildList {
-            httpSources.forEach { src ->
-                if (src.speakers.isNotEmpty()) {
-                    src.speakers.forEach { sp ->
-                        add(
-                            VoiceRef(
-                                engineType = TtsEngineType.Http,
-                                httpSourceId = src.id,
-                                httpToneId = sp.toneID,
-                                label = "${src.name} · ${sp.speakerName}", // ui-text: data
-                            ),
-                        )
-                    }
-                } else {
-                    add(
-                        VoiceRef(
-                            engineType = TtsEngineType.Http,
-                            httpSourceId = src.id,
-                            label = src.name,
-                        ),
-                    )
-                }
-            }
-            voices.forEach { v ->
-                add(
-                    VoiceRef(
-                        engineType = TtsEngineType.System,
-                        systemVoiceName = v.name,
-                        label = v.displayName,
-                    ),
-                )
-            }
-        }
-    }
-
-    var selectedMulti by remember(slot, pool) {
-        mutableStateOf(
-            when (slot) {
-                VoicePoolSlot.MaleMain -> pool.maleMainVoices.associateBy { it.storageKey }
-                VoicePoolSlot.FemaleMain -> pool.femaleMainVoices.associateBy { it.storageKey }
-                else -> emptyMap()
-            },
-        )
-    }
-    val currentSingleKey = when (slot) {
-        VoicePoolSlot.Narrator -> pool.narrator?.storageKey
-        VoicePoolSlot.MaleExtra -> pool.maleExtraVoice?.storageKey
-        VoicePoolSlot.FemaleExtra -> pool.femaleExtraVoice?.storageKey
-        VoicePoolSlot.UnifiedExtra -> pool.unifiedExtraVoice?.storageKey
-        else -> null
-    }
-
-    var query by remember(slot) { mutableStateOf("") }
-    val filtered = remember(candidates, query) {
-        val q = query.trim()
-        if (q.isEmpty()) candidates else candidates.filter { it.label.contains(q, ignoreCase = true) }
-    }
-
-    XmAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(titleRes)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (candidates.size > 6) {
-                    SharedXmTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(Res.string.book_tts_search_voice),
-                        leadingIcon = SharedIcons.Outlined.Search,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (filtered.isEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.ai_voice_picker_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    filtered.take(80).forEach { ref ->
-                        val checked = if (isMulti) ref.storageKey in selectedMulti else currentSingleKey == ref.storageKey
-                        val catLabel = stringResource(
-                            if (ref.engineType == TtsEngineType.Http) Res.string.ai_voice_category_http
-                            else Res.string.ai_voice_category_system,
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            else MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .sharedQuietClickable {
-                                    if (isMulti) {
-                                        selectedMulti = if (checked) {
-                                            selectedMulti - ref.storageKey
-                                        } else {
-                                            selectedMulti + (ref.storageKey to ref)
-                                        }
-                                    } else {
-                                        onSaveSingle(ref)
-                                    }
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = ref.label.ifBlank { ref.systemVoiceName },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = catLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (checked) {
-                                    Icon(
-                                        SharedIcons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(
-                    onClick = {
-                        if (isMulti) onSaveMulti(emptyList()) else onSaveSingle(null)
-                    },
-                ) {
-                    Text(stringResource(Res.string.ai_voice_clear_slot))
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
-            }
-        },
-        confirmButton = {
-            if (isMulti) {
-                Button(onClick = { onSaveMulti(selectedMulti.values.toList()) }) {
-                    Text(stringResource(Res.string.ai_voice_confirm_count, selectedMulti.size))
-                }
-            } else {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(Res.string.action_close))
-                }
-            }
         },
     )
 }

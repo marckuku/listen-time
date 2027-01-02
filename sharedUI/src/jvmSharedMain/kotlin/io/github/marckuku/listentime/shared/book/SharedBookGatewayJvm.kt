@@ -10,7 +10,9 @@ import io.github.marckuku.listentime.core.book.RssReader
 import io.github.marckuku.listentime.core.book.SourceImport
 import io.github.marckuku.listentime.core.book.SourceKind
 import io.github.marckuku.listentime.core.book.SourceLink
+import io.github.marckuku.listentime.core.book.engine.HttpTtsLoginUiEngine
 import io.github.marckuku.listentime.core.book.engine.HttpTtsSynthesizer
+import io.github.marckuku.listentime.core.book.engine.LoginUiRow
 import io.github.marckuku.listentime.core.book.engine.ReadAloudTextSplitter
 import io.github.marckuku.listentime.core.book.engine.ReadAloudUtterance
 import io.github.marckuku.listentime.core.book.model.Book
@@ -24,9 +26,11 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.RssArticle
 import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.narration.BookCast
 import io.github.marckuku.listentime.core.book.narration.ChapterRoleScript
 import io.github.marckuku.listentime.core.book.narration.MultiRoleAssigner
 import io.github.marckuku.listentime.core.book.narration.RoleGender
+import io.github.marckuku.listentime.core.book.narration.RoleTier
 import io.github.marckuku.listentime.core.book.narration.ScriptLineRole
 import io.github.marckuku.listentime.core.book.narration.SegmentKind
 import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
@@ -45,15 +49,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val MAX_TTS_DISK_CACHE_BYTES = 64L * 1024L * 1024L
 
 /** Full Legado v3 JVM/Android/Desktop gateway delegating directly to [BookManager]. */
 class JvmSharedBookGateway(
     val manager: BookManager,
+    cacheDir: File? = null,
 ) : SharedBookGateway {
     private val stateScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ttsCacheDir: File? = cacheDir?.let { File(it, "book_tts").apply { mkdirs() } }
 
     override val sources: StateFlow<List<BookSource>> = manager.sources
     override val httpTtsSources: StateFlow<List<HttpTtsSource>> = manager.httpTtsSources
@@ -140,7 +150,23 @@ class JvmSharedBookGateway(
 
     private val mutableHttpTtsConfigVersion = MutableStateFlow(0)
     override val httpTtsConfigVersion: StateFlow<Int> = mutableHttpTtsConfigVersion.asStateFlow()
+    private val mutablePurificationVersion = MutableStateFlow(0)
+    override val purificationVersion: StateFlow<Int> = mutablePurificationVersion.asStateFlow()
     override val voicePool: StateFlow<VoicePoolConfig> = manager.multiRoleStore.voicePool
+    override val casts: StateFlow<Map<String, BookCast>> = manager.multiRoleStore.casts
+
+    init {
+        stateScope.launch {
+            manager.replaceRules.state.drop(1).collect {
+                mutablePurificationVersion.value++
+            }
+        }
+    }
+
+    override fun bookKeyFor(bookUrl: String): String = sha256Hex(bookUrl)
+
+    override fun findShelfBook(bookUrl: String): Book? =
+        manager.shelfStore.find(bookUrl) ?: manager.shelf.value.firstOrNull { it.bookUrl == bookUrl }
 
     override fun importSourcesFromText(rawJson: String): BookSourceImportResult =
         manager.importSourcesFromText(rawJson)
@@ -509,6 +535,184 @@ class JvmSharedBookGateway(
         manager.multiRoleStore.clearForcedNarratorFallback()
     }
 
+    private fun resolveCastBookKey(bookUrl: String): String {
+        val hashed = sha256Hex(bookUrl)
+        // Seamless lookup for any legacy desktop cast saved under raw bookUrl before sha256 alignment.
+        val all = manager.multiRoleStore.casts.value
+        if (all[hashed] == null && all[bookUrl] != null) return bookUrl
+        return hashed
+    }
+
+    override fun castFor(bookUrl: String): BookCast =
+        manager.multiRoleStore.castFor(resolveCastBookKey(bookUrl))
+
+    override fun upsertManualCharacter(
+        bookUrl: String,
+        bookName: String,
+        name: String,
+        gender: RoleGender,
+        tier: RoleTier,
+    ) {
+        manager.multiRoleStore.upsertManualCharacter(
+            bookKey = resolveCastBookKey(bookUrl),
+            bookName = bookName,
+            name = name,
+            gender = gender,
+            tier = tier,
+        )
+    }
+
+    override fun setCharacterTier(bookUrl: String, bookName: String, characterName: String, tier: RoleTier) {
+        manager.multiRoleStore.setCharacterTier(
+            bookKey = resolveCastBookKey(bookUrl),
+            bookName = bookName,
+            characterName = characterName,
+            tier = tier,
+        )
+    }
+
+    override fun pinCharacterVoice(bookUrl: String, bookName: String, characterName: String, voice: VoiceRef?) {
+        manager.multiRoleStore.pinCharacterVoice(
+            bookKey = resolveCastBookKey(bookUrl),
+            bookName = bookName,
+            characterName = characterName,
+            voice = voice,
+        )
+    }
+
+    override fun removeCharacter(bookUrl: String, characterName: String) {
+        manager.multiRoleStore.removeCharacter(
+            bookKey = resolveCastBookKey(bookUrl),
+            characterName = characterName,
+        )
+    }
+
+    override fun saveManualChapterRoles(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterTitle: String,
+        utterances: List<SharedNarrationUtterance>,
+        assignments: Map<Int, SharedNarrationLineRole>,
+    ) {
+        if (utterances.isEmpty()) return
+        val coreUtterances = utterances.map {
+            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = it.charOffset, text = it.text, kind = it.kind)
+        }
+        val chapterHash = hashChapterForScript(resolveCastBookKey(bookUrl), chapterIndex, chapterTitle, coreUtterances)
+        val mapped = assignments.mapValues { (_, r) ->
+            ScriptLineRole(
+                segmentIndex = r.segmentIndex,
+                speaker = r.speaker,
+                emotion = r.emotion,
+                manualOverride = r.manualOverride,
+            )
+        }
+        manager.multiRoleStore.saveScript(
+            ChapterRoleScript(
+                chapterHash = chapterHash,
+                assignments = mapped,
+                complete = true,
+            ),
+        )
+    }
+
+    override suspend fun loadHttpTtsLoginForm(source: HttpTtsSource): Result<SharedLoginUiFormState> =
+        HttpTtsLoginUiEngine.loadForm(source).map { state ->
+            SharedLoginUiFormState(
+                rows = state.rows.map { r ->
+                    SharedLoginUiRow(
+                        name = r.name,
+                        label = r.label,
+                        type = r.type,
+                        action = r.action,
+                        chars = r.chars,
+                        defaultValue = r.defaultValue,
+                        flexBasisPercent = r.flexBasisPercent,
+                    )
+                },
+                values = state.values,
+                toastMessage = state.toastMessage,
+            )
+        }
+
+    override suspend fun runHttpTtsLoginAction(
+        source: HttpTtsSource,
+        row: SharedLoginUiRow,
+        values: Map<String, String>,
+        longClick: Boolean,
+    ): SharedLoginUiActionOutcome {
+        val coreRow = LoginUiRow(
+            name = row.name,
+            label = row.label,
+            type = row.type,
+            action = row.action,
+            chars = row.chars,
+            defaultValue = row.defaultValue,
+            flexBasisPercent = row.flexBasisPercent,
+        )
+        val out = HttpTtsLoginUiEngine.runRowAction(source, coreRow, values, longClick)
+        mutableHttpTtsConfigVersion.value++
+        return SharedLoginUiActionOutcome(ok = out.ok, toastMessage = out.toastMessage, errorMessage = out.errorMessage)
+    }
+
+    override suspend fun saveHttpTtsLoginAndRun(
+        source: HttpTtsSource,
+        values: Map<String, String>,
+    ): SharedLoginUiActionOutcome {
+        val out = HttpTtsLoginUiEngine.saveAndLogin(source, values)
+        mutableHttpTtsConfigVersion.value++
+        return SharedLoginUiActionOutcome(ok = out.ok, toastMessage = out.toastMessage, errorMessage = out.errorMessage)
+    }
+
+    override fun readCachedHttpTtsAudio(cacheKey: String): SharedHttpTtsAudio? {
+        val dir = ttsCacheDir ?: return null
+        val hash = sha256Hex(cacheKey)
+        val dataFile = File(dir, "$hash.bin")
+        if (!dataFile.exists() || dataFile.length() <= 0L) return null
+        val bytes = runCatching { dataFile.readBytes() }.getOrNull() ?: return null
+        if (bytes.isEmpty()) return null
+        val ctFile = File(dir, "$hash.ct")
+        val ct = if (ctFile.exists()) runCatching { ctFile.readText().trim().takeIf { it.isNotEmpty() } }.getOrNull() else null
+        runCatching { dataFile.setLastModified(System.currentTimeMillis()) }
+        return SharedHttpTtsAudio(bytes = bytes, contentType = ct)
+    }
+
+    override fun writeCachedHttpTtsAudio(cacheKey: String, audio: SharedHttpTtsAudio) {
+        val dir = ttsCacheDir ?: return
+        if (audio.bytes.isEmpty()) return
+        runCatching {
+            dir.mkdirs()
+            val hash = sha256Hex(cacheKey)
+            val tmp = File(dir, "$hash.tmp")
+            val target = File(dir, "$hash.bin")
+            tmp.writeBytes(audio.bytes)
+            if (!tmp.renameTo(target)) {
+                target.writeBytes(audio.bytes)
+                tmp.delete()
+            }
+            val ctFile = File(dir, "$hash.ct")
+            val ct = audio.contentType?.trim().orEmpty()
+            if (ct.isNotEmpty()) ctFile.writeText(ct) else ctFile.delete()
+            trimTtsDiskCacheIfNeeded(dir)
+        }
+    }
+
+    private fun trimTtsDiskCacheIfNeeded(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".bin") } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= MAX_TTS_DISK_CACHE_BYTES) return
+        val sorted = files.sortedBy { it.lastModified() }
+        val limit = MAX_TTS_DISK_CACHE_BYTES * 3L / 4L
+        for (f in sorted) {
+            if (total <= limit) break
+            val len = f.length()
+            if (f.delete()) {
+                total -= len
+                File(dir, f.name.removeSuffix(".bin") + ".ct").delete()
+            }
+        }
+    }
+
     override fun splitChapterForNarration(
         title: String,
         body: String,
@@ -523,6 +727,7 @@ class JvmSharedBookGateway(
             SharedNarrationUtterance(
                 index = u.index,
                 paragraphIndex = u.paraIndex,
+                charOffset = u.charOffset,
                 text = u.text,
                 kind = u.kind,
             )
@@ -534,10 +739,10 @@ class JvmSharedBookGateway(
         utterances: List<SharedNarrationUtterance>,
     ): Map<Int, SharedNarrationLineRole> {
         if (utterances.isEmpty()) return emptyMap()
-        val cast = manager.multiRoleStore.castFor(bookUrl)
+        val cast = manager.multiRoleStore.castFor(resolveCastBookKey(bookUrl))
         if (cast.characters.isEmpty()) return emptyMap()
         val coreUtterances = utterances.map {
-            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = 0, text = it.text, kind = it.kind)
+            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = it.charOffset, text = it.text, kind = it.kind)
         }
         return MultiRoleAssigner.heuristicAssign(coreUtterances, 0..coreUtterances.lastIndex, cast)
             .mapValues { (_, role) ->
@@ -545,6 +750,7 @@ class JvmSharedBookGateway(
                     segmentIndex = role.segmentIndex,
                     speaker = role.speaker,
                     emotion = role.emotion,
+                    manualOverride = role.manualOverride,
                 )
             }
     }
@@ -554,57 +760,69 @@ class JvmSharedBookGateway(
         chapterIndex: Int,
         chapterTitle: String,
         utterances: List<SharedNarrationUtterance>,
+        startIndex: Int,
         availableEmotions: List<String>,
         onProgress: (done: Int, total: Int) -> Unit,
         onPartialUpdate: (Map<Int, SharedNarrationLineRole>) -> Unit,
     ): Result<Map<Int, SharedNarrationLineRole>> = withContext(Dispatchers.IO) {
         val client = manager.aiClient ?: return@withContext Result.failure(IllegalStateException("ai_not_configured"))
         val coreUtterances = utterances.map {
-            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = 0, text = it.text, kind = it.kind)
+            ReadAloudUtterance(index = it.index, paraIndex = it.paragraphIndex, charOffset = it.charOffset, text = it.text, kind = it.kind)
         }
-        val dialogueCount = coreUtterances.count { it.kind == SegmentKind.Dialogue }
-        if (dialogueCount == 0) return@withContext Result.success(emptyMap())
+        val allDialogues = coreUtterances.filter { it.kind == SegmentKind.Dialogue }
+        if (allDialogues.isEmpty()) return@withContext Result.success(emptyMap())
 
-        val chapterHash = hashChapterForScript(book.bookUrl, chapterIndex, chapterTitle, coreUtterances)
+        val bookKey = resolveCastBookKey(book.bookUrl)
+        val chapterHash = hashChapterForScript(bookKey, chapterIndex, chapterTitle, coreUtterances)
         val cached = manager.multiRoleStore.readScript(chapterHash)
         val merged = LinkedHashMap<Int, ScriptLineRole>()
+        val llmAssigned = HashSet<Int>()
         if (cached != null) {
             merged.putAll(cached.assignments)
+            llmAssigned.addAll(cached.assignments.keys)
             val cachedMap = merged.mapValues { (_, r) ->
-                SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion)
+                SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion, r.manualOverride)
             }
             if (cachedMap.isNotEmpty()) onPartialUpdate(cachedMap)
-            if (cached.complete) {
+            if (cached.complete && allDialogues.all { it.index in llmAssigned }) {
+                onProgress(allDialogues.size, allDialogues.size)
                 return@withContext Result.success(cachedMap)
             }
         }
 
-        val ranges = if (coreUtterances.size <= MultiRoleAssigner.SingleShotMaxUtterances) {
-            listOf(0..coreUtterances.lastIndex)
+        // Hierarchical windowing centered on playback startIndex (matches Android BookReadAloudController):
+        // Stage 1: fast 25-utterance window from startIndex for immediate multi-role payoff.
+        // Stage 2: remainder of chapter in large chunks (up to 220).
+        // Stage 3: backfill earlier utterances if started mid-chapter.
+        val safeStart = startIndex.coerceIn(0, coreUtterances.lastIndex)
+        val remainingCount = coreUtterances.size - safeStart
+        val stage1End = if (remainingCount <= MultiRoleAssigner.SingleShotMaxUtterances || allDialogues.size <= 20) {
+            coreUtterances.lastIndex
         } else {
-            val leadEnd = (MultiRoleAssigner.FirstWindowSize - 1).coerceAtMost(coreUtterances.lastIndex)
-            buildList {
-                add(0..leadEnd)
-                if (leadEnd + 1 <= coreUtterances.lastIndex) {
-                    addAll(MultiRoleAssigner.buildLargeChunks(coreUtterances, leadEnd + 1, coreUtterances.lastIndex))
-                }
+            minOf(safeStart + MultiRoleAssigner.FirstWindowSize - 1, coreUtterances.lastIndex)
+        }
+        val ranges = buildList {
+            add(safeStart..stage1End)
+            if (stage1End + 1 <= coreUtterances.lastIndex) {
+                addAll(MultiRoleAssigner.buildLargeChunks(coreUtterances, stage1End + 1, coreUtterances.lastIndex))
+            }
+            if (safeStart > 0) {
+                addAll(MultiRoleAssigner.buildLargeChunks(coreUtterances, 0, safeStart - 1))
             }
         }
 
-        var completedWindows = 0
-        val totalWindows = ranges.size
-        onProgress(0, totalWindows)
+        val totalDialogues = allDialogues.size
+        onProgress(allDialogues.count { it.index in llmAssigned }, totalDialogues)
 
         var lastError: Throwable? = null
         var anySucceeded = false
         for (range in ranges) {
-            val windowHasDialogue = range.any { coreUtterances[it].kind == SegmentKind.Dialogue }
-            if (!windowHasDialogue) {
-                completedWindows++
-                onProgress(completedWindows, totalWindows)
+            val windowDialogues = coreUtterances.subList(range.first, range.last + 1)
+                .filter { it.kind == SegmentKind.Dialogue }
+            if (windowDialogues.isEmpty() || windowDialogues.all { it.index in llmAssigned }) {
                 continue
             }
-            val currentCast = manager.multiRoleStore.castFor(book.bookUrl)
+            val currentCast = manager.multiRoleStore.castFor(bookKey)
             val res = MultiRoleAssigner.assignWindow(
                 client = client,
                 bookName = book.name,
@@ -618,27 +836,31 @@ class JvmSharedBookGateway(
             res.onSuccess { windowRes ->
                 anySucceeded = true
                 if (windowRes.discoveredCharacters.isNotEmpty()) {
-                    manager.multiRoleStore.mergeDiscoveredCharacters(book.bookUrl, book.name, windowRes.discoveredCharacters)
+                    manager.multiRoleStore.mergeDiscoveredCharacters(bookKey, book.name, windowRes.discoveredCharacters)
                 }
                 val speakers = windowRes.lineRoles.values.mapNotNull { it.speaker }
                 if (speakers.isNotEmpty()) {
-                    manager.multiRoleStore.ensureSpeakersRegistered(book.bookUrl, book.name, speakers)
+                    manager.multiRoleStore.ensureSpeakersRegistered(bookKey, book.name, speakers)
                 }
                 windowRes.lineRoles.forEach { (idx, role) ->
                     if (merged[idx]?.manualOverride != true) {
                         merged[idx] = role
                     }
+                    llmAssigned.add(idx)
+                }
+                windowDialogues.forEach { d ->
+                    merged.putIfAbsent(d.index, ScriptLineRole(segmentIndex = d.index, speaker = null))
+                    llmAssigned.add(d.index)
                 }
                 onPartialUpdate(
                     merged.mapValues { (_, r) ->
-                        SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion)
+                        SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion, r.manualOverride)
                     },
                 )
             }.onFailure { err ->
                 lastError = err
             }
-            completedWindows++
-            onProgress(completedWindows, totalWindows)
+            onProgress(allDialogues.count { it.index in llmAssigned }, totalDialogues)
         }
 
         if (!anySucceeded && lastError != null) {
@@ -653,7 +875,7 @@ class JvmSharedBookGateway(
         )
         Result.success(
             merged.mapValues { (_, r) ->
-                SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion)
+                SharedNarrationLineRole(r.segmentIndex, r.speaker, r.emotion, r.manualOverride)
             },
         )
     }
@@ -666,18 +888,23 @@ class JvmSharedBookGateway(
     ): VoiceRef? = manager.multiRoleStore.resolveVoiceForSegment(
         kind = kind,
         speakerName = speaker,
-        bookKey = bookUrl,
+        bookKey = resolveCastBookKey(bookUrl),
         avoidVoiceKeys = avoidVoiceKeys,
     )
 
+    private fun sha256Hex(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     private fun hashChapterForScript(
-        bookUrl: String,
+        bookKey: String,
         chapterIndex: Int,
         chapterTitle: String,
         utterances: List<ReadAloudUtterance>,
     ): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        digest.update("$bookUrl|$chapterIndex|$chapterTitle|${utterances.size}|".toByteArray())
+        digest.update("$bookKey|$chapterIndex|$chapterTitle|${utterances.size}|".toByteArray())
         utterances.take(12).forEach { digest.update(it.text.take(40).toByteArray()) }
         return digest.digest().take(12).joinToString("") { "%02x".format(it) }
     }
@@ -784,9 +1011,10 @@ actual fun createSharedBookGateway(
     aiSettings: AiSettingsStore,
     aiClient: LlmClient,
 ): SharedBookGateway = JvmSharedBookGateway(
-    BookManager(
+    manager = BookManager(
         rootDir = File(directories.dataDir),
         aiSettings = aiSettings,
         aiClient = aiClient,
     ),
+    cacheDir = File(directories.cacheDir),
 )

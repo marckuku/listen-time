@@ -107,11 +107,13 @@ import io.github.marckuku.listentime.shared.SharedNavSection
 import io.github.marckuku.listentime.shared.SharedWidePlaybackDock
 import io.github.marckuku.listentime.shared.SharedWorkspaceScaffold
 import io.github.marckuku.listentime.shared.WideDockState
+import io.github.marckuku.listentime.shared.formatDockTime
 import io.github.marckuku.listentime.shared.backup.SharedBackupDraft
 import io.github.marckuku.listentime.shared.backup.SharedBackupScreen
 import io.github.marckuku.listentime.shared.book.SharedBookDetailScreen
 import io.github.marckuku.listentime.shared.book.SharedBookNarrationCoordinator
 import io.github.marckuku.listentime.shared.book.SharedBookReaderScreen
+import io.github.marckuku.listentime.shared.book.SharedNarrationPlayerOverlay
 import io.github.marckuku.listentime.shared.book.SharedReaderCommand
 import io.github.marckuku.listentime.shared.book.SharedBookSearchScreen
 import io.github.marckuku.listentime.shared.book.SharedBookShelfScreen
@@ -133,6 +135,7 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_m
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_off
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_timer
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_stop
+import io.github.marckuku.listentime.shared.generated.resources.player_sleep_add_five
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_behavior
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_minimize_tray
 import io.github.marckuku.listentime.shared.generated.resources.desktop_close_quit
@@ -392,6 +395,14 @@ fun WindowScope.DesktopAppRoot(
     val currentSongKey = currentSong?.key
     val isCurrentSongLiked = currentSong != null && likedSongs.any { it.isSame(currentSong) }
     var playerInitialTab by remember { mutableStateOf<SharedPlayerCompanionTab?>(null) }
+    var showNarrationOverlay by remember { mutableStateOf(false) }
+
+    LaunchedEffect(narrationState.active) {
+        if (!narrationState.active) showNarrationOverlay = false
+    }
+    LaunchedEffect(activeReaderSession, showPlayerOverlay) {
+        if (activeReaderSession != null || showPlayerOverlay) showNarrationOverlay = false
+    }
 
     val systemDark = remember { isDesktopSystemDark() }
     val darkTheme = when (themeMode) {
@@ -461,7 +472,9 @@ fun WindowScope.DesktopAppRoot(
                 ProvideWindowAdaptiveSpec {
                     val windowSpec = LocalWindowSpec.current
                     val isMac = DesktopOs.current == DesktopOs.Mac
-                    val isImmersive = activeReaderSession != null || (showPlayerOverlay && nowPlaying.isActive)
+                    val isImmersive = activeReaderSession != null ||
+                        (showNarrationOverlay && narrationState.active) ||
+                        (showPlayerOverlay && nowPlaying.isActive)
                     val orderedModules = buildList {
                         if (contentModules.first in contentModules.enabled) add(contentModules.first)
                         SharedContentModule.entries
@@ -544,7 +557,8 @@ fun WindowScope.DesktopAppRoot(
                             null
                         } else {
                             val totalParas = narrationState.totalParagraphs.coerceAtLeast(1)
-                            val paraRatio = ((narrationState.paragraphIndex + 1).toFloat() / totalParas.toFloat()).coerceIn(0f, 1f)
+                            val fallbackRatio = ((narrationState.paragraphIndex + 1).toFloat() / totalParas.toFloat()).coerceIn(0f, 1f)
+                            val ratio = if (narrationState.durationMs > 0L) narrationState.progress else fallbackRatio
                             val sub = buildString {
                                 if (!narrationState.currentSpeaker.isNullOrBlank()) {
                                     append(narrationState.currentSpeaker)
@@ -564,9 +578,17 @@ fun WindowScope.DesktopAppRoot(
                                 subtitle = sub,
                                 isPlaying = narrationState.speaking && !narrationState.paused,
                                 isBusy = narrationState.loading,
-                                progress = paraRatio,
-                                leadingProgressText = "${(narrationState.paragraphIndex + 1).coerceAtMost(totalParas)}/$totalParas", // ui-text: data
-                                trailingProgressText = if (narrationState.totalChapters > 0) {
+                                progress = ratio,
+                                positionMs = narrationState.positionMs,
+                                durationMs = narrationState.durationMs,
+                                leadingProgressText = if (narrationState.durationMs > 0L) {
+                                    formatDockTime(narrationState.positionMs)
+                                } else {
+                                    "${(narrationState.paragraphIndex + 1).coerceAtMost(totalParas)}/$totalParas" // ui-text: data
+                                },
+                                trailingProgressText = if (narrationState.durationMs > 0L) {
+                                    formatDockTime(narrationState.durationMs)
+                                } else if (narrationState.totalChapters > 0) {
                                     "${narrationState.chapterIndex + 1}/${narrationState.totalChapters}" // ui-text: data
                                 } else {
                                     null
@@ -576,20 +598,10 @@ fun WindowScope.DesktopAppRoot(
                             )
                         }
                     }
-                    fun reopenNarrationReader() {
-                        val book = bookNarration.currentBook()
-                            ?: bookShelf.firstOrNull { it.bookUrl == narrationState.bookUrl }
-                            ?: Book(
-                                bookUrl = narrationState.bookUrl,
-                                origin = "",
-                                originName = "",
-                                name = narrationState.bookName,
-                                coverUrl = narrationState.bookCoverUrl,
-                                durChapterIndex = narrationState.chapterIndex,
-                                durChapterTitle = narrationState.chapterTitle,
-                                totalChapterNum = narrationState.totalChapters,
-                            )
-                        onOpenReader(book, narrationState.chapterIndex)
+                    fun openNarrationPlayer() {
+                        if (!narrationState.active) return
+                        onShowPlayerOverlay(false)
+                        showNarrationOverlay = true
                     }
                     val animate = rememberPlatformAnimationsEnabled()
                     val motion = MaterialTheme.motionScheme
@@ -658,7 +670,34 @@ fun WindowScope.DesktopAppRoot(
                                                 readerCommandEvent = readerCommandEvent,
                                                 topLeadingInset = if (isMac) 78.dp else 0.dp,
                                                 topSafeInset = if (!isMac) 36.dp else 0.dp,
+                                                onOpenNarrationPlayer = {
+                                                    onCloseReader()
+                                                    showNarrationOverlay = true
+                                                },
+                                                onOpenAiSettings = {
+                                                    onCloseReader()
+                                                    onSelectTab(DesktopTab.Me)
+                                                    onSelectMeSection(DesktopMeSection.Ai)
+                                                },
                                                 onExit = onCloseReader,
+                                            )
+                                        }
+                                    }
+                                    showNarrationOverlay && narrationState.active -> {
+                                        {
+                                            SharedNarrationPlayerOverlay(
+                                                graph = graph,
+                                                narration = bookNarration,
+                                                onDismiss = { showNarrationOverlay = false },
+                                                onOpenReader = { book, chapterIdx ->
+                                                    showNarrationOverlay = false
+                                                    onOpenReader(book, chapterIdx)
+                                                },
+                                                onOpenAiSettings = {
+                                                    showNarrationOverlay = false
+                                                    onSelectTab(DesktopTab.Me)
+                                                    onSelectMeSection(DesktopMeSection.Ai)
+                                                },
                                             )
                                         }
                                     }
@@ -754,12 +793,15 @@ fun WindowScope.DesktopAppRoot(
                                                         modifier = Modifier.size(46.dp),
                                                     )
                                                 },
-                                                onOpenPlayer = ::reopenNarrationReader,
-                                                onOpenSubtitle = ::reopenNarrationReader,
+                                                onOpenPlayer = ::openNarrationPlayer,
+                                                onOpenSubtitle = ::openNarrationPlayer,
                                                 onPrevious = bookNarration::previousParagraph,
                                                 onTogglePlay = bookNarration::togglePlayPause,
                                                 onNext = bookNarration::nextParagraph,
-                                                onOpenQueue = ::reopenNarrationReader,
+                                                onOpenQueue = ::openNarrationPlayer,
+                                                onSeekTo = if (narrationState.canSeek && narrationState.durationMs > 0L) {
+                                                    bookNarration::seekTo
+                                                } else null,
                                                 showQueueButton = false,
                                                 centerLeftAction = {
                                                     DesktopDockTextAction(
@@ -833,6 +875,16 @@ fun WindowScope.DesktopAppRoot(
                                                                     onClick = {
                                                                         showNarrationSleepMenu = false
                                                                         bookNarration.startSleepMinutes(mins)
+                                                                    },
+                                                                )
+                                                            }
+                                                            if (narrationState.sleepTimer.active && !narrationState.stopAfterChapter) {
+                                                                SharedMenuItem(
+                                                                    text = stringResource(Res.string.player_sleep_add_five),
+                                                                    icon = SharedIcons.Outlined.Add,
+                                                                    onClick = {
+                                                                        showNarrationSleepMenu = false
+                                                                        bookNarration.extendSleepMinutes(5)
                                                                     },
                                                                 )
                                                             }
@@ -1157,7 +1209,7 @@ fun WindowScope.DesktopAppRoot(
                                                         modifier = Modifier.size(42.dp),
                                                     )
                                                 },
-                                                onOpenPlayer = ::reopenNarrationReader,
+                                                onOpenPlayer = ::openNarrationPlayer,
                                                 onTogglePlay = bookNarration::togglePlayPause,
                                                 onPrevious = bookNarration::previousParagraph,
                                                 onNext = bookNarration::nextParagraph,
@@ -1349,6 +1401,7 @@ fun WindowScope.DesktopAppRoot(
                                                     graph = graph,
                                                     currentTrackId = currentEpisodeId,
                                                     currentSongKey = currentSongKey,
+                                                    currentNarrationBookKey = narrationState.bookKey.takeIf { narrationState.active },
                                                     searchTriggerNonce = librarySearchTriggerNonce,
                                                     onShowSnackbar = onShowSnackbar,
                                                     onResumeRecord = { record ->
@@ -1389,9 +1442,13 @@ fun WindowScope.DesktopAppRoot(
                                                                 }
                                                             }
                                                             ContentKind.Narration -> {
-                                                                val book = bookShelf.firstOrNull { it.bookUrl == record.albumId }
-                                                                if (book != null) {
-                                                                    onOpenReader(book, record.trackId.toIntOrNull())
+                                                                if (!record.item.isNullOrBlank()) {
+                                                                    bookNarration.resumeHistory(record)
+                                                                } else {
+                                                                    val book = bookShelf.firstOrNull { it.bookUrl == record.albumId }
+                                                                    if (book != null) {
+                                                                        onOpenReader(book, record.trackId.toIntOrNull())
+                                                                    }
                                                                 }
                                                             }
                                                         }
