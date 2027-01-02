@@ -704,6 +704,64 @@ fun SharedBookReaderScreen(
     val overlayBorder = if (isDarkPaper) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val narrationAccent = settings.ttsHighlightColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
 
+    // Paper-harmonized palette for the left TOC sidebar (floating card & pinned pane) so warm/sepia/green/dark
+    // reading themes never clash with a stark white drawer or blind the user in night reading mode.
+    val baseScheme = MaterialTheme.colorScheme
+    val tocSurfaceColor = remember(activePreset, paperBg, isDarkPaper, baseScheme) {
+        when {
+            activePreset == null -> baseScheme.surfaceContainerLow
+            isDarkPaper -> lerp(paperBg, Color(0xFF21242A), 0.72f)
+            else -> lerp(paperBg, Color.White, 0.56f)
+        }
+    }
+    val tocColorScheme = remember(activePreset, paperBg, paperFg, isDarkPaper, tocSurfaceColor, baseScheme) {
+        if (activePreset == null) {
+            baseScheme
+        } else {
+            val tocOnSurface = if (isDarkPaper) {
+                if (paperFg.luminance() > 0.45f) paperFg else Color(0xFFE7E9EE)
+            } else {
+                paperFg
+            }
+            val tocOnSurfaceVariant = lerp(tocOnSurface, tocSurfaceColor, 0.40f)
+            val tocInputWell = if (isDarkPaper) {
+                lerp(tocSurfaceColor, Color.White, 0.08f)
+            } else {
+                lerp(tocSurfaceColor, paperFg, 0.055f)
+            }
+            val tocPillHigh = if (isDarkPaper) {
+                lerp(tocSurfaceColor, Color.White, 0.11f)
+            } else {
+                lerp(tocSurfaceColor, Color.White, 0.76f)
+            }
+            val tocPrimary = if (isDarkPaper && baseScheme.primary.luminance() < 0.35f) {
+                lerp(baseScheme.primary, Color.White, 0.38f)
+            } else {
+                baseScheme.primary
+            }
+            val tocOutlineVariant = if (isDarkPaper) {
+                Color.White.copy(alpha = 0.14f)
+            } else {
+                paperFg.copy(alpha = 0.13f)
+            }
+            baseScheme.copy(
+                primary = tocPrimary,
+                background = tocSurfaceColor,
+                onBackground = tocOnSurface,
+                surface = tocSurfaceColor,
+                onSurface = tocOnSurface,
+                onSurfaceVariant = tocOnSurfaceVariant,
+                surfaceContainerLowest = tocSurfaceColor,
+                surfaceContainerLow = tocSurfaceColor,
+                surfaceContainer = tocInputWell,
+                surfaceContainerHigh = tocPillHigh,
+                surfaceContainerHighest = tocInputWell,
+                outlineVariant = tocOutlineVariant,
+            )
+        }
+    }
+    val tocBorderColor = if (isDarkPaper) Color.White.copy(alpha = 0.13f) else paperFg.copy(alpha = 0.10f)
+
     // Page turn hook populated by active stage (Paged or Scroll)
     var turnPageHandler by remember { mutableStateOf<(Int) -> Unit>({}) }
     val latestTurnPage by rememberUpdatedState(turnPageHandler)
@@ -824,6 +882,8 @@ fun SharedBookReaderScreen(
         )
         val readerWindowWidth = maxWidth
         val isDesktopReader = readerWindowWidth >= 900.dp
+        val desktopFloatingTocWidth = (readerWindowWidth * 0.27f).coerceIn(380.dp, 440.dp)
+        val desktopPinnedTocWidth = (readerWindowWidth * 0.25f).coerceIn(360.dp, 410.dp)
         if (!isDesktopReader && tocPinned) {
             tocPinned = false
         }
@@ -834,50 +894,57 @@ fun SharedBookReaderScreen(
         // Main horizontal split: optional pinned left TOC sidebar + reading stage
         Row(modifier = Modifier.fillMaxSize()) {
             if (showPinnedToc) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .width(320.dp)
-                        .fillMaxHeight()
-                        .padding(top = topSafeInset + if (topLeadingInset > 0.dp) 34.dp else 0.dp),
-                ) {
-                    ReaderTocSidebarContent(
-                        book = book,
-                        chapters = chapters,
-                        currentIndex = chapterIndex,
-                        cachedIndices = cachedIndices,
-                        isCaching = isCachingBook,
-                        bookmarks = bookBookmarks,
-                        canPin = true,
-                        isPinned = true,
-                        focusSearchNonce = tocFocusSearchNonce,
-                        requestedTab = tocRequestedTab,
-                        requestedTabNonce = tocRequestedTabNonce,
-                        onRefreshChapters = {
-                            scope.launch {
-                                graph.books.loadChapters(book, forceRefresh = true).onSuccess { loaded ->
-                                    if (loaded.isNotEmpty()) chapters = loaded
-                                }
-                            }
-                        },
-                        onTogglePin = { tocPinned = false },
-                        onOpenCache = if (book.isLocal) null else ({ showCacheDialog = true }),
-                        onDeleteBookmark = { id -> persistBookmarks(bookBookmarks.filterNot { it.id == id }) },
-                        onSelectChapter = { idx ->
-                            jumpToChapter(idx, endOfChapter = false)
-                        },
-                        onClose = {
-                            tocPinned = false
-                            showTocDrawer = false
-                        },
-                    )
+                MaterialTheme(colorScheme = tocColorScheme) {
+                    Surface(
+                        color = tocSurfaceColor,
+                        contentColor = tocColorScheme.onSurface,
+                        modifier = Modifier
+                            .width(desktopPinnedTocWidth)
+                            .fillMaxHeight(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topSafeInset + if (topLeadingInset > 0.dp) 34.dp else 0.dp),
+                        ) {
+                            ReaderTocSidebarContent(
+                                book = book,
+                                chapters = chapters,
+                                currentIndex = chapterIndex,
+                                cachedIndices = cachedIndices,
+                                isCaching = isCachingBook,
+                                bookmarks = bookBookmarks,
+                                canPin = true,
+                                isPinned = true,
+                                focusSearchNonce = tocFocusSearchNonce,
+                                requestedTab = tocRequestedTab,
+                                requestedTabNonce = tocRequestedTabNonce,
+                                onRefreshChapters = {
+                                    scope.launch {
+                                        graph.books.loadChapters(book, forceRefresh = true).onSuccess { loaded ->
+                                            if (loaded.isNotEmpty()) chapters = loaded
+                                        }
+                                    }
+                                },
+                                onTogglePin = { tocPinned = false },
+                                onOpenCache = if (book.isLocal) null else ({ showCacheDialog = true }),
+                                onDeleteBookmark = { id -> persistBookmarks(bookBookmarks.filterNot { it.id == id }) },
+                                onSelectChapter = { idx ->
+                                    jumpToChapter(idx, endOfChapter = false)
+                                },
+                                onClose = {
+                                    tocPinned = false
+                                    showTocDrawer = false
+                                },
+                            )
+                        }
+                    }
                 }
                 Box(
                     modifier = Modifier
                         .width(1.dp)
                         .fillMaxHeight()
-                        .background(overlayBorder),
+                        .background(tocBorderColor),
                 )
             }
 
@@ -2107,55 +2174,102 @@ fun SharedBookReaderScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.30f))
+                    .background(
+                        Color.Black.copy(
+                            alpha = when {
+                                !isDesktopReader -> 0.30f
+                                isDarkPaper -> 0.26f
+                                else -> 0.12f
+                            },
+                        ),
+                    )
                     .sharedQuietClickable { showTocDrawer = false },
             ) {
                 val drawerShape = if (isDesktopReader) {
-                    RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
+                    RoundedCornerShape(24.dp)
                 } else {
                     RoundedCornerShape(0.dp)
                 }
-                Surface(
-                    shape = drawerShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .widthIn(min = 290.dp, max = 360.dp)
-                        .fillMaxWidth(0.84f)
-                        .xmShadow(XmShadowLevel.Modal, drawerShape)
-                        .sharedQuietClickable {},
-                ) {
-                    Box(Modifier.padding(top = topSafeInset + if (topLeadingInset > 0.dp) 32.dp else 0.dp)) {
-                        ReaderTocSidebarContent(
-                            book = book,
-                            chapters = chapters,
-                            currentIndex = chapterIndex,
-                            cachedIndices = cachedIndices,
-                            isCaching = isCachingBook,
-                            bookmarks = bookBookmarks,
-                            canPin = isDesktopReader,
-                            isPinned = false,
-                            focusSearchNonce = tocFocusSearchNonce,
-                            requestedTab = tocRequestedTab,
-                            requestedTabNonce = tocRequestedTabNonce,
-                            onRefreshChapters = {
-                                scope.launch {
-                                    graph.books.loadChapters(book, forceRefresh = true).onSuccess { loaded ->
-                                        if (loaded.isNotEmpty()) chapters = loaded
+                val drawerTopInset = topSafeInset + if (topLeadingInset > 0.dp) 40.dp else 16.dp
+                val drawerSurfaceColor = if (isDesktopReader) {
+                    tocSurfaceColor.copy(alpha = if (isDarkPaper) 0.96f else 0.97f)
+                } else {
+                    tocSurfaceColor
+                }
+                val specularTopColor = Color.White.copy(alpha = if (isDarkPaper) 0.14f else 0.58f)
+                MaterialTheme(colorScheme = tocColorScheme) {
+                    Surface(
+                        shape = drawerShape,
+                        color = drawerSurfaceColor,
+                        contentColor = tocColorScheme.onSurface,
+                        border = if (isDesktopReader) BorderStroke(0.5.dp, tocBorderColor) else null,
+                        modifier = Modifier
+                            .then(
+                                if (isDesktopReader) {
+                                    Modifier
+                                        .padding(start = 16.dp, top = drawerTopInset, bottom = 16.dp)
+                                        .width(desktopFloatingTocWidth)
+                                        .fillMaxHeight()
+                                } else {
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .widthIn(min = 290.dp, max = 360.dp)
+                                        .fillMaxWidth(0.84f)
+                                },
+                            )
+                            .xmShadow(XmShadowLevel.Modal, drawerShape, darkOverride = isDarkPaper)
+                            .sharedQuietClickable {},
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (isDesktopReader) {
+                                        Modifier.drawBehind {
+                                            val inset = 22.dp.toPx()
+                                            val endX = (size.width - inset).coerceAtLeast(inset)
+                                            drawLine(
+                                                color = specularTopColor,
+                                                start = Offset(inset, 0.75f),
+                                                end = Offset(endX, 0.75f),
+                                                strokeWidth = 1.dp.toPx(),
+                                            )
+                                        }
+                                    } else {
+                                        Modifier.padding(top = topSafeInset + if (topLeadingInset > 0.dp) 32.dp else 0.dp)
+                                    },
+                                ),
+                        ) {
+                            ReaderTocSidebarContent(
+                                book = book,
+                                chapters = chapters,
+                                currentIndex = chapterIndex,
+                                cachedIndices = cachedIndices,
+                                isCaching = isCachingBook,
+                                bookmarks = bookBookmarks,
+                                canPin = isDesktopReader,
+                                isPinned = false,
+                                focusSearchNonce = tocFocusSearchNonce,
+                                requestedTab = tocRequestedTab,
+                                requestedTabNonce = tocRequestedTabNonce,
+                                onRefreshChapters = {
+                                    scope.launch {
+                                        graph.books.loadChapters(book, forceRefresh = true).onSuccess { loaded ->
+                                            if (loaded.isNotEmpty()) chapters = loaded
+                                        }
                                     }
-                                }
-                            },
-                            onTogglePin = { tocPinned = true },
-                            onOpenCache = if (book.isLocal) null else ({ showCacheDialog = true }),
-                            onDeleteBookmark = { id -> persistBookmarks(bookBookmarks.filterNot { it.id == id }) },
-                            onSelectChapter = { idx ->
-                                jumpToChapter(idx, endOfChapter = false)
-                                showTocDrawer = false
-                                menusVisible = false
-                            },
-                            onClose = { showTocDrawer = false },
-                        )
+                                },
+                                onTogglePin = { tocPinned = true },
+                                onOpenCache = if (book.isLocal) null else ({ showCacheDialog = true }),
+                                onDeleteBookmark = { id -> persistBookmarks(bookBookmarks.filterNot { it.id == id }) },
+                                onSelectChapter = { idx ->
+                                    jumpToChapter(idx, endOfChapter = false)
+                                    showTocDrawer = false
+                                    menusVisible = false
+                                },
+                                onClose = { showTocDrawer = false },
+                            )
+                        }
                     }
                 }
             }

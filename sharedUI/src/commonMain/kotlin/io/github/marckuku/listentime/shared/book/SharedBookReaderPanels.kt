@@ -370,91 +370,63 @@ internal fun ReaderTocSidebarContent(
         }
     }
 
+    val scheme = MaterialTheme.colorScheme
+
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
+            // Row 1: Book title (full width, never crowded) + quiet Pin & Close controls only.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        text = book.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val summary = if (!book.isLocal && cachedIndices.isNotEmpty()) {
-                        stringResource(Res.string.book_toc_summary_cached, chapters.size, cachedIndices.size)
-                    } else {
-                        stringResource(Res.string.book_detail_toc_title, chapters.size)
-                    }
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (drawerTab == 0) {
-                    if (onOpenCache != null) {
-                        IconButton(onClick = onOpenCache, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                imageVector = if (isCaching) SharedIcons.Outlined.Downloading else SharedIcons.Outlined.Download,
-                                contentDescription = stringResource(Res.string.book_cache_title),
-                                tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            if (displayed.isNotEmpty()) {
-                                scope.launch { listState.animateScrollToItem((currentPosInDisplayed - 4).coerceAtLeast(0)) }
-                            }
-                        },
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = SharedIcons.Outlined.MyLocation,
-                            contentDescription = stringResource(Res.string.book_toc_locate_current),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    IconButton(onClick = { reversed = !reversed }, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = SharedIcons.Outlined.Sort,
-                            contentDescription = stringResource(Res.string.book_toc_reverse),
-                            tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = book.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (canPin) {
-                    IconButton(onClick = onTogglePin, modifier = Modifier.size(34.dp)) {
+                    val pinBg = if (isPinned) scheme.primary.copy(alpha = 0.14f) else scheme.onSurface.copy(alpha = 0.05f)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(pinBg)
+                            .sharedQuietClickable(role = Role.Button, onClick = onTogglePin),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             imageVector = if (isPinned) SharedIcons.Outlined.LeftPanelClose else SharedIcons.Outlined.LeftPanelOpen,
                             contentDescription = stringResource(
                                 if (isPinned) Res.string.book_reader_unpin_toc else Res.string.book_reader_pin_toc,
                             ),
-                            tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
+                            tint = if (isPinned) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
                         )
                     }
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(scheme.onSurface.copy(alpha = 0.05f))
+                        .sharedQuietClickable(role = Role.Button, onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = SharedIcons.Outlined.Close,
                         contentDescription = stringResource(Res.string.action_close),
-                        modifier = Modifier.size(18.dp),
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp),
                     )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             SharedSlidingSegments(
                 labels = listOf(
                     stringResource(Res.string.book_reader_toc),
@@ -463,14 +435,15 @@ internal fun ReaderTocSidebarContent(
                 selected = drawerTab,
                 onSelect = { drawerTab = it },
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
 
             if (drawerTab == 1) {
                 if (bookmarks.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = stringResource(Res.string.listen_empty_bookmarks),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
                 } else {
@@ -478,21 +451,23 @@ internal fun ReaderTocSidebarContent(
                     LazyColumn(
                         state = bmListState,
                         modifier = Modifier.fillMaxSize().xmVerticalScrollbar(bmListState),
+                        contentPadding = PaddingValues(end = 10.dp, bottom = 16.dp),
                     ) {
                         items(bookmarks, key = { it.id }) { bm ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .sharedQuietClickable { onSelectChapter(bm.chapterIndex) }
-                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         text = bm.chapterTitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
+                                        color = scheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -500,7 +475,7 @@ internal fun ReaderTocSidebarContent(
                                         Text(
                                             text = bm.snippet,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = scheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -511,11 +486,11 @@ internal fun ReaderTocSidebarContent(
                                         imageVector = SharedIcons.Outlined.Delete,
                                         contentDescription = stringResource(Res.string.bookmark_delete_action),
                                         modifier = Modifier.size(17.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = scheme.onSurfaceVariant,
                                     )
                                 }
                             }
-                            SharedMediaHairlineDivider(startIndent = 6.dp)
+                            SharedMediaHairlineDivider(startIndent = 10.dp)
                         }
                     }
                 }
@@ -527,16 +502,91 @@ internal fun ReaderTocSidebarContent(
                     onSubmit = {},
                     modifier = Modifier.focusRequester(searchFocusRequester),
                 )
-                if (query.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(10.dp))
+
+                // Row 2 (TOC context + tools): full chapter/cache summary on the left, Cache / Locate / Reverse on the right.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val summaryText = when {
+                        query.isNotBlank() -> stringResource(Res.string.book_toc_search_count, displayed.size)
+                        !book.isLocal && cachedIndices.isNotEmpty() -> stringResource(
+                            Res.string.book_toc_summary_cached,
+                            chapters.size,
+                            cachedIndices.size,
+                        )
+                        else -> stringResource(Res.string.book_detail_toc_title, chapters.size)
+                    }
                     Text(
-                        text = stringResource(Res.string.book_toc_search_count, displayed.size),
-                        style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        text = summaryText,
+                        style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (onOpenCache != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (isCaching) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                                .sharedQuietClickable(role = Role.Button, onClick = onOpenCache),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isCaching) SharedIcons.Outlined.Downloading else SharedIcons.Outlined.Download,
+                                contentDescription = stringResource(Res.string.book_cache_title),
+                                tint = if (isCaching) scheme.primary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .sharedQuietClickable(role = Role.Button) {
+                                if (displayed.isNotEmpty()) {
+                                    scope.launch { listState.animateScrollToItem((currentPosInDisplayed - 4).coerceAtLeast(0)) }
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = SharedIcons.Outlined.MyLocation,
+                            contentDescription = stringResource(Res.string.book_toc_locate_current),
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(if (reversed) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                            .sharedQuietClickable(role = Role.Button) { reversed = !reversed },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = SharedIcons.Outlined.Sort,
+                            contentDescription = stringResource(Res.string.book_toc_reverse),
+                            tint = if (reversed) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
+
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = scheme.outlineVariant.copy(alpha = 0.55f),
+                )
+
                 if (displayed.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(
@@ -546,7 +596,7 @@ internal fun ReaderTocSidebarContent(
                             Text(
                                 text = stringResource(Res.string.book_toc_search_empty),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                             )
                             if (chapters.isEmpty() && onRefreshChapters != null) {
                                 SharedSettingsPillButton(
@@ -561,19 +611,28 @@ internal fun ReaderTocSidebarContent(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
-                        contentPadding = PaddingValues(end = 10.dp, bottom = if (displayed.size > 15) 56.dp else 12.dp),
+                        contentPadding = PaddingValues(
+                            top = 6.dp,
+                            end = 10.dp,
+                            bottom = if (displayed.size > 15 && query.isBlank()) 68.dp else 16.dp,
+                        ),
                     ) {
-                        items(displayed, key = { "${it.index}:${it.url}" }) { chapter ->
+                        itemsIndexed(displayed, key = { _, ch -> "${ch.index}:${ch.url}" }) { pos, chapter ->
                             val isCurrent = chapter.index == currentIndex
                             val isCached = chapter.index in cachedIndices
+                            val nextIsCurrent = displayed.getOrNull(pos + 1)?.index == currentIndex
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isCurrent) scheme.primary.copy(alpha = 0.10f) else Color.Transparent)
                                     .sharedQuietClickable(enabled = !chapter.isVolume) {
                                         onSelectChapter(chapter.index)
                                     }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    .padding(
+                                        horizontal = 10.dp,
+                                        vertical = if (chapter.isVolume) 12.dp else 11.dp,
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
@@ -581,54 +640,72 @@ internal fun ReaderTocSidebarContent(
                                         .width(3.dp)
                                         .height(18.dp)
                                         .clip(RoundedCornerShape(2.dp))
-                                        .background(
-                                            if (isCurrent) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        ),
+                                        .background(if (isCurrent) scheme.primary else Color.Transparent),
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = chapter.title,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = if (chapter.isVolume) {
+                                        MaterialTheme.typography.labelLarge
+                                    } else {
+                                        MaterialTheme.typography.bodyMedium
+                                    },
                                     fontWeight = if (isCurrent || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal,
                                     color = when {
-                                        isCurrent -> MaterialTheme.colorScheme.primary
-                                        chapter.isVolume -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        else -> MaterialTheme.colorScheme.onSurface
+                                        isCurrent -> scheme.primary
+                                        chapter.isVolume -> scheme.onSurfaceVariant
+                                        else -> scheme.onSurface
                                     },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (isCached && !chapter.isVolume && !book.isLocal) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(Res.string.book_toc_cached),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(
+                                                if (isCurrent) {
+                                                    scheme.primary.copy(alpha = 0.12f)
+                                                } else {
+                                                    scheme.onSurface.copy(alpha = 0.055f)
+                                                },
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(Res.string.book_toc_cached),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isCurrent) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                        )
+                                    }
                                 }
                             }
-                            SharedMediaHairlineDivider(startIndent = 17.dp)
+                            if (!isCurrent && !nextIsCurrent && pos < displayed.lastIndex) {
+                                SharedMediaHairlineDivider(startIndent = 23.dp)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Quick-jump floating pill for long chapter lists (Top / Current / Bottom).
+        // Centered floating quick-jump pill for long chapter lists (Top / Current / Bottom), leaving right edge clear for scrollbar & cached pills.
         if (drawerTab == 0 && query.isBlank() && displayed.size > 15) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f)),
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(14.dp)
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
                     .xmShadow(XmShadowLevel.Floating, CircleShape),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     IconButton(
                         onClick = { scope.launch { listState.animateScrollToItem(0) } },
@@ -637,7 +714,7 @@ internal fun ReaderTocSidebarContent(
                         Icon(
                             SharedIcons.Filled.KeyboardArrowUp,
                             contentDescription = stringResource(Res.string.book_toc_jump_top),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -650,7 +727,7 @@ internal fun ReaderTocSidebarContent(
                         Icon(
                             SharedIcons.Outlined.MyLocation,
                             contentDescription = stringResource(Res.string.book_toc_locate_current),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = scheme.primary,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -661,7 +738,7 @@ internal fun ReaderTocSidebarContent(
                         Icon(
                             SharedIcons.Filled.KeyboardArrowDown,
                             contentDescription = stringResource(Res.string.book_toc_jump_bottom),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
