@@ -254,6 +254,7 @@ fun SharedLibraryScreen(
     onPlaySong: (MusicItem, List<MusicItem>) -> Unit,
     onOpenStarredSheet: (MusicSheet) -> Unit,
     onOpenBookmark: (BookmarkEntry) -> Unit,
+    onResumeSong: ((MusicItem, List<MusicItem>, Long) -> Unit)? = null,
     onOpenAlbum: (Album) -> Unit = {},
     onOpenAnchor: (String) -> Unit = {},
     onPlayTrack: (Track, Long) -> Unit = { _, _ -> },
@@ -441,6 +442,23 @@ fun SharedLibraryScreen(
         }
     }
     val continueCards = remember(orderedHistory) { orderedHistory.take(10) }
+    val recentSongsQueue = remember(orderedHistory) {
+        orderedHistory.mapNotNull { rec -> rec.takeIf { it.kind == ContentKind.Song }?.song }
+    }
+    val handleResumeRecord: (ListenRecord) -> Unit = { record ->
+        if (record.kind == ContentKind.Song) {
+            val target = record.song
+            if (target != null && onResumeSong != null) {
+                val queue = recentSongsQueue.takeIf { list -> list.any { it.isSame(target) } } ?: listOf(target)
+                val resumePos = if (record.isFinished()) 0L else record.positionMs
+                onResumeSong(target, queue, resumePos)
+            } else {
+                onResumeRecord(record)
+            }
+        } else {
+            onResumeRecord(record)
+        }
+    }
 
     val indexPane: @Composable () -> Unit = {
         LibraryIndexPane(
@@ -470,7 +488,7 @@ fun SharedLibraryScreen(
                 if (!searchOpen) searchQuery = ""
             },
             onSelectDestination = ::selectDestination,
-            onResumeRecord = onResumeRecord,
+            onResumeRecord = handleResumeRecord,
             onOpenAlbum = onOpenAlbum,
             onRemoveRecord = { record -> scope.launch { graph.listens.remove(record) } },
             onOpenStarredSheet = onOpenStarredSheet,
@@ -538,7 +556,7 @@ fun SharedLibraryScreen(
                     bookmarks = bookmarks,
                     currentTrackId = currentTrackId,
                     currentSongKey = currentSongKey,
-                    onResumeRecord = onResumeRecord,
+                    onResumeRecord = handleResumeRecord,
                     onOpenAlbum = onOpenAlbum,
                     onPlaySong = onPlaySong,
                     onOpenLiked = {
@@ -562,7 +580,7 @@ fun SharedLibraryScreen(
                             showBack = showBack,
                             onBack = { compactShowingDetail = false },
                             onRequestClear = { showClearHistoryDialog = true },
-                            onResumeRecord = onResumeRecord,
+                            onResumeRecord = handleResumeRecord,
                             onOpenAlbum = onOpenAlbum,
                             onRemoveRecord = { record -> scope.launch { graph.listens.remove(record) } },
                         )

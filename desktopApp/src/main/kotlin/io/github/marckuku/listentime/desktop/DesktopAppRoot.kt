@@ -1396,6 +1396,9 @@ fun WindowScope.DesktopAppRoot(
                                                             }
                                                         }
                                                     },
+                                                    onResumeSong = { song, queue, posMs ->
+                                                        playback.playSong(song, queue, startPositionMs = posMs)
+                                                    },
                                                     onPlaySong = { song, queue ->
                                                         playback.playSong(song, queue)
                                                     },

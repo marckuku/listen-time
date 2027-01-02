@@ -459,14 +459,19 @@ internal fun Note(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Plays a local history row from where it stopped: an episode from its saved position, a song with the list it was
- * played from when that list is still kept. A finished item starts over.
+ * Plays a local history row from where it stopped: an episode from its saved position, and a song with the recent
+ * music records directly as its playback queue. A finished item starts over.
  */
-internal fun LibraryViewModel.resume(record: ListenRecord, onPlay: (String, String, Long) -> Unit, onPlaySong: (SongResume) -> Unit) {
+internal fun LibraryViewModel.resume(
+    record: ListenRecord,
+    onPlay: (String, String, Long) -> Unit,
+    onPlaySong: (SongResume) -> Unit,
+    recentSongsOrder: List<io.github.marckuku.listentime.core.model.MusicItem>? = null,
+) {
     if (record.kind == ContentKind.Narration) {
         resumeNarration(record)
     } else if (record.kind == ContentKind.Song) {
-        resumeSong(record) { onPlaySong(it.copy(positionMs = resumeAt(it.positionMs, record.durationMs))) }
+        resumeSong(record, recentSongsOrder) { onPlaySong(it.copy(positionMs = resumeAt(it.positionMs, record.durationMs))) }
     } else {
         onPlay(record.albumId, record.trackId, resumeAt(record.positionMs, record.durationMs))
     }

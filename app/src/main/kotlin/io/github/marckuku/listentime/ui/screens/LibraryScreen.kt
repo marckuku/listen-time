@@ -303,7 +303,10 @@ fun LibraryScreen(
                 if (recent.isNotEmpty() && !managing) {
                     item(key = "continue") {
                         ContinueRow(recent, nowPlaying, links.onOpenRecent) { record ->
-                            viewModel.resume(record, links.onPlay, links.onPlaySong)
+                            val recentSongsOrder = openedKeys.orEmpty()
+                                .mapNotNull(latest::get)
+                                .mapNotNull { it.takeIf { r -> r.kind == ContentKind.Song }?.song }
+                            viewModel.resume(record, links.onPlay, links.onPlaySong, recentSongsOrder)
                         }
                     }
                     item(key = "continueGap") { Spacer(Modifier.height(18.dp)) }

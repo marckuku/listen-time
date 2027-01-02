@@ -10,9 +10,12 @@ import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.media.BookmarkEntry
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.ListenRecord
+import io.github.marckuku.listentime.core.media.MusicPlaySource
 import io.github.marckuku.listentime.core.media.PlaybackBookmarkStore
 import io.github.marckuku.listentime.core.media.SongResume
+import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.Credentials
+import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.SubscribedAlbum
@@ -114,22 +117,30 @@ class LibraryViewModel(
         }
     }
 
-    private var resumeSongJob: kotlinx.coroutines.Job? = null
-    private var pendingResumeSongKey: String? = null
-
-    /** Reads back the list a song row was played from, then hands it to [play]. 听书 rows have none. */
-    fun resumeSong(record: ListenRecord, play: (SongResume) -> Unit) {
-        val key = "${record.albumId}:${record.trackId}"
-        if (resumeSongJob?.isActive == true && pendingResumeSongKey == key) return
-        resumeSongJob?.cancel()
-        pendingResumeSongKey = key
-        resumeSongJob = viewModelScope.launch {
-            try {
-                listens.resume(record)?.let(play)
-            } finally {
-                if (pendingResumeSongKey == key) pendingResumeSongKey = null
-            }
-        }
+    /**
+     * Plays a recent music record using the recent music records list directly as the playback queue
+     * (preserving the caller's on-screen order when provided, or newest-first local history otherwise).
+     */
+    fun resumeSong(
+        record: ListenRecord,
+        recentSongsOrder: List<MusicItem>? = null,
+        play: (SongResume) -> Unit,
+    ) {
+        val target = record.song ?: return
+        val recentSongs = (recentSongsOrder ?: listenHistory.value.orEmpty()
+            .mapNotNull { it.takeIf { r -> r.kind == ContentKind.Song }?.song })
+            .distinctBy { it.key }
+        val queue = recentSongs.takeIf { list -> list.any { it.isSame(target) } } ?: listOf(target)
+        val index = queue.indexOfFirst { it.isSame(target) }.coerceAtLeast(0)
+        play(
+            SongResume(
+                songs = queue,
+                index = index,
+                positionMs = record.positionMs,
+                source = MusicPlaySource(MusicPlaySource.Type.Single),
+                queue = null,
+            ),
+        )
     }
 
     fun removeHistory(record: ListenRecord) {

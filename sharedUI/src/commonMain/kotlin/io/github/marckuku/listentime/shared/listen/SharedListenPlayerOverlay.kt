@@ -2730,12 +2730,15 @@ private fun PlayerQueuePanel(
     )
 
     // When an audiobook queue hydrates asynchronously from 1 track -> full 200-episode album page, center on the playing episode once.
+    // Guard edge paging until initial scroll-to-current settles so opening page 2+ never eagerly pulls page 1.
     val activeEpisodeId = (content as? SharedPlaybackContent.Episode)?.track?.id
     var lastScrolledEpisodeId by remember { mutableStateOf<String?>(null) }
+    var episodePagingArmed by remember(activeEpisodeId) { mutableStateOf(queueSize > 1) }
     LaunchedEffect(activeEpisodeId, queueSize, currentIdx) {
         if (activeEpisodeId != null && queueSize > 1 && currentIdx >= 0 && lastScrolledEpisodeId != activeEpisodeId) {
             lastScrolledEpisodeId = activeEpisodeId
             queueListState.scrollToItem((currentIdx - 2).coerceAtLeast(0))
+            episodePagingArmed = true
         }
     }
 
@@ -2745,19 +2748,19 @@ private fun PlayerQueuePanel(
             derivedStateOf {
                 val total = queueListState.layoutInfo.totalItemsCount
                 val last = queueListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                total > 0 && last >= total - 4
+                total > 0 && last >= total - 5
             }
         }
         val nearTop by remember(content.queue.size) {
             derivedStateOf { queueListState.firstVisibleItemIndex <= 3 }
         }
-        LaunchedEffect(nearBottom, episodeQueue.reachedEnd, episodeQueue.pagingErrorCode, content.queue.size) {
-            if (nearBottom && latestQueue.items.isNotEmpty() && !latestQueue.reachedEnd && latestQueue.pagingErrorCode == null) {
+        LaunchedEffect(episodePagingArmed, nearBottom, episodeQueue.reachedEnd, episodeQueue.pagingErrorCode, content.queue.size) {
+            if (episodePagingArmed && nearBottom && latestQueue.items.isNotEmpty() && !latestQueue.reachedEnd && latestQueue.pagingErrorCode == null) {
                 onLoadMoreEpisodeQueue(true)
             }
         }
-        LaunchedEffect(nearTop, episodeQueue.hasEarlier, episodeQueue.pagingErrorCode, content.queue.size) {
-            if (nearTop && latestQueue.hasEarlier && latestQueue.pagingErrorCode == null) {
+        LaunchedEffect(episodePagingArmed, nearTop, episodeQueue.hasEarlier, episodeQueue.pagingErrorCode, content.queue.size) {
+            if (episodePagingArmed && nearTop && latestQueue.hasEarlier && latestQueue.pagingErrorCode == null) {
                 onLoadMoreEpisodeQueue(false)
             }
         }
@@ -2882,7 +2885,7 @@ private fun PlayerQueuePanel(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                itemsIndexed(content.queue, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                itemsIndexed(content.queue, key = { _, t -> t.id }) { idx, track ->
                     SharedEpisodeRow(
                         track = track,
                         indexLabel = (track.officialPosition ?: track.orderNo ?: track.episode ?: (idx + 1)).toString(),
