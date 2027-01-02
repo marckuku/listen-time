@@ -106,6 +106,8 @@ import io.github.marckuku.listentime.shared.generated.resources.rss_title
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedMenu
+import io.github.marckuku.listentime.shared.ui.SharedMenuDivider
+import io.github.marckuku.listentime.shared.ui.SharedMenuHeader
 import io.github.marckuku.listentime.shared.ui.SharedMenuItem
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
@@ -703,14 +705,20 @@ private fun BookGridCard(
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .alpha(if (cardHovered || menuExpanded) 1f else 0.42f),
+                        .padding(6.dp)
+                        .alpha(if (cardHovered || menuExpanded) 1f else 0.72f),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    val coverActionBorder = BorderStroke(
+                        0.5.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                    )
                     if (cardHovered) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                            border = coverActionBorder,
+                            shadowElevation = 2.dp,
                             modifier = Modifier.size(26.dp),
                         ) {
                             Box(
@@ -734,7 +742,9 @@ private fun BookGridCard(
                     Box {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                            border = coverActionBorder,
+                            shadowElevation = 2.dp,
                             modifier = Modifier.size(26.dp),
                         ) {
                             Box(
@@ -938,7 +948,21 @@ private fun BookItemActionMenu(
     onResplit: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val percent = computeBookProgressPercent(book)
+    val progressLabel = if (percent <= 0) {
+        stringResource(Res.string.book_unread)
+    } else {
+        stringResource(Res.string.book_progress_percent, percent)
+    }
+    val subtitle = listOfNotNull(
+        book.durChapterTitle?.takeIf { it.isNotBlank() },
+        progressLabel,
+    ).joinToString(" · ")
     SharedMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        SharedMenuHeader(
+            title = book.name,
+            subtitle = subtitle,
+        )
         SharedMenuItem(
             text = stringResource(Res.string.book_action_info),
             icon = SharedIcons.Outlined.Info,
@@ -979,6 +1003,7 @@ private fun BookItemActionMenu(
             icon = SharedIcons.Outlined.Palette,
             onClick = { onDismiss(); onChangeCover() },
         )
+        SharedMenuDivider()
         SharedMenuItem(
             text = stringResource(Res.string.book_detail_remove_shelf),
             icon = SharedIcons.Outlined.Delete,
