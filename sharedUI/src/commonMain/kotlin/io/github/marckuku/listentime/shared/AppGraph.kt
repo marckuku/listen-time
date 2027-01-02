@@ -16,6 +16,7 @@ import io.github.marckuku.listentime.shared.book.SharedBookGateway
 import io.github.marckuku.listentime.shared.book.createSharedBookGateway
 import io.github.marckuku.listentime.shared.settings.SharedCacheLimitsStore
 import io.github.marckuku.listentime.shared.settings.SharedContentModulesStore
+import io.github.marckuku.listentime.shared.settings.SharedMusicBrowsePrefs
 import io.github.marckuku.listentime.shared.speech.SharedSpeechGateway
 import io.github.marckuku.listentime.shared.speech.createSharedSpeechGateway
 import io.github.marckuku.listentime.core.data.AppDirectories
@@ -90,6 +91,7 @@ class AppGraph(
     val localeController by lazy { LocaleController(kvFactory.open("app-locale")) }
     val contentModules by lazy { SharedContentModulesStore(kvFactory.open("content-modules")) }
     val cacheLimits by lazy { SharedCacheLimitsStore(kvFactory.open("cache-limits")) }
+    val musicBrowsePrefs by lazy { SharedMusicBrowsePrefs(kvFactory.open("music")) }
 
     val http by lazy { XmlyHttp() }
     private val quotaClient by lazy { XmlyQuotaClient(http) }

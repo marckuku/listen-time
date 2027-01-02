@@ -19,6 +19,8 @@ import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.plugin.files
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.book.JvmSharedBookGateway
+import io.github.marckuku.listentime.shared.settings.SharedAggregateSearchSource
+import io.github.marckuku.listentime.shared.settings.SharedMusicBrowsePrefsSnapshot
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -52,6 +54,7 @@ import kotlinx.serialization.json.putJsonObject
 private data class JvmBackupSettings(
     val musicPlayQuality: MusicQuality? = null,
     val musicDownloadQuality: MusicQuality? = null,
+    val musicBrowsePrefs: SharedMusicBrowsePrefsSnapshot? = null,
     val episodeCacheLimit: Long? = null,
     val musicCacheLimit: Long? = null,
     val albumSkips: Map<String, AlbumSkip>? = null,
@@ -105,6 +108,18 @@ private class JvmSharedBackupGateway(
             putJsonObject("musicQuality") {
                 put("play", graph.musicQuality.play.value.key)
                 put("download", graph.musicQuality.download.value.key)
+            }
+            val browsePrefs = graph.musicBrowsePrefs.exportSnapshot()
+            putJsonObject("musicBrowsePrefs") {
+                if (browsePrefs.source != null) put("source", browsePrefs.source) else put("source", JsonNull)
+                put("searchSource", browsePrefs.searchSource)
+                if (browsePrefs.aggregateScope != null) {
+                    putJsonArray("aggregateScope") {
+                        browsePrefs.aggregateScope.forEach { add(JsonPrimitive(it)) }
+                    }
+                } else {
+                    put("aggregateScope", JsonNull)
+                }
             }
             put("episodeCacheLimit", graph.cacheLimits.episodeLimitBytes.value)
             put("musicCacheLimit", graph.cacheLimits.musicLimitBytes.value)
@@ -263,6 +278,7 @@ private class JvmSharedBackupGateway(
             jvmDraft.settings?.let { s ->
                 s.musicPlayQuality?.let(graph.musicQuality::setPlay)
                 s.musicDownloadQuality?.let(graph.musicQuality::setDownload)
+                s.musicBrowsePrefs?.let(graph.musicBrowsePrefs::restoreSnapshot)
                 s.episodeCacheLimit?.let { limit ->
                     graph.cacheLimits.setEpisodeLimitBytes(limit)
                     graph.episodeStreamCache.setLimitBytes(limit)
@@ -442,6 +458,19 @@ private class JvmSharedBackupGateway(
 
     private fun decodeSettings(root: JsonObject): JvmBackupSettings {
         val mq = root["musicQuality"] as? JsonObject
+        val musicBrowsePrefs = (root["musicBrowsePrefs"] as? JsonObject)?.let { obj ->
+            val scopeEl = obj["aggregateScope"]
+            val scope = if (scopeEl is JsonArray) {
+                scopeEl.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+            } else {
+                null
+            }
+            SharedMusicBrowsePrefsSnapshot(
+                source = obj.str("source"),
+                searchSource = obj.str("searchSource") ?: SharedAggregateSearchSource,
+                aggregateScope = scope,
+            )
+        }
         val skips = (root["albumSkips"] as? JsonObject)?.entries?.mapNotNull { (id, el) ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             id to AlbumSkip(obj.int("intro") ?: 0, obj.int("outro") ?: 0).coerced()
@@ -456,6 +485,7 @@ private class JvmSharedBackupGateway(
         return JvmBackupSettings(
             musicPlayQuality = mq?.str("play")?.let(MusicQuality::fromKey),
             musicDownloadQuality = mq?.str("download")?.let(MusicQuality::fromKey),
+            musicBrowsePrefs = musicBrowsePrefs,
             episodeCacheLimit = root.long("episodeCacheLimit")?.takeIf { it > 0L },
             musicCacheLimit = root.long("musicCacheLimit")?.takeIf { it > 0L },
             albumSkips = skips,

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.shared
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -149,6 +151,7 @@ data class WideDockState(
     val trackId: String = "",
     val title: String,
     val subtitle: String,
+    val statusOverride: String? = null,
     val isPlaying: Boolean,
     val isBusy: Boolean = false,
     val progress: Float = 0f,
@@ -1073,14 +1076,48 @@ fun SharedCompactMiniPlayer(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (state.subtitle.isNotBlank()) {
-                    Text(
-                        text = state.subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                val compactStatus = state.statusOverride
+                val compactAnimate = rememberPlatformAnimationsEnabled()
+                val compactMotion = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = compactStatus to state.subtitle,
+                    transitionSpec = {
+                        if (compactAnimate) {
+                            fadeIn(compactMotion.fastEffectsSpec()) togetherWith fadeOut(compactMotion.fastEffectsSpec())
+                        } else {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        }
+                    },
+                    label = "compactDockSubtitle",
+                ) { (status, sub) ->
+                    if (!status.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(10.dp),
+                                strokeWidth = 1.4.dp,
+                                color = colors.primary,
+                            )
+                            Text(
+                                text = status,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else if (sub.isNotBlank()) {
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             CompactMiniPlayButton(
@@ -1273,27 +1310,61 @@ fun SharedWidePlaybackDock(
                                 .sharedPressable(onClick = onOpenPlayer, hoverShape = RoundedCornerShape(6.dp))
                                 .padding(horizontal = 2.dp),
                         )
-                        if (state.subtitle.isNotBlank()) {
-                            val subHover = remember { MutableInteractionSource() }
-                            val subHovered by subHover.collectIsHoveredAsState()
-                            val subColor = animateSharedColor(
-                                if (subHovered && onOpenSubtitle != null) colors.primary else colors.onSurfaceVariant,
-                                label = "dockSubColor",
-                            )
-                            Text(
-                                text = state.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = subColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .then(if (onOpenSubtitle != null) Modifier.hoverable(subHover) else Modifier)
-                                    .sharedPressable(
-                                        onClick = onOpenSubtitle ?: onOpenPlayer,
-                                        hoverShape = RoundedCornerShape(6.dp),
+                        val wideAnimate = rememberPlatformAnimationsEnabled()
+                        val wideMotion = MaterialTheme.motionScheme
+                        AnimatedContent(
+                            targetState = state.statusOverride to state.subtitle,
+                            transitionSpec = {
+                                if (wideAnimate) {
+                                    fadeIn(wideMotion.fastEffectsSpec()) togetherWith fadeOut(wideMotion.fastEffectsSpec())
+                                } else {
+                                    fadeIn(snap()) togetherWith fadeOut(snap())
+                                }
+                            },
+                            label = "wideDockSubtitle",
+                        ) { (status, sub) ->
+                            if (!status.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(11.dp),
+                                        strokeWidth = 1.5.dp,
+                                        color = colors.primary,
                                     )
-                                    .padding(horizontal = 2.dp),
-                            )
+                                    Text(
+                                        text = status,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else if (sub.isNotBlank()) {
+                                val subHover = remember { MutableInteractionSource() }
+                                val subHovered by subHover.collectIsHoveredAsState()
+                                val subColor = animateSharedColor(
+                                    if (subHovered && onOpenSubtitle != null) colors.primary else colors.onSurfaceVariant,
+                                    label = "dockSubColor",
+                                )
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .then(if (onOpenSubtitle != null) Modifier.hoverable(subHover) else Modifier)
+                                        .sharedPressable(
+                                            onClick = onOpenSubtitle ?: onOpenPlayer,
+                                            hoverShape = RoundedCornerShape(6.dp),
+                                        )
+                                        .padding(horizontal = 2.dp),
+                                )
+                            }
                         }
                     }
                     leadingExtra?.invoke()

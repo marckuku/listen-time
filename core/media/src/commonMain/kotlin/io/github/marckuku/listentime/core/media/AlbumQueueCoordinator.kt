@@ -9,6 +9,7 @@ import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.XmlyAlbum
 import io.github.marckuku.listentime.core.protocol.XmlyPlayback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,7 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-internal data class QueueChoice(
+data class QueueChoice(
     val queue: AlbumPlaybackQueue,
     val target: Track?,
     val keepLoaded: Boolean = false,
@@ -32,7 +33,7 @@ internal data class QueueChoice(
  * Owns the album playback queue window, 200-episode forward/backward paging, episode navigation, and "check for new
  * episodes", keeping queue I/O and intent cancellation completely decoupled from ExoPlayer and UsageLedger.
  */
-internal class AlbumQueueCoordinator(
+class AlbumQueueCoordinator(
     private val accounts: AccountRepository,
     private val resolver: XmlyPlayback,
     private val catalogue: XmlyAlbum,
@@ -40,6 +41,7 @@ internal class AlbumQueueCoordinator(
     private val scope: CoroutineScope,
     private val errorCodeOf: (Exception) -> String,
     private val canMutate: () -> Boolean,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) {
     private val mutableState = MutableStateFlow(PlaybackQueueState())
     val state: StateFlow<PlaybackQueueState> = mutableState.asStateFlow()
@@ -97,7 +99,7 @@ internal class AlbumQueueCoordinator(
         val page = if (forward) snapshot.lastPage + 1 else snapshot.firstPage - 1
         val intent = ++pagingIntent
         mutableState.value = mutableState.value.copy(pagingForward = forward, pagingErrorCode = null)
-        paging = scope.launch(Dispatchers.Main) {
+        paging = scope.launch(dispatcher) {
             try {
                 awaitLedger()
                 val credentials = accounts.primaryCredentials()
@@ -231,7 +233,7 @@ internal class AlbumQueueCoordinator(
         cancelWork()
         val intent = queueIntent
         mutableState.value = mutableState.value.copy(isLoading = true)
-        queueWork = scope.launch(Dispatchers.Main) {
+        queueWork = scope.launch(dispatcher) {
             try {
                 awaitLedger()
                 val credentials = accounts.primaryCredentials()

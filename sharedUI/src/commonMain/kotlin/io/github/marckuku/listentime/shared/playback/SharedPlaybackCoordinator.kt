@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.shared.playback
 
+import io.github.marckuku.listentime.core.media.AlbumQueueCoordinator
 import io.github.marckuku.listentime.core.media.AudioCacheBucket
 import io.github.marckuku.listentime.core.media.AudioSourceSpec
 import io.github.marckuku.listentime.core.media.MusicPlayMode
@@ -9,9 +10,12 @@ import io.github.marckuku.listentime.core.media.PlatformMediaSessionMetadata
 import io.github.marckuku.listentime.core.media.PlaybackMaxSpeed
 import io.github.marckuku.listentime.core.media.PlaybackMinSpeed
 import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.media.PlaybackQueueState
 import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
+import io.github.marckuku.listentime.core.media.QueueChoice
 import io.github.marckuku.listentime.core.media.SleepTimerController
 import io.github.marckuku.listentime.core.media.SleepTimerState
+import io.github.marckuku.listentime.core.media.SongQueue
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MusicItem
@@ -119,6 +123,7 @@ data class SharedNowPlayingState(
     val albumSkip: AlbumSkip = AlbumSkip(),
     val playMode: MusicPlayMode = MusicPlayMode.Queue,
     val sleepTimer: SleepTimerState = SleepTimerState(),
+    val episodeQueue: PlaybackQueueState = PlaybackQueueState(),
     val lyrics: List<LyricLine> = emptyList(),
     val translations: List<LyricLine> = emptyList(),
     val lyricsLoading: Boolean = false,
@@ -152,14 +157,14 @@ data class SharedNowPlayingState(
 
     val canPrevious: Boolean
         get() = when (val current = content) {
-            is SharedPlaybackContent.Episode -> current.index > 0
+            is SharedPlaybackContent.Episode -> current.index > 0 || episodeQueue.hasEarlier
             is SharedPlaybackContent.Song -> current.queue.size > 1
             null -> false
         }
 
     val canNext: Boolean
         get() = when (val current = content) {
-            is SharedPlaybackContent.Episode -> current.index in 0 until (current.queue.size - 1)
+            is SharedPlaybackContent.Episode -> current.index in 0 until (current.queue.size - 1) || episodeQueue.hasNext
             is SharedPlaybackContent.Song -> current.queue.size > 1
             null -> false
         }
@@ -229,11 +234,40 @@ class SharedPlaybackCoordinator(
     private var plannedNextSongIndex: Int? = null
     private var activeSongResolved: Triple<MusicItem, String, MediaSource>? = null
     private var activeSongConfirmed: Boolean = false
+    private var activeSongQueue: SongQueue? = null
+    private var albumQueueAlbumId: String? = null
+
+    private val albumQueue = AlbumQueueCoordinator(
+        accounts = graph.accounts,
+        resolver = graph.playbackApi,
+        catalogue = graph.album,
+        awaitLedger = {},
+        scope = scope,
+        errorCodeOf = { err -> (err as? XmlyException)?.code ?: "network" },
+        canMutate = { true },
+        dispatcher = Dispatchers.Main,
+    )
 
     init {
         scope.launch {
             sleepTimer.state.collect { timer ->
                 mutableState.update { it.copy(sleepTimer = timer) }
+            }
+        }
+        scope.launch {
+            albumQueue.state.collect { qState ->
+                mutableState.update { cur ->
+                    val ep = cur.content as? SharedPlaybackContent.Episode
+                    if (ep == null) {
+                        if (cur.episodeQueue == PlaybackQueueState()) cur else cur.copy(episodeQueue = PlaybackQueueState())
+                    } else {
+                        // Ignore catalogue errors when playing an offline download with an intact local queue.
+                        val sanitized = if (ep.offline && ep.queue.size > 1 && qState.items.isEmpty()) {
+                            qState.copy(errorCode = null)
+                        } else qState
+                        if (cur.episodeQueue == sanitized) cur else cur.copy(episodeQueue = sanitized)
+                    }
+                }
             }
         }
         // Live-sync on-device ASR subtitles (and glossary edits / LLM refinement) into player preview & floating overlay.
@@ -403,7 +437,8 @@ class SharedPlaybackCoordinator(
                         val sec = snap.positionMs / 1_000L
                         if (snap.positionMs > 0L && sec != lastReportedHistorySecond && (sec % 10L == 0L || !isPlaying)) {
                             lastReportedHistorySecond = sec
-                            graph.listens.observeSong(current.item, null, null, snap.positionMs, effectiveDuration)
+                            val savedQueue = activeSongQueue?.takeIf { q -> q.songs.any { it.isSame(current.item) } }
+                            graph.listens.observeSong(current.item, savedQueue, savedQueue?.source, snap.positionMs, effectiveDuration)
                         }
 
                         pushMediaMetadata(current, isPlaying, snap.positionMs, effectiveDuration, snap.speed)
@@ -420,16 +455,37 @@ class SharedPlaybackCoordinator(
         }
     }
 
-    /** Plays a Ximalaya episode, resolving offline downloads first and metering listening time strictly via [UsageLedger]. */
+    /**
+     * Plays a Ximalaya episode, resolving offline downloads first and metering listening time strictly via [UsageLedger].
+     * Always hydrates the official ascending 200-episode album window in the background (matching Android
+     * `AlbumQueueCoordinator`) so resuming from Library / Bookmarks / Search / Anchor / Album detail always has a full
+     * playable album queue with cross-page navigation and auto-advance.
+     */
     fun playEpisode(
         album: Album,
         track: Track,
         queue: List<Track> = listOf(track),
         startPositionMs: Long = 0L,
+        resumeIfLoaded: Boolean = false,
     ) {
-        val normalizedQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
+        if (resumeIfLoaded) {
+            val active = mutableState.value.content as? SharedPlaybackContent.Episode
+            if (active != null && active.track.id == track.id && active.album.id == album.id && mutableState.value.phase != PlaybackPhase.Failed) {
+                if (!mutableState.value.isPlaying && !mutableState.value.isBusy) {
+                    engine.play()
+                }
+                return
+            }
+        }
+        val existingAlbumWindow = mutableState.value.episodeQueue.items
+            .takeIf { albumQueueAlbumId == album.id && it.any { t -> t.id == track.id } }
+        val normalizedQueue = when {
+            existingAlbumWindow != null -> existingAlbumWindow
+            queue.any { it.id == track.id } -> queue
+            else -> listOf(track) + queue
+        }
         val idx = normalizedQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playbackRevision++
+        val rev = ++playbackRevision
         playJob?.cancel()
         lyricJob?.cancel()
         // Immediately stop any previous audio so track switching never bleeds stale playback during async resolve.
@@ -438,6 +494,7 @@ class SharedPlaybackCoordinator(
         plannedNextSongIndex = null
         activeSongResolved = null
         activeSongConfirmed = false
+        activeSongQueue = null
         val prefetchedMatch = prefetchedEpisode?.takeIf { it.albumId == album.id && it.trackId == track.id }
         if (prefetchedMatch == null) {
             dropEpisodePrefetch()
@@ -490,6 +547,7 @@ class SharedPlaybackCoordinator(
             )
         }
         loadEpisodeTimedTranscript(album, track)
+        hydrateAlbumQueue(album = album, track = track, rev = rev)
 
         playJob = scope.launch(Dispatchers.Default) {
             try {
@@ -586,9 +644,28 @@ class SharedPlaybackCoordinator(
         // Immediately stop any previous audio so song switching never bleeds stale playback while resolving.
         engine.stop()
         dropEpisodePrefetch()
+        albumQueueAlbumId = null
+        scope.launch(Dispatchers.Main) { albumQueue.clear() }
         plannedNextSongIndex = null
         activeSongResolved = null
         activeSongConfirmed = false
+        val savedQueue = if (normalizedQueue.size > 1) {
+            val existing = activeSongQueue
+            if (existing != null && existing.songs.size == normalizedQueue.size &&
+                existing.songs.indices.all { existing.songs[it].isSame(normalizedQueue[it]) }
+            ) {
+                existing
+            } else {
+                SongQueue(
+                    token = "q:${currentTimeMillis()}:${Random.nextInt(100_000, 999_999)}",
+                    source = null,
+                    songs = normalizedQueue,
+                ).also { graph.listens.saveQueue(it) }
+            }
+        } else {
+            activeSongQueue?.takeIf { q -> q.songs.any { it.isSame(song) } }
+        }
+        activeSongQueue = savedQueue
         val prefetchedMatch = prefetchedSong?.takeIf { it.songKey == song.key }
         if (prefetchedMatch == null) {
             dropMusicPrefetch()
@@ -768,8 +845,8 @@ class SharedPlaybackCoordinator(
                 engine.prepare(sourceSpec, autoPlay = true)
                 graph.listens.observeSong(
                     song,
-                    null,
-                    null,
+                    savedQueue,
+                    savedQueue?.source,
                     safeStartMs,
                     (song.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
                 )
@@ -975,7 +1052,9 @@ class SharedPlaybackCoordinator(
     fun previous() {
         when (val current = mutableState.value.content) {
             is SharedPlaybackContent.Episode -> {
-                if (current.index > 0) {
+                if (albumQueueAlbumId == current.album.id && mutableState.value.episodeQueue.items.isNotEmpty()) {
+                    moveEpisodeInAlbumQueue(current, forward = false, fromAutoAdvance = false)
+                } else if (current.index > 0) {
                     playEpisode(current.album, current.queue[current.index - 1], current.queue, 0L)
                 }
             }
@@ -992,7 +1071,9 @@ class SharedPlaybackCoordinator(
     fun next() {
         when (val current = mutableState.value.content) {
             is SharedPlaybackContent.Episode -> {
-                if (current.index + 1 < current.queue.size) {
+                if (albumQueueAlbumId == current.album.id && mutableState.value.episodeQueue.items.isNotEmpty()) {
+                    moveEpisodeInAlbumQueue(current, forward = true, fromAutoAdvance = false)
+                } else if (current.index + 1 < current.queue.size) {
                     playEpisode(current.album, current.queue[current.index + 1], current.queue, 0L)
                 }
             }
@@ -1003,6 +1084,117 @@ class SharedPlaybackCoordinator(
                 }
             }
             null -> Unit
+        }
+    }
+
+    /** Loads the next (`forward = true`) or previous (`forward = false`) 200-episode album page into the queue window. */
+    fun loadMoreEpisodeQueue(forward: Boolean) {
+        val current = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        if (albumQueueAlbumId != current.album.id) return
+        scope.launch(Dispatchers.Main) {
+            albumQueue.loadMore(forward = forward, onApplied = ::applyAlbumQueueChoice)
+        }
+    }
+
+    /** Refreshes the tail of the active album queue to pick up newly published episodes. */
+    fun checkNewEpisodes() {
+        val current = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        if (albumQueueAlbumId != current.album.id) return
+        scope.launch(Dispatchers.Main) {
+            albumQueue.checkNewEpisodes(onApplied = ::applyAlbumQueueChoice)
+        }
+    }
+
+    private fun hydrateAlbumQueue(album: Album, track: Track, rev: Long) {
+        val albumId = album.id.trim()
+        if (albumId.isEmpty() || albumId == track.id && track.albumId.isBlank()) {
+            albumQueueAlbumId = null
+            scope.launch(Dispatchers.Main) { albumQueue.clear() }
+            return
+        }
+        scope.launch(Dispatchers.Main) {
+            if (rev != playbackRevision) return@launch
+            if (albumQueueAlbumId == albumId) {
+                val inWindow = albumQueue.selectInWindow(track.id)
+                if (inWindow != null) {
+                    applyAlbumQueueChoice(inWindow.copy(keepLoaded = true), expectedRev = rev)
+                    return@launch
+                }
+            }
+            albumQueue.clear()
+            albumQueueAlbumId = albumId
+            albumQueue.readQueue(
+                onApplied = { choice -> applyAlbumQueueChoice(choice, expectedRev = rev) },
+            ) { credentials ->
+                val detail = graph.album.detail(albumId)
+                albumQueue.readChoice(
+                    detail = detail,
+                    trackId = track.id,
+                    known = track,
+                    credentials = credentials,
+                    keepLoaded = true,
+                    positionMs = null,
+                )
+            }
+        }
+    }
+
+    private fun moveEpisodeInAlbumQueue(
+        current: SharedPlaybackContent.Episode,
+        forward: Boolean,
+        fromAutoAdvance: Boolean,
+    ) {
+        scope.launch(Dispatchers.Main) {
+            albumQueue.move(
+                current = current.track,
+                forward = forward,
+                fromAutoAdvance = fromAutoAdvance,
+                onBeforeMove = {},
+                onApplied = { choice -> applyAlbumQueueChoice(choice, expectedRev = null) },
+                onAutoAdvanceError = {},
+                onNoAction = {
+                    val nextIdx = if (forward) current.index + 1 else current.index - 1
+                    if (nextIdx in current.queue.indices) {
+                        playEpisode(current.album, current.queue[nextIdx], current.queue, 0L)
+                    }
+                },
+            )
+        }
+    }
+
+    private fun applyAlbumQueueChoice(choice: QueueChoice, expectedRev: Long? = null) {
+        if (expectedRev != null && expectedRev != playbackRevision) return
+        val active = mutableState.value.content as? SharedPlaybackContent.Episode ?: return
+        val choiceAlbumId = choice.queue.detail.album.id
+        if (active.album.id != choiceAlbumId) return
+        val target = choice.target
+        val currentId = target?.id ?: active.track.id
+        albumQueueAlbumId = choiceAlbumId
+        albumQueue.publishWindow(choice.queue, currentId, added = choice.added)
+        val items = choice.queue.items
+        val newIdx = items.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        if (target == null || (choice.keepLoaded && target.id == active.track.id)) {
+            val resolvedTrack = items.getOrNull(newIdx) ?: active.track
+            mutableState.update { cur ->
+                val ep = cur.content as? SharedPlaybackContent.Episode
+                if (ep != null && ep.album.id == choiceAlbumId && ep.track.id == active.track.id) {
+                    cur.copy(
+                        content = ep.copy(
+                            album = choice.queue.detail.album,
+                            track = resolvedTrack,
+                            queue = items,
+                            index = newIdx,
+                        ),
+                    )
+                } else cur
+            }
+        } else {
+            playEpisode(
+                album = choice.queue.detail.album,
+                track = target,
+                queue = items,
+                startPositionMs = choice.positionMs ?: 0L,
+            )
         }
     }
 
@@ -1272,6 +1464,7 @@ class SharedPlaybackCoordinator(
                     playSong(nextQueue[nextIdx], nextQueue, startPositionMs = 0L)
                 } else {
                     val nextIdx = if (index < current.index) current.index - 1 else current.index
+                    updateSavedSongQueue(nextQueue)
                     mutableState.update {
                         it.copy(content = current.copy(queue = nextQueue, index = nextIdx))
                     }
@@ -1311,10 +1504,22 @@ class SharedPlaybackCoordinator(
                     from > current.index && to <= current.index -> current.index + 1
                     else -> current.index
                 }
+                updateSavedSongQueue(nextQueue)
                 mutableState.update { it.copy(content = current.copy(queue = nextQueue, index = newIdx)) }
             }
             null -> Unit
         }
+    }
+
+    private fun updateSavedSongQueue(nextQueue: List<MusicItem>) {
+        if (nextQueue.size <= 1) {
+            activeSongQueue = null
+            return
+        }
+        val token = activeSongQueue?.token ?: "q:${currentTimeMillis()}:${Random.nextInt(100_000, 999_999)}"
+        val updated = SongQueue(token = token, source = activeSongQueue?.source, songs = nextQueue)
+        activeSongQueue = updated
+        graph.listens.saveQueue(updated)
     }
 
     fun clearQueue() {
@@ -1323,9 +1528,12 @@ class SharedPlaybackCoordinator(
         lyricJob?.cancel()
         dropEpisodePrefetch()
         dropMusicPrefetch()
+        albumQueueAlbumId = null
+        scope.launch(Dispatchers.Main) { albumQueue.clear() }
         plannedNextSongIndex = null
         activeSongResolved = null
         activeSongConfirmed = false
+        activeSongQueue = null
         activeEpisodeAuth = null
         graph.historyUploader.finishPlayback()
         engine.stop()
@@ -1337,6 +1545,7 @@ class SharedPlaybackCoordinator(
                 content = null,
                 phase = PlaybackPhase.Idle,
                 durationMs = 0L,
+                episodeQueue = PlaybackQueueState(),
                 lyrics = emptyList(),
                 translations = emptyList(),
                 resolveProgress = null,
@@ -1381,7 +1590,9 @@ class SharedPlaybackCoordinator(
             pause()
             return
         }
-        if (current.index + 1 < current.queue.size) {
+        if (albumQueueAlbumId == current.album.id && mutableState.value.episodeQueue.items.isNotEmpty()) {
+            moveEpisodeInAlbumQueue(current, forward = true, fromAutoAdvance = true)
+        } else if (current.index + 1 < current.queue.size) {
             playEpisode(current.album, current.queue[current.index + 1], current.queue, 0L)
         }
     }
@@ -1449,7 +1660,14 @@ class SharedPlaybackCoordinator(
         )
         if (positionMs < triggerAt) return
         episodePrefetchTriggeredFor = rev
-        val nextTrack = current.queue.getOrNull(current.index + 1) ?: return
+        val nextTrack = current.queue.getOrNull(current.index + 1)
+        if (nextTrack == null) {
+            // Crossing a 200-episode page boundary: load the next page ahead of episode completion.
+            if (albumQueueAlbumId == current.album.id && !mutableState.value.episodeQueue.reachedEnd) {
+                loadMoreEpisodeQueue(forward = true)
+            }
+            return
+        }
         if (graph.downloads.completedFilePath(nextTrack.id) != null) return
         dropEpisodePrefetch()
         val albumId = current.album.id

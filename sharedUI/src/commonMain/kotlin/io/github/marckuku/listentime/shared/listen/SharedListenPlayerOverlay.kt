@@ -1,10 +1,20 @@
 package io.github.marckuku.listentime.shared.listen
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -42,17 +52,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +106,7 @@ import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.media.PlaybackQueueState
 import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.model.MusicAlbum
@@ -170,6 +184,9 @@ import io.github.marckuku.listentime.shared.generated.resources.player_page_comm
 import io.github.marckuku.listentime.shared.generated.resources.player_page_playing
 import io.github.marckuku.listentime.shared.generated.resources.player_page_transcript
 import io.github.marckuku.listentime.shared.generated.resources.player_queue
+import io.github.marckuku.listentime.shared.generated.resources.player_queue_check
+import io.github.marckuku.listentime.shared.generated.resources.player_queue_check_added
+import io.github.marckuku.listentime.shared.generated.resources.player_queue_check_none
 import io.github.marckuku.listentime.shared.generated.resources.player_queue_locate
 import io.github.marckuku.listentime.shared.generated.resources.player_seek_back
 import io.github.marckuku.listentime.shared.generated.resources.player_seek_forward
@@ -306,6 +323,8 @@ fun SharedListenPlayerOverlay(
     onRemoveQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onClearQueue: () -> Unit,
+    onLoadMoreEpisodeQueue: ((forward: Boolean) -> Unit)? = null,
+    onCheckNewEpisodes: (() -> Unit)? = null,
     onSwitchSongQuality: (MusicQuality) -> Unit,
     onSwitchSongResolver: ((String, (Boolean) -> Unit) -> Unit)? = null,
     onReloadLyrics: () -> Unit,
@@ -707,6 +726,7 @@ fun SharedListenPlayerOverlay(
             SharedPlayerCompanionTab.Queue -> {
                 PlayerQueuePanel(
                     content = content,
+                    episodeQueue = state.episodeQueue,
                     playMode = state.playMode,
                     onCyclePlayMode = onCyclePlayMode,
                     onSelectQueueIndex = onSelectQueueIndex,
@@ -714,6 +734,8 @@ fun SharedListenPlayerOverlay(
                     onMoveQueueItem = onMoveQueueItem,
                     onAddSongToSheet = { song -> addToSheetSongs = listOf(song) },
                     onRequestClearQueue = { confirmClearQueue = true },
+                    onLoadMoreEpisodeQueue = onLoadMoreEpisodeQueue,
+                    onCheckNewEpisodes = onCheckNewEpisodes,
                     modifier = bodyModifier,
                 )
             }
@@ -871,12 +893,26 @@ fun SharedListenPlayerOverlay(
                 }
 
                 // Single-line plain theme-colored live lyric / timed transcript preview (zero card/border, `ui.md` §5).
-                // Hidden on dual-stage wide layouts when the companion panel is already displaying Lyrics / Transcript.
+                // Smoothly expands/collapses as lyrics appear or when the dual-stage companion panel toggles.
                 val companionShowingLiveText = spec.isDualStagePlayer && wideShowCompanion && (
                     (isSong && companionTab == SharedPlayerCompanionTab.Lyrics) ||
                         (!isSong && companionTab == SharedPlayerCompanionTab.Transcript)
                     )
-                if (state.hasTimedLyrics && !companionShowingLiveText) {
+                val showPreviewSlot = state.hasTimedLyrics && !companionShowingLiveText
+                AnimatedVisibility(
+                    visible = showPreviewSlot,
+                    enter = if (animate) {
+                        expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec())
+                    } else {
+                        fadeIn(snap())
+                    },
+                    exit = if (animate) {
+                        shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+                    } else {
+                        fadeOut(snap())
+                    },
+                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                ) {
                     PlayerLiveLyricPreview(
                         state = state,
                         progressFlow = progressFlow,
@@ -1176,117 +1212,112 @@ fun SharedListenPlayerOverlay(
                     }
                 } else ""
 
-                // Music resolver live status / current source pill (`MusicPlayerScreen` parity)
+                // Live music resolver loading indicator & failure recovery (no permanent idle source pill; source switching stays in More menu).
                 if (songContent != null) {
-                    Spacer(Modifier.height(if (tightVertical) 8.dp else 12.dp))
+                    val isResolvingSong = state.phase == PlaybackPhase.Preparing || state.resolveProgress != null
+                    val isFailedSong = state.phase == PlaybackPhase.Failed && !isResolvingSong
+                    val showStatusSlot = isResolvingSong || isFailedSong
                     val pillBg = if (isDark) Color(0xCC1E2229) else Color(0xD8FFFFFF)
                     val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.45f)
-                    when (state.phase) {
-                        PlaybackPhase.Preparing -> {
-                            val progress = state.resolveProgress
-                            val resolvingText = when {
-                                progress == null -> stringResource(Res.string.music_resolving_generic)
-                                progress.isCrossSource && progress.sourceName.isNotBlank() ->
-                                    stringResource(Res.string.music_resolving_cross_named, progress.sourceName)
-                                progress.isCrossSource -> stringResource(Res.string.music_resolving_cross)
-                                progress.sourceName.isNotBlank() ->
-                                    stringResource(Res.string.music_resolving_source, progress.sourceName)
-                                else -> stringResource(Res.string.music_resolving_generic)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(pillBg)
-                                    .border(0.6.dp, pillBorder, CircleShape)
-                                    .sharedQuietClickable(role = Role.Button, onClick = { showSourceDialog = true })
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(12.dp),
-                                    strokeWidth = 1.6.dp,
-                                    color = scheme.primary,
-                                )
-                                Text(
-                                    text = resolvingText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        PlaybackPhase.Failed -> {
-                            Column(
-                                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                val errorRes = if (state.errorCode == "plugin_source" || state.errorCode == null) {
-                                    Res.string.error_plugin_source
-                                } else {
-                                    listenErrorRes(state.errorCode)
+                    AnimatedVisibility(
+                        visible = showStatusSlot,
+                        enter = if (animate) {
+                            expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec())
+                        } else {
+                            fadeIn(snap())
+                        },
+                        exit = if (animate) {
+                            shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+                        } else {
+                            fadeOut(snap())
+                        },
+                        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (tightVertical) 8.dp else 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isResolvingSong) {
+                                val progress = state.resolveProgress
+                                val resolvingText = when {
+                                    progress == null -> stringResource(Res.string.music_resolving_generic)
+                                    progress.isCrossSource && progress.sourceName.isNotBlank() ->
+                                        stringResource(Res.string.music_resolving_cross_named, progress.sourceName)
+                                    progress.isCrossSource -> stringResource(Res.string.music_resolving_cross)
+                                    progress.sourceName.isNotBlank() ->
+                                        stringResource(Res.string.music_resolving_source, progress.sourceName)
+                                    else -> stringResource(Res.string.music_resolving_generic)
                                 }
-                                Text(
-                                    text = stringResource(errorRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.error,
-                                    textAlign = TextAlign.Center,
-                                )
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(pillBg)
+                                        .border(0.6.dp, pillBorder, CircleShape)
+                                        .sharedQuietClickable(role = Role.Button, onClick = { showSourceDialog = true })
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
-                                    SharedSettingsPillButton(
-                                        label = stringResource(Res.string.music_switch_source),
-                                        primary = true,
-                                        onClick = { showSourceDialog = true },
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 1.6.dp,
+                                        color = scheme.primary,
                                     )
-                                    SharedSettingsPillButton(
-                                        label = stringResource(Res.string.action_retry),
-                                        neutral = true,
-                                        onClick = onRetry,
-                                    )
+                                    AnimatedContent(
+                                        targetState = resolvingText,
+                                        transitionSpec = {
+                                            if (animate) {
+                                                fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                                            } else {
+                                                fadeIn(snap()) togetherWith fadeOut(snap())
+                                            }
+                                        },
+                                        label = "playerResolvingText",
+                                    ) { text ->
+                                        Text(
+                                            text = text,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                            }
-                        }
-                        else -> {
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(pillBg)
-                                    .border(0.6.dp, pillBorder, CircleShape)
-                                    .sharedPressable(
-                                        hoverShape = CircleShape,
-                                        role = Role.Button,
-                                        onClickLabel = musicSourceLabel,
-                                        onClick = { showSourceDialog = true },
+                            } else if (isFailedSong) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val errorRes = if (state.errorCode == "plugin_source" || state.errorCode == null) {
+                                        Res.string.error_plugin_source
+                                    } else {
+                                        listenErrorRes(state.errorCode)
+                                    }
+                                    Text(
+                                        text = stringResource(errorRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.error,
+                                        textAlign = TextAlign.Center,
                                     )
-                                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Outlined.Link,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = scheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = musicSourceLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 220.dp),
-                                )
-                                Icon(
-                                    imageVector = SharedIcons.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = scheme.onSurfaceVariant,
-                                )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SharedSettingsPillButton(
+                                            label = stringResource(Res.string.music_switch_source),
+                                            primary = true,
+                                            onClick = { showSourceDialog = true },
+                                        )
+                                        SharedSettingsPillButton(
+                                            label = stringResource(Res.string.action_retry),
+                                            neutral = true,
+                                            onClick = onRetry,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1503,64 +1534,84 @@ fun SharedListenPlayerOverlay(
                 }
 
                 if (spec.isDualStagePlayer) {
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        stagePane(
-                            Modifier
-                                .weight(if (wideShowCompanion) 0.45f else 1f)
-                                .fillMaxHeight(),
-                        )
-                        if (wideShowCompanion) {
-                            val selectedWideIdx = wideTabs.indexOf(companionTab).coerceAtLeast(0)
-                            val wideTabLabels = wideTabs.map { companionTabLabel(it) }
-                            val isOled = isDark && scheme.background == Color.Black
-                            val companionShape = RoundedCornerShape(26.dp)
-                            val glassFill = remember(isDark, isOled) {
-                                when {
-                                    isOled -> Brush.verticalGradient(listOf(Color(0xE013161C), Color(0xD40D0F14)))
-                                    isDark -> Brush.verticalGradient(listOf(Color(0xE01D2129), Color(0xD4161A21)))
-                                    else -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xDCF6F8FB)))
-                                }
-                            }
-                            val edgeBrush = remember(isDark, scheme.outlineVariant) {
-                                if (isDark) {
-                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f)))
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val companionWidth = (maxWidth * 0.55f).coerceAtLeast(360.dp).coerceAtMost(maxWidth * 0.62f)
+                        Row(Modifier.fillMaxSize()) {
+                            stagePane(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            )
+                            AnimatedVisibility(
+                                visible = wideShowCompanion,
+                                enter = if (animate) {
+                                    expandHorizontally(motion.defaultSpatialSpec(), expandFrom = Alignment.Start) +
+                                        slideInHorizontally(motion.defaultSpatialSpec()) { it / 8 } +
+                                        fadeIn(motion.fastEffectsSpec())
                                 } else {
-                                    Brush.verticalGradient(listOf(Color.White, scheme.outlineVariant.copy(alpha = 0.40f)))
-                                }
-                            }
-                            val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.55f)
-                                    .fillMaxHeight()
-                                    .padding(top = 4.dp, end = 20.dp, bottom = 18.dp, start = 6.dp)
-                                    .xmShadow(XmShadowLevel.Floating, companionShape, darkOverride = isDark)
-                                    .clip(companionShape)
-                                    .background(glassFill)
-                                    .border(0.6.dp, edgeBrush, companionShape)
-                                    .drawWithContent {
-                                        drawContent()
-                                        val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
-                                        drawLine(
-                                            color = topRim,
-                                            start = Offset(inset, 0.75.dp.toPx()),
-                                            end = Offset(size.width - inset, 0.75.dp.toPx()),
-                                            strokeWidth = 1.dp.toPx(),
-                                        )
-                                    },
+                                    fadeIn(snap())
+                                },
+                                exit = if (animate) {
+                                    shrinkHorizontally(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Start) +
+                                        slideOutHorizontally(motion.defaultSpatialSpec()) { it / 8 } +
+                                        fadeOut(motion.fastEffectsSpec())
+                                } else {
+                                    fadeOut(snap())
+                                },
+                                modifier = Modifier.fillMaxHeight(),
                             ) {
-                                Column(Modifier.fillMaxSize()) {
-                                    PlayerCompanionTabBar(
-                                        labels = wideTabLabels,
-                                        selected = selectedWideIdx,
-                                        onSelect = { idx ->
-                                            wideTabs.getOrNull(idx)?.let { companionTab = it }
+                                val selectedWideIdx = wideTabs.indexOf(companionTab).coerceAtLeast(0)
+                                val wideTabLabels = wideTabs.map { companionTabLabel(it) }
+                                val isOled = isDark && scheme.background == Color.Black
+                                val companionShape = RoundedCornerShape(26.dp)
+                                val glassFill = remember(isDark, isOled) {
+                                    when {
+                                        isOled -> Brush.verticalGradient(listOf(Color(0xE013161C), Color(0xD40D0F14)))
+                                        isDark -> Brush.verticalGradient(listOf(Color(0xE01D2129), Color(0xD4161A21)))
+                                        else -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xDCF6F8FB)))
+                                    }
+                                }
+                                val edgeBrush = remember(isDark, scheme.outlineVariant) {
+                                    if (isDark) {
+                                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f)))
+                                    } else {
+                                        Brush.verticalGradient(listOf(Color.White, scheme.outlineVariant.copy(alpha = 0.40f)))
+                                    }
+                                }
+                                val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+                                Box(
+                                    modifier = Modifier
+                                        .width(companionWidth)
+                                        .fillMaxHeight()
+                                        .padding(top = 4.dp, end = 20.dp, bottom = 18.dp, start = 6.dp)
+                                        .xmShadow(XmShadowLevel.Floating, companionShape, darkOverride = isDark)
+                                        .clip(companionShape)
+                                        .background(glassFill)
+                                        .border(0.6.dp, edgeBrush, companionShape)
+                                        .drawWithContent {
+                                            drawContent()
+                                            val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                            drawLine(
+                                                color = topRim,
+                                                start = Offset(inset, 0.75.dp.toPx()),
+                                                end = Offset(size.width - inset, 0.75.dp.toPx()),
+                                                strokeWidth = 1.dp.toPx(),
+                                            )
                                         },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
-                                    )
-                                    renderCompanionBody(companionTab, Modifier.weight(1f).fillMaxWidth())
+                                ) {
+                                    Column(Modifier.fillMaxSize()) {
+                                        PlayerCompanionTabBar(
+                                            labels = wideTabLabels,
+                                            selected = selectedWideIdx,
+                                            onSelect = { idx ->
+                                                wideTabs.getOrNull(idx)?.let { companionTab = it }
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                                        )
+                                        renderCompanionBody(companionTab, Modifier.weight(1f).fillMaxWidth())
+                                    }
                                 }
                             }
                         }
@@ -2648,10 +2699,11 @@ private fun TactileIconStepButton(
     }
 }
 
-/** 1:1 Audiobook & Music Queue panel (`ui.md` §6.2): opens directly at current item, separates album vs song queues. */
+/** 1:1 Audiobook & Music Queue panel (`ui.md` §6.2): opens directly at current item, separates album vs song queues, supports 200-episode album paging. */
 @Composable
 private fun PlayerQueuePanel(
     content: SharedPlaybackContent,
+    episodeQueue: PlaybackQueueState,
     playMode: MusicPlayMode,
     onCyclePlayMode: () -> Unit,
     onSelectQueueIndex: (Int) -> Unit,
@@ -2659,6 +2711,8 @@ private fun PlayerQueuePanel(
     onMoveQueueItem: (Int, Int) -> Unit,
     onAddSongToSheet: (MusicItem) -> Unit,
     onRequestClearQueue: () -> Unit,
+    onLoadMoreEpisodeQueue: ((forward: Boolean) -> Unit)? = null,
+    onCheckNewEpisodes: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2674,6 +2728,40 @@ private fun PlayerQueuePanel(
     val queueListState = rememberLazyListState(
         initialFirstVisibleItemIndex = (currentIdx - 1).coerceAtLeast(0),
     )
+
+    // When an audiobook queue hydrates asynchronously from 1 track -> full 200-episode album page, center on the playing episode once.
+    val activeEpisodeId = (content as? SharedPlaybackContent.Episode)?.track?.id
+    var lastScrolledEpisodeId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeEpisodeId, queueSize, currentIdx) {
+        if (activeEpisodeId != null && queueSize > 1 && currentIdx >= 0 && lastScrolledEpisodeId != activeEpisodeId) {
+            lastScrolledEpisodeId = activeEpisodeId
+            queueListState.scrollToItem((currentIdx - 2).coerceAtLeast(0))
+        }
+    }
+
+    if (content is SharedPlaybackContent.Episode && onLoadMoreEpisodeQueue != null) {
+        val latestQueue by rememberUpdatedState(episodeQueue)
+        val nearBottom by remember(content.queue.size) {
+            derivedStateOf {
+                val total = queueListState.layoutInfo.totalItemsCount
+                val last = queueListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                total > 0 && last >= total - 4
+            }
+        }
+        val nearTop by remember(content.queue.size) {
+            derivedStateOf { queueListState.firstVisibleItemIndex <= 3 }
+        }
+        LaunchedEffect(nearBottom, episodeQueue.reachedEnd, episodeQueue.pagingErrorCode, content.queue.size) {
+            if (nearBottom && latestQueue.items.isNotEmpty() && !latestQueue.reachedEnd && latestQueue.pagingErrorCode == null) {
+                onLoadMoreEpisodeQueue(true)
+            }
+        }
+        LaunchedEffect(nearTop, episodeQueue.hasEarlier, episodeQueue.pagingErrorCode, content.queue.size) {
+            if (nearTop && latestQueue.hasEarlier && latestQueue.pagingErrorCode == null) {
+                onLoadMoreEpisodeQueue(false)
+            }
+        }
+    }
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -2756,6 +2844,38 @@ private fun PlayerQueuePanel(
             }
         }
 
+        if (content is SharedPlaybackContent.Episode) {
+            if (episodeQueue.isLoading || episodeQueue.pagingForward == false) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = scheme.primary,
+                    trackColor = scheme.surfaceContainer,
+                )
+            }
+            val topError = episodeQueue.errorCode ?: episodeQueue.pagingErrorCode?.takeIf { !episodeQueue.pagingErrorForward }
+            if (topError != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(listenErrorRes(topError)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!episodeQueue.pagingErrorForward && episodeQueue.pagingErrorCode != null && onLoadMoreEpisodeQueue != null) {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.action_retry),
+                            neutral = true,
+                            onClick = { onLoadMoreEpisodeQueue(false) },
+                        )
+                    }
+                }
+            }
+        }
+
         when (content) {
             is SharedPlaybackContent.Episode -> LazyColumn(
                 state = queueListState,
@@ -2765,10 +2885,66 @@ private fun PlayerQueuePanel(
                 itemsIndexed(content.queue, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
                     SharedEpisodeRow(
                         track = track,
-                        indexLabel = (track.orderNo ?: track.episode ?: (idx + 1)).toString(),
+                        indexLabel = (track.officialPosition ?: track.orderNo ?: track.episode ?: (idx + 1)).toString(),
                         isCurrent = idx == content.index,
                         onClick = { onSelectQueueIndex(idx) },
                     )
+                }
+                when {
+                    episodeQueue.pagingForward == true -> item(key = "ep-queue-paging") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    episodeQueue.pagingErrorCode != null && episodeQueue.pagingErrorForward && onLoadMoreEpisodeQueue != null -> {
+                        item(key = "ep-queue-paging-error") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(listenErrorRes(episodeQueue.pagingErrorCode)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.action_retry),
+                                    neutral = true,
+                                    onClick = { onLoadMoreEpisodeQueue(true) },
+                                )
+                            }
+                        }
+                    }
+                    episodeQueue.reachedEnd && episodeQueue.items.isNotEmpty() && onCheckNewEpisodes != null -> {
+                        item(key = "ep-queue-check-new") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                SharedSettingsPillButton(
+                                    label = stringResource(Res.string.player_queue_check),
+                                    neutral = true,
+                                    enabled = !episodeQueue.isLoading,
+                                    trailingIcon = SharedIcons.Outlined.Refresh,
+                                    onClick = onCheckNewEpisodes,
+                                )
+                                episodeQueue.addedCount?.let { added ->
+                                    Text(
+                                        text = if (added > 0) {
+                                            stringResource(Res.string.player_queue_check_added, added)
+                                        } else {
+                                            stringResource(Res.string.player_queue_check_none)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             is SharedPlaybackContent.Song -> LazyColumn(
@@ -2981,6 +3157,7 @@ private fun PlayerProgressSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlayerLiveLyricPreview(
     state: SharedNowPlayingState,
@@ -2988,6 +3165,8 @@ private fun PlayerLiveLyricPreview(
     onOpen: () -> Unit,
 ) {
     val renderingPaused = LocalSharedRenderingPaused.current
+    val animate = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
     val lineFlow = remember(state) {
         progressFlow.map { state.activeLyricLine(it.positionMs) }.distinctUntilChanged()
     }
@@ -2996,21 +3175,48 @@ private fun PlayerLiveLyricPreview(
     } else {
         state.activeLyricLine(progressFlow.value.positionMs)
     }
-    if (line.isNotBlank()) {
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = line,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Start,
-            modifier = Modifier
-                .widthIn(max = 440.dp)
-                .fillMaxWidth()
-                .sharedQuietClickable(onClick = onOpen),
-        )
+    AnimatedVisibility(
+        visible = line.isNotBlank(),
+        enter = if (animate) {
+            expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec())
+        } else {
+            fadeIn(snap())
+        },
+        exit = if (animate) {
+            shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+        } else {
+            fadeOut(snap())
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(6.dp))
+            AnimatedContent(
+                targetState = line,
+                transitionSpec = {
+                    if (animate) {
+                        (fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 }) togetherWith
+                            (fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { -it / 4 })
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                label = "playerLiveLyricLine",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sharedQuietClickable(onClick = onOpen),
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

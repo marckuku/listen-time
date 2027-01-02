@@ -122,3 +122,79 @@ class SharedCacheLimitsStore(private val store: KeyValueStore) {
         private const val KeyMusicLimit = "music_limit_bytes"
     }
 }
+
+/** Sentinel source key representing aggregate search across multiple enabled catalog plugins (matches Android `AggregateSearchSource`). */
+const val SharedAggregateSearchSource = "__all__"
+
+data class SharedMusicBrowsePrefsSnapshot(
+    val source: String?,
+    val searchSource: String,
+    val aggregateScope: Set<String>?,
+)
+
+/**
+ * Persists the user's chosen music browse source (Recommend / Charts), search source (aggregate or single plugin),
+ * and custom aggregate search scope across app restarts, matching Android `MusicBrowsePreferences` 1:1.
+ */
+class SharedMusicBrowsePrefs(private val store: KeyValueStore) {
+    private val mutableSource = MutableStateFlow(store.getString(SourceKey, null))
+    val source: StateFlow<String?> = mutableSource.asStateFlow()
+
+    private val mutableSearchSource = MutableStateFlow(
+        store.getString(SearchSourceKey, SharedAggregateSearchSource) ?: SharedAggregateSearchSource,
+    )
+    val searchSource: StateFlow<String> = mutableSearchSource.asStateFlow()
+
+    private val mutableAggregateScope = MutableStateFlow<Set<String>?>(readAggregateScope())
+    val aggregateScope: StateFlow<Set<String>?> = mutableAggregateScope.asStateFlow()
+
+    fun selectSource(platform: String) {
+        mutableSource.value = platform
+        store.edit { putString(SourceKey, platform) }
+    }
+
+    fun selectSearchSource(sourceKey: String) {
+        mutableSearchSource.value = sourceKey
+        store.edit { putString(SearchSourceKey, sourceKey) }
+    }
+
+    fun setAggregateScope(platforms: Set<String>) {
+        val copy = platforms.toSet()
+        mutableAggregateScope.value = copy
+        store.edit { putString(AggregateScopeKey, copy.joinToString(ScopeDelimiter)) }
+    }
+
+    fun exportSnapshot(): SharedMusicBrowsePrefsSnapshot = SharedMusicBrowsePrefsSnapshot(
+        source = mutableSource.value,
+        searchSource = mutableSearchSource.value,
+        aggregateScope = mutableAggregateScope.value,
+    )
+
+    fun restoreSnapshot(snapshot: SharedMusicBrowsePrefsSnapshot) {
+        store.edit {
+            if (snapshot.source != null) putString(SourceKey, snapshot.source) else remove(SourceKey)
+            putString(SearchSourceKey, snapshot.searchSource)
+            if (snapshot.aggregateScope != null) {
+                putString(AggregateScopeKey, snapshot.aggregateScope.joinToString(ScopeDelimiter))
+            } else {
+                remove(AggregateScopeKey)
+            }
+        }
+        mutableSource.value = snapshot.source
+        mutableSearchSource.value = snapshot.searchSource
+        mutableAggregateScope.value = snapshot.aggregateScope?.toSet()
+    }
+
+    private fun readAggregateScope(): Set<String>? {
+        if (!store.contains(AggregateScopeKey)) return null
+        val raw = store.getString(AggregateScopeKey, null) ?: return null
+        return raw.split(ScopeDelimiter).filter { it.isNotBlank() }.toSet()
+    }
+
+    private companion object {
+        const val SourceKey = "source"
+        const val SearchSourceKey = "search_source"
+        const val AggregateScopeKey = "aggregate_scope"
+        const val ScopeDelimiter = "\u001F"
+    }
+}

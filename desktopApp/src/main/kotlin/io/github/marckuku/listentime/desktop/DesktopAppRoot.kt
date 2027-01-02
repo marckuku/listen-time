@@ -79,6 +79,7 @@ import io.github.marckuku.listentime.core.designsystem.XmTheme
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicQuality
+import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.media.PlaybackSkipSeconds
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.ContentKind
@@ -167,6 +168,10 @@ import io.github.marckuku.listentime.shared.generated.resources.music_mode_queue
 import io.github.marckuku.listentime.shared.generated.resources.music_mode_shuffle
 import io.github.marckuku.listentime.shared.generated.resources.music_mode_single
 import io.github.marckuku.listentime.shared.generated.resources.music_quality_switch_failed
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_cross
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_cross_named
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_generic
+import io.github.marckuku.listentime.shared.generated.resources.music_resolving_source
 import io.github.marckuku.listentime.shared.generated.resources.player_bookmarks
 import io.github.marckuku.listentime.shared.generated.resources.player_music_mute
 import io.github.marckuku.listentime.shared.generated.resources.player_sleep
@@ -516,7 +521,24 @@ fun WindowScope.DesktopAppRoot(
                     }
 
                     val narrationDockActive = narrationState.active && !nowPlaying.isPlaying
-                    val dockState = remember(nowPlaying) { nowPlaying.toWideDockState() }
+                    val songResolvingText = if (
+                        nowPlaying.content is SharedPlaybackContent.Song &&
+                        (nowPlaying.phase == PlaybackPhase.Preparing || nowPlaying.resolveProgress != null)
+                    ) {
+                        val rp = nowPlaying.resolveProgress
+                        when {
+                            rp == null -> stringResource(Res.string.music_resolving_generic)
+                            rp.isCrossSource && rp.sourceName.isNotBlank() ->
+                                stringResource(Res.string.music_resolving_cross_named, rp.sourceName)
+                            rp.isCrossSource -> stringResource(Res.string.music_resolving_cross)
+                            rp.sourceName.isNotBlank() ->
+                                stringResource(Res.string.music_resolving_source, rp.sourceName)
+                            else -> stringResource(Res.string.music_resolving_generic)
+                        }
+                    } else null
+                    val dockState = remember(nowPlaying, songResolvingText) {
+                        nowPlaying.toWideDockState()?.copy(statusOverride = songResolvingText)
+                    }
                     val narrationDockState = remember(narrationState) {
                         if (!narrationState.active) {
                             null
@@ -667,6 +689,8 @@ fun WindowScope.DesktopAppRoot(
                                                 onRemoveQueueIndex = playback::removeFromQueue,
                                                 onMoveQueueItem = playback::moveQueueItem,
                                                 onClearQueue = playback::clearQueue,
+                                                onLoadMoreEpisodeQueue = playback::loadMoreEpisodeQueue,
+                                                onCheckNewEpisodes = playback::checkNewEpisodes,
                                                 onSwitchSongQuality = { quality ->
                                                     playback.switchSongQuality(quality) { ok ->
                                                         if (!ok) {
@@ -1349,7 +1373,7 @@ fun WindowScope.DesktopAppRoot(
                                                                     durationSeconds = record.durationMs / 1000.0,
                                                                     coverUrl = record.coverUrl,
                                                                 )
-                                                                playback.playEpisode(album, track, listOf(track), resumePos)
+                                                                playback.playEpisode(album, track, listOf(track), resumePos, resumeIfLoaded = true)
                                                             }
                                                             ContentKind.Song -> {
                                                                 appScope.launch {

@@ -25,11 +25,11 @@ data class PlaybackQueueState(
     val pagingErrorForward: Boolean = true,
 )
 
-internal const val PlaybackAlbumPageSize = 200
+const val PlaybackAlbumPageSize = 200
 private const val MaxAlbumEpisodes = 5_000
 
 /** A contiguous window of officially numbered pages, not necessarily contiguous in playable episodes. */
-internal class AlbumPlaybackQueue private constructor(
+class AlbumPlaybackQueue private constructor(
     val detail: AlbumDetail,
     val items: List<Track>,
     val firstPage: Int,
