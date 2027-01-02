@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +50,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,8 +63,14 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -72,7 +81,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.WindowScope
+import androidx.compose.ui.window.WindowState
+import java.awt.Rectangle
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
@@ -336,6 +348,7 @@ fun WindowScope.DesktopAppRoot(
     playback: SharedPlaybackCoordinator,
     bookNarration: SharedBookNarrationCoordinator,
     windowStore: DesktopWindowStore,
+    windowState: WindowState,
     snackbarHostState: SnackbarHostState,
     selectedTab: DesktopTab,
     onSelectTab: (DesktopTab) -> Unit,
@@ -652,10 +665,28 @@ fun WindowScope.DesktopAppRoot(
                     } else {
                         null
                     }
+                    val controlsLayout = remember {
+                        if (DesktopOs.current == DesktopOs.Linux) linuxDesktopControlsLayout else DesktopControlsLayout()
+                    }
+                    val hasLeadingControls = !isMac && controlsLayout.leading.isNotEmpty()
+                    val hasTrailingControls = !isMac && controlsLayout.trailing.isNotEmpty()
+                    val leadingClusterInset = if (hasLeadingControls) (controlsLayout.leading.size * 38 + 16).dp else 0.dp
+                    val trailingClusterInset = if (hasTrailingControls) {
+                        if (DesktopOs.current == DesktopOs.Windows) {
+                            (controlsLayout.trailing.size * 46 + 8).dp
+                        } else {
+                            (controlsLayout.trailing.size * 38 + 16).dp
+                        }
+                    } else {
+                        0.dp
+                    }
                     val topChromeInsets = when {
                         isMac && isImmersive -> SharedTopChromeInsets(leadingInset = 78.dp)
-                        !isMac && isImmersive -> SharedTopChromeInsets(trailingInset = 136.dp)
-                        !isMac && hasDetailBackdrop -> SharedTopChromeInsets(topInset = 30.dp)
+                        !isMac && isImmersive -> SharedTopChromeInsets(
+                            leadingInset = leadingClusterInset,
+                            trailingInset = trailingClusterInset,
+                        )
+                        !isMac && hasDetailBackdrop -> SharedTopChromeInsets(topInset = 34.dp)
                         else -> SharedTopChromeInsets()
                     }
                     val workspaceTopOffset = when {
@@ -1634,20 +1665,37 @@ fun WindowScope.DesktopAppRoot(
                             }
                             }
 
-                            // Immersive overlay titlebar:
-                            // - macOS: transparent center drag strip on immersive / compact views (never cuts off artwork with a white bar);
-                            // - Windows / Linux: transparent overlay caption buttons on immersive & artwork-backdrop detail screens,
-                            //   seamless header bar on browse pages, pushing exact bounds to Win32 WM_NCHITTEST for Snap Layouts.
+                            // Immersive & integrated window chrome:
+                            // - macOS: native traffic lights + transparent center drag strip on immersive / compact views;
+                            // - Windows / Linux: native-ergonomics drag (4px threshold + Aero Snap / _NET_WM_MOVERESIZE),
+                            //   double-click-on-release maximize, Win11 HTMAXBUTTON Snap Layouts, and non-blocking
+                            //   floating controls over artwork/paper on immersive & detail screens.
                             if (!isMac) {
-                                DesktopTitleBar(
-                                    isMaximized = isMaximized,
-                                    immersive = seamlessOverlayTitleBar,
-                                    onDarkOverride = readerDarkOverride,
-                                    onMinimize = onMinimize,
-                                    onToggleMaximize = onToggleMaximize,
-                                    onClose = onRequestClose,
-                                    modifier = Modifier.align(Alignment.TopCenter),
-                                )
+                                if (isImmersive) {
+                                    DesktopImmersiveChromeOverlay(
+                                        windowState = windowState,
+                                        isMaximized = isMaximized,
+                                        isReader = activeReaderSession != null,
+                                        controlsLayout = controlsLayout,
+                                        onDarkOverride = readerDarkOverride,
+                                        onMinimize = onMinimize,
+                                        onToggleMaximize = onToggleMaximize,
+                                        onClose = onRequestClose,
+                                        modifier = Modifier.align(Alignment.TopCenter),
+                                    )
+                                } else {
+                                    DesktopTitleBar(
+                                        windowState = windowState,
+                                        isMaximized = isMaximized,
+                                        transparent = hasDetailBackdrop,
+                                        controlsLayout = controlsLayout,
+                                        onDarkOverride = null,
+                                        onMinimize = onMinimize,
+                                        onToggleMaximize = onToggleMaximize,
+                                        onClose = onRequestClose,
+                                        modifier = Modifier.align(Alignment.TopCenter),
+                                    )
+                                }
                             } else if (isImmersive) {
                                 WindowDraggableArea(
                                     modifier = Modifier
@@ -1674,169 +1722,388 @@ fun WindowScope.DesktopAppRoot(
 
 @Composable
 private fun WindowScope.DesktopTitleBar(
+    windowState: WindowState,
     isMaximized: Boolean,
-    immersive: Boolean,
+    transparent: Boolean,
+    controlsLayout: DesktopControlsLayout,
     onDarkOverride: Boolean?,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    val barHeight = if (immersive) 38.dp else 36.dp
-    val barHeightDp = barHeight.value.toInt()
-    var barWidthDp by remember { mutableStateOf(0) }
-    var minRect by remember { mutableStateOf(IntRectDp()) }
-    var maxRect by remember { mutableStateOf(IntRectDp()) }
-    var closeRect by remember { mutableStateOf(IntRectDp()) }
+    val barHeight = if (transparent) 34.dp else 36.dp
+    val isWindows = DesktopOs.current == DesktopOs.Windows
+    val controlsOnStart = controlsLayout.leading.isNotEmpty() && controlsLayout.trailing.isEmpty()
 
-    LaunchedEffect(barWidthDp, barHeightDp, immersive, minRect, maxRect, closeRect) {
-        if (DesktopOs.current == DesktopOs.Windows) {
-            val dragLeft = if (immersive) 96 else 0
-            val defaultRight = (barWidthDp - 144).coerceAtLeast(dragLeft)
-            val dragRight = if (minRect.left > 0) {
-                (minRect.left - if (immersive) 56 else 6).coerceAtLeast(dragLeft)
-            } else {
-                defaultRight
-            }
-            DesktopWindowFrameController.updateMetrics(
-                titleBarHeightDp = barHeightDp,
-                dragLeftDp = dragLeft,
-                dragRightDp = dragRight,
-                minRect = minRect,
-                maxRect = maxRect,
-                closeRect = closeRect,
-            )
-        }
-    }
-
-    fun androidx.compose.ui.layout.LayoutCoordinates.toIntRectDp(): IntRectDp {
-        val r = boundsInWindow()
-        val d = density.density.coerceAtLeast(0.5f)
-        return IntRectDp(
-            left = (r.left / d).roundToInt(),
-            top = (r.top / d).roundToInt(),
-            right = (r.right / d).roundToInt(),
-            bottom = (r.bottom / d).roundToInt(),
-        )
-    }
-
-    val barContent: @Composable () -> Unit = {
+    DesktopTitleBarDragArea(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight)
+            .background(if (transparent) Color.Transparent else MaterialTheme.colorScheme.background)
+            .doubleClickToToggleMaximized(windowState, onToggleMaximize),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 14.dp, end = 8.dp),
+                .padding(
+                    start = if (controlsLayout.leading.isNotEmpty()) 6.dp else 12.dp,
+                    end = if (isWindows && controlsLayout.trailing.isNotEmpty()) 0.dp else 6.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!immersive) {
-                Text(
-                    text = stringResource(Res.string.app_name),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (controlsLayout.leading.isNotEmpty()) {
+                DesktopWindowControlCluster(
+                    controls = controlsLayout.leading,
+                    isMaximized = isMaximized,
+                    immersive = transparent,
+                    onDarkOverride = onDarkOverride,
+                    onMinimize = onMinimize,
+                    onToggleMaximize = onToggleMaximize,
+                    onClose = onClose,
                 )
             }
+            if (!transparent && !controlsOnStart) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = if (controlsLayout.leading.isNotEmpty()) 8.dp else 2.dp),
+                ) {
+                    Image(
+                        painter = DesktopAppIcon.composePainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)),
+                    )
+                    Text(
+                        text = stringResource(Res.string.app_name),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Spacer(Modifier.weight(1f))
-            WindowCaptionButton(
-                icon = SharedIcons.Filled.Remove,
-                contentDescription = stringResource(Res.string.desktop_window_minimize),
-                immersive = immersive,
-                onDarkOverride = onDarkOverride,
-                modifier = Modifier.onGloballyPositioned { minRect = it.toIntRectDp() },
-                onClick = onMinimize,
-            )
-            WindowCaptionButton(
-                icon = if (isMaximized) SharedIcons.Outlined.FilterNone else SharedIcons.Outlined.CropSquare,
-                contentDescription = stringResource(
-                    if (isMaximized) Res.string.desktop_window_restore else Res.string.desktop_window_maximize,
-                ),
-                immersive = immersive,
-                onDarkOverride = onDarkOverride,
-                modifier = Modifier.onGloballyPositioned { maxRect = it.toIntRectDp() },
-                onClick = onToggleMaximize,
-            )
-            WindowCaptionButton(
-                icon = SharedIcons.Outlined.Close,
-                contentDescription = stringResource(Res.string.desktop_window_close),
-                destructive = true,
-                immersive = immersive,
-                onDarkOverride = onDarkOverride,
-                modifier = Modifier.onGloballyPositioned { closeRect = it.toIntRectDp() },
-                onClick = onClose,
-            )
+            if (!transparent && controlsOnStart) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    Image(
+                        painter = DesktopAppIcon.composePainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)),
+                    )
+                    Text(
+                        text = stringResource(Res.string.app_name),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (controlsLayout.trailing.isNotEmpty()) {
+                DesktopWindowControlCluster(
+                    controls = controlsLayout.trailing,
+                    isMaximized = isMaximized,
+                    immersive = transparent,
+                    onDarkOverride = onDarkOverride,
+                    onMinimize = onMinimize,
+                    onToggleMaximize = onToggleMaximize,
+                    onClose = onClose,
+                )
+            }
         }
     }
+}
 
-    val barModifier = modifier
-        .fillMaxWidth()
-        .height(barHeight)
-        .background(if (immersive) Color.Transparent else MaterialTheme.colorScheme.background)
-        .onGloballyPositioned { coords ->
-            val d = density.density.coerceAtLeast(0.5f)
-            barWidthDp = (coords.size.width / d).roundToInt()
-        }
-
-    // When native Windows 11 WM_NCHITTEST subclass is active, Windows handles HTCAPTION drag/double-click/Snap natively.
-    if (DesktopWindowFrameController.nativeActive) {
-        Box(modifier = barModifier) {
-            barContent()
-        }
+/**
+ * Non-blocking immersive window chrome overlay for Fullscreen Player, Narration Player, and Book Reader:
+ * - Never draws an opaque bar across artwork or reading paper.
+ * - Places the drag/double-click strip ONLY in unobstructed top space so left Collapse/Back and right
+ *   companion/tool buttons always receive clicks directly.
+ * - Floats only the compact window control cluster at the OS corner with adaptive contrast.
+ */
+@Composable
+private fun WindowScope.DesktopImmersiveChromeOverlay(
+    windowState: WindowState,
+    isMaximized: Boolean,
+    isReader: Boolean,
+    controlsLayout: DesktopControlsLayout,
+    onDarkOverride: Boolean?,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isWindows = DesktopOs.current == DesktopOs.Windows
+    val leadingWidth = if (controlsLayout.leading.isNotEmpty()) (controlsLayout.leading.size * 38 + 12).dp else 0.dp
+    val trailingWidth = if (controlsLayout.trailing.isNotEmpty()) {
+        if (isWindows) (controlsLayout.trailing.size * 46).dp else (controlsLayout.trailing.size * 38 + 12).dp
     } else {
-        WindowDraggableArea(modifier = barModifier) {
-            barContent()
+        0.dp
+    }
+    val dragStartPad = if (isReader) {
+        leadingWidth.coerceAtLeast(16.dp)
+    } else {
+        (leadingWidth + 68.dp).coerceAtLeast(72.dp)
+    }
+    val dragEndPad = if (isReader) {
+        trailingWidth.coerceAtLeast(16.dp)
+    } else {
+        (trailingWidth + 68.dp).coerceAtLeast(72.dp)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp),
+    ) {
+        DesktopTitleBarDragArea(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(start = dragStartPad, end = dragEndPad)
+                .height(34.dp)
+                .doubleClickToToggleMaximized(windowState, onToggleMaximize),
+        ) {}
+
+        if (controlsLayout.leading.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 6.dp, top = 2.dp),
+            ) {
+                DesktopWindowControlCluster(
+                    controls = controlsLayout.leading,
+                    isMaximized = isMaximized,
+                    immersive = true,
+                    onDarkOverride = onDarkOverride,
+                    onMinimize = onMinimize,
+                    onToggleMaximize = onToggleMaximize,
+                    onClose = onClose,
+                )
+            }
+        }
+
+        if (controlsLayout.trailing.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = if (isWindows) 0.dp else 6.dp, top = if (isWindows) 0.dp else 2.dp),
+            ) {
+                DesktopWindowControlCluster(
+                    controls = controlsLayout.trailing,
+                    isMaximized = isMaximized,
+                    immersive = true,
+                    onDarkOverride = onDarkOverride,
+                    onMinimize = onMinimize,
+                    onToggleMaximize = onToggleMaximize,
+                    onClose = onClose,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopWindowControlCluster(
+    controls: List<DesktopWindowControl>,
+    isMaximized: Boolean,
+    immersive: Boolean,
+    onDarkOverride: Boolean?,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val isWindows = DesktopOs.current == DesktopOs.Windows
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (isWindows) 0.dp else 4.dp),
+    ) {
+        controls.forEach { control ->
+            WindowCaptionButton(
+                control = control,
+                isMaximized = isMaximized,
+                immersive = immersive,
+                onDarkOverride = onDarkOverride,
+                onClick = when (control) {
+                    DesktopWindowControl.Minimize -> onMinimize
+                    DesktopWindowControl.Maximize -> onToggleMaximize
+                    DesktopWindowControl.Close -> onClose
+                },
+            )
         }
     }
 }
 
 @Composable
 private fun WindowCaptionButton(
-    icon: ImageVector,
-    contentDescription: String,
-    destructive: Boolean = false,
-    immersive: Boolean = false,
-    onDarkOverride: Boolean? = null,
-    modifier: Modifier = Modifier,
+    control: DesktopWindowControl,
+    isMaximized: Boolean,
+    immersive: Boolean,
+    onDarkOverride: Boolean?,
     onClick: () -> Unit,
 ) {
+    val isWindows = DesktopOs.current == DesktopOs.Windows
+    val destructive = control == DesktopWindowControl.Close
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val scheme = MaterialTheme.colorScheme
+    val systemFrame = LocalDesktopSystemFrame.current.takeIf { control == DesktopWindowControl.Maximize }
+    DisposableEffect(systemFrame) {
+        onDispose { systemFrame?.maximizeButton = null }
+    }
+
+    val contentDescription = when (control) {
+        DesktopWindowControl.Minimize -> stringResource(Res.string.desktop_window_minimize)
+        DesktopWindowControl.Maximize -> stringResource(
+            if (isMaximized) Res.string.desktop_window_restore else Res.string.desktop_window_maximize,
+        )
+        DesktopWindowControl.Close -> stringResource(Res.string.desktop_window_close)
+    }
+
     val fgBase = when (onDarkOverride) {
         true -> Color(0xFFEAECEF)
         false -> Color(0xFF1F2329)
         null -> scheme.onSurface
     }
     val hoverBg = when {
-        destructive -> scheme.error
-        immersive && onDarkOverride == true -> Color.White.copy(alpha = 0.14f)
-        immersive && onDarkOverride == false -> Color.Black.copy(alpha = 0.08f)
-        immersive -> scheme.surfaceContainerHighest.copy(alpha = 0.72f)
-        else -> scheme.surfaceContainerHighest
+        destructive -> Color(0xFFC42B1C)
+        onDarkOverride == true -> Color.White.copy(alpha = 0.14f)
+        onDarkOverride == false -> Color.Black.copy(alpha = 0.08f)
+        immersive -> scheme.onSurface.copy(alpha = 0.12f)
+        else -> scheme.onSurface.copy(alpha = 0.08f)
     }
     val bg = if (hovered) hoverBg else Color.Transparent
-    val fg = if (hovered && destructive) scheme.onError else fgBase
+    val fg = if (hovered && destructive) Color.White else fgBase
+
+    val buttonWidth = if (isWindows) 46.dp else 32.dp
+    val buttonHeight = if (isWindows) 32.dp else 28.dp
+    val buttonShape = if (isWindows) RoundedCornerShape(0.dp) else RoundedCornerShape(8.dp)
+
     Box(
-        modifier = modifier
-            .size(width = 40.dp, height = 30.dp)
-            .clip(RoundedCornerShape(8.dp))
+        modifier = Modifier
+            .size(width = buttonWidth, height = buttonHeight)
+            .clip(buttonShape)
             .background(bg)
+            .onGloballyPositioned { coords ->
+                if (systemFrame != null) {
+                    val r = coords.boundsInWindow().roundToIntRect()
+                    systemFrame.maximizeButton = Rectangle(r.left, r.top, r.width, r.height)
+                }
+            }
             .hoverable(interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClickLabel = contentDescription,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = fg,
-            modifier = Modifier.size(16.dp),
+        DesktopWindowControlGlyph(
+            control = control,
+            isMaximized = isMaximized,
+            color = fg,
+            modifier = Modifier.size(10.dp),
         )
+    }
+}
+
+@Composable
+private fun DesktopWindowControlGlyph(
+    control: DesktopWindowControl,
+    isMaximized: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 1.15.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val half = strokeWidth / 2f
+        when (control) {
+            DesktopWindowControl.Minimize -> {
+                val y = h / 2f
+                drawLine(
+                    color = color,
+                    start = Offset(0f, y),
+                    end = Offset(w, y),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+            DesktopWindowControl.Maximize -> {
+                if (isMaximized) {
+                    // Authentic Windows 11 overlapping restore double-square
+                    val offset = w * 0.22f
+                    val boxSize = w - offset
+                    // Front square
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(half, offset + half),
+                        size = Size(boxSize - strokeWidth, boxSize - strokeWidth),
+                        style = Stroke(width = strokeWidth, join = StrokeJoin.Miter),
+                    )
+                    // Back square top & right arms
+                    drawLine(
+                        color = color,
+                        start = Offset(offset + half, half),
+                        end = Offset(w - half, half),
+                        strokeWidth = strokeWidth,
+                    )
+                    drawLine(
+                        color = color,
+                        start = Offset(w - half, half),
+                        end = Offset(w - half, h - offset - half),
+                        strokeWidth = strokeWidth,
+                    )
+                    drawLine(
+                        color = color,
+                        start = Offset(offset + half, half),
+                        end = Offset(offset + half, offset + half),
+                        strokeWidth = strokeWidth,
+                    )
+                    drawLine(
+                        color = color,
+                        start = Offset(w - offset - half, h - offset - half),
+                        end = Offset(w - half, h - offset - half),
+                        strokeWidth = strokeWidth,
+                    )
+                } else {
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(half, half),
+                        size = Size(w - strokeWidth, h - strokeWidth),
+                        style = Stroke(width = strokeWidth, join = StrokeJoin.Miter),
+                    )
+                }
+            }
+            DesktopWindowControl.Close -> {
+                drawLine(
+                    color = color,
+                    start = Offset(half, half),
+                    end = Offset(w - half, h - half),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(w - half, half),
+                    end = Offset(half, h - half),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 

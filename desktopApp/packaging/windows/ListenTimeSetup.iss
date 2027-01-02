@@ -42,6 +42,7 @@ Compression=lzma2
 SolidCompression=no
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
+SetupIconFile=..\icons\app-icon.ico
 UninstallDisplayIcon={app}\Listen Time.exe
 CloseApplications=yes
 RestartApplications=no

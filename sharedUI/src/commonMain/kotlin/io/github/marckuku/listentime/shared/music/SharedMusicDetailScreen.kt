@@ -52,6 +52,7 @@ import io.github.marckuku.listentime.core.media.SheetImportSource
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.shared.AppGraph
+import io.github.marckuku.listentime.shared.LocalSharedTopChromeInsets
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedDualPaneContent
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -233,6 +234,7 @@ fun SharedMusicDetailScreen(
     }
     val isArtist = target is SharedMusicDetailTarget.Artist
 
+    val topChrome = LocalSharedTopChromeInsets.current
     Box(modifier = modifier.fillMaxSize()) {
         SharedDetailArtworkBackdrop(
             artworkUrl = artwork,
@@ -241,7 +243,9 @@ fun SharedMusicDetailScreen(
         )
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 6.dp + topChrome.topInset, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

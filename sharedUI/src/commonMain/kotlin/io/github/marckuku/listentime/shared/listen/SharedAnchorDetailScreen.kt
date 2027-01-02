@@ -51,6 +51,7 @@ import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
+import io.github.marckuku.listentime.shared.LocalSharedTopChromeInsets
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
@@ -311,6 +312,7 @@ fun SharedAnchorDetailScreen(
         }
     }
 
+    val topChrome = LocalSharedTopChromeInsets.current
     Box(modifier = modifier.fillMaxSize()) {
         SharedDetailArtworkBackdrop(
             artworkUrl = profile?.backgroundUrl ?: profile?.avatarUrl,
@@ -319,7 +321,9 @@ fun SharedAnchorDetailScreen(
         )
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 6.dp + topChrome.topInset, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

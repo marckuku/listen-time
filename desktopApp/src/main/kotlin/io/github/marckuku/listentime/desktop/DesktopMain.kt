@@ -4,6 +4,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,14 +12,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowDecoration
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -577,6 +581,12 @@ fun main(args: Array<String>) {
             }
         }
 
+        val systemDark = remember { isDesktopSystemDark() }
+        val resolvedDarkTheme = when (themeMode) {
+            DesktopThemeMode.System -> systemDark
+            DesktopThemeMode.Light -> false
+            DesktopThemeMode.Dark -> true
+        }
         val narrationTakingDock = narrationState.active
         val trayNowPlaying = if (narrationTakingDock) {
             narrationState.bookName.takeIf { it.isNotBlank() }
@@ -598,6 +608,7 @@ fun main(args: Array<String>) {
             ),
             showWindow = stringResource(Res.string.desktop_tray_show),
             quit = stringResource(Res.string.desktop_tray_quit),
+            darkTheme = resolvedDarkTheme,
         )
 
         LaunchedEffect(trayLabels, localeOption) {
@@ -644,6 +655,8 @@ fun main(args: Array<String>) {
         }
 
         val appTitle = stringResource(Res.string.app_name)
+        val windowResizeBorder = 6.dp
+        @OptIn(ExperimentalComposeUiApi::class)
         Window(
             onCloseRequest = {
                 saveCurrentWindowBounds()
@@ -656,7 +669,12 @@ fun main(args: Array<String>) {
             state = windowState,
             visible = mainWindowVisible,
             title = appTitle,
-            undecorated = DesktopOs.current != DesktopOs.Mac,
+            icon = DesktopAppIcon.composePainter,
+            decoration = if (DesktopOs.current == DesktopOs.Mac) {
+                WindowDecoration.SystemDefault
+            } else {
+                WindowDecoration.Undecorated(resizerThickness = windowResizeBorder)
+            },
             onPreviewKeyEvent = { event ->
                 val textFocused = focusTracker.isTextInputFocused
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && textFocused) {
@@ -760,9 +778,24 @@ fun main(args: Array<String>) {
                 }
             },
         ) {
+            val systemFrame = remember(window) { DesktopWindowSystemFrame.of(window) }
+            val resizeStripPx = with(LocalDensity.current) {
+                if (windowState.placement == WindowPlacement.Floating) windowResizeBorder.roundToPx() else 0
+            }
+            SideEffect {
+                systemFrame?.resizeStrip = resizeStripPx
+            }
+            LaunchedEffect(systemFrame, resolvedDarkTheme) {
+                systemFrame?.updateDarkTheme(resolvedDarkTheme)
+            }
+            DisposableEffect(systemFrame) {
+                onDispose { systemFrame?.uninstall() }
+            }
+
             DisposableEffect(window) {
                 mainAwtWindowRef.set(window)
                 window.minimumSize = Dimension(SavedWindowBounds.MinWidth, SavedWindowBounds.MinHeight)
+                runCatching { window.iconImages = DesktopAppIcon.awtWindowIcons }
                 if (DesktopOs.current == DesktopOs.Mac) {
                     window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
                     window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
@@ -787,22 +820,7 @@ fun main(args: Array<String>) {
                 }
                 window.addWindowStateListener(placementSyncListener)
                 val disposeFocusGuardian = installDesktopFocusGuardian(window)
-                val disposeFrameEnhancer = installDesktopWindowFrameEnhancer(
-                    window = window,
-                    windowTitle = appTitle,
-                    isMaximized = { windowState.placement == WindowPlacement.Maximized },
-                    onToggleMaximize = {
-                        windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
-                            WindowPlacement.Floating
-                        } else {
-                            WindowPlacement.Maximized
-                        }
-                    },
-                    onBoundsAdjusted = { x, y, w, h ->
-                        windowState.position = WindowPosition(x.dp, y.dp)
-                        windowState.size = DpSize(w.dp, h.dp)
-                    },
-                )
+                val releaseWorkAreaBounds = window.keepMaximizedBoundsOnWorkArea()
                 val dropTarget = installFileDropTarget(window) { intents ->
                     uiScope.launch {
                         val first = intents.firstOrNull() ?: return@launch
@@ -839,7 +857,7 @@ fun main(args: Array<String>) {
                 }
                 onDispose {
                     mainAwtWindowRef.compareAndSet(window, null)
-                    disposeFrameEnhancer()
+                    releaseWorkAreaBounds()
                     disposeFocusGuardian()
                     window.removeWindowStateListener(placementSyncListener)
                     window.removeWindowListener(stateListener)
@@ -879,6 +897,7 @@ fun main(args: Array<String>) {
             CompositionLocalProvider(
                 LocalSharedImageFilePicker provides pickThemeImage,
                 LocalSharedMultiImageFilePicker provides pickMultipleImages,
+                LocalDesktopSystemFrame provides systemFrame,
             ) {
             DesktopAppRoot(
                 graph = graph,
@@ -886,6 +905,7 @@ fun main(args: Array<String>) {
                 playback = playback,
                 bookNarration = bookNarration,
                 windowStore = windowStore,
+                windowState = windowState,
                 snackbarHostState = snackbarHostState,
                 selectedTab = selectedTab,
                 onSelectTab = { nextTab ->

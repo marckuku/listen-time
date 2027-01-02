@@ -848,3 +848,120 @@ int lt_linux_set_x11_click_through(const char* window_title_utf8, int locked) {
     dlclose(api.lib_x11);
     return applied;
 }
+
+/* ---------------------------------------------------------------------------
+ * Dynamic X11 / XWayland _NET_WM_MOVERESIZE native window drag handoff
+ * Lets GNOME Mutter / KDE KWin / XFCE handle snapping & maximized restore natively.
+ * --------------------------------------------------------------------------- */
+typedef struct LtXClientMessageEvent {
+    int type;
+    unsigned long serial;
+    int send_event;
+    void* display;
+    LtXWindow window;
+    LtXAtom message_type;
+    int format;
+    union {
+        char b[20];
+        short s[10];
+        long l[5];
+    } data;
+} LtXClientMessageEvent;
+
+int lt_linux_x11_start_move(const char* window_title_utf8, int root_x, int root_y) {
+    if (!window_title_utf8 || window_title_utf8[0] == '\0') return 0;
+
+    void* lib_x11 = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
+    if (!lib_x11) return 0;
+
+    X11Api api;
+    memset(&api, 0, sizeof(api));
+    api.lib_x11 = lib_x11;
+    api.XOpenDisplay = (void* (*)(const char*))dlsym(lib_x11, "XOpenDisplay");
+    api.XCloseDisplay = (int (*)(void*))dlsym(lib_x11, "XCloseDisplay");
+    api.XDefaultRootWindow = (LtXWindow (*)(void*))dlsym(lib_x11, "XDefaultRootWindow");
+    api.XSetErrorHandler = (LtXErrorHandler (*)(LtXErrorHandler))dlsym(lib_x11, "XSetErrorHandler");
+    api.XSync = (int (*)(void*, int))dlsym(lib_x11, "XSync");
+    api.XFlush = (int (*)(void*))dlsym(lib_x11, "XFlush");
+    api.XInternAtom = (LtXAtom (*)(void*, const char*, int))dlsym(lib_x11, "XInternAtom");
+    api.XGetWindowProperty = (int (*)(void*, LtXWindow, LtXAtom, long, long, int, LtXAtom, LtXAtom*, int*, unsigned long*, unsigned long*, unsigned char**))dlsym(lib_x11, "XGetWindowProperty");
+    api.XQueryTree = (int (*)(void*, LtXWindow, LtXWindow*, LtXWindow*, LtXWindow**, unsigned int*))dlsym(lib_x11, "XQueryTree");
+    api.XFetchName = (int (*)(void*, LtXWindow, char**))dlsym(lib_x11, "XFetchName");
+    api.XFree = (int (*)(void*))dlsym(lib_x11, "XFree");
+    int (*fn_ungrab_pointer)(void*, unsigned long) = (int (*)(void*, unsigned long))dlsym(lib_x11, "XUngrabPointer");
+    int (*fn_send_event)(void*, LtXWindow, int, long, void*) = (int (*)(void*, LtXWindow, int, long, void*))dlsym(lib_x11, "XSendEvent");
+
+    if (!api.XOpenDisplay || !api.XCloseDisplay || !api.XDefaultRootWindow || !api.XSetErrorHandler ||
+        !api.XSync || !api.XFlush || !api.XInternAtom || !api.XGetWindowProperty || !api.XQueryTree ||
+        !api.XFetchName || !api.XFree || !fn_ungrab_pointer || !fn_send_event) {
+        dlclose(lib_x11);
+        return 0;
+    }
+
+    void* dpy = api.XOpenDisplay(NULL);
+    if (!dpy) {
+        dlclose(lib_x11);
+        return 0;
+    }
+
+    LtXErrorHandler prev_handler = api.XSetErrorHandler(silent_x11_error);
+    LtXWindow root = api.XDefaultRootWindow(dpy);
+    LtXAtom net_client_list = api.XInternAtom(dpy, "_NET_CLIENT_LIST", 1);
+    LtXAtom net_wm_name = api.XInternAtom(dpy, "_NET_WM_NAME", 1);
+    LtXAtom utf8_str = api.XInternAtom(dpy, "UTF8_STRING", 1);
+    LtXAtom net_wm_moveresize = api.XInternAtom(dpy, "_NET_WM_MOVERESIZE", 0);
+
+    LtXWindow target = 0;
+    if (net_client_list) {
+        LtXAtom actual_type = 0;
+        int actual_fmt = 0;
+        unsigned long nitems = 0;
+        unsigned long bytes_after = 0;
+        unsigned char* prop = NULL;
+        if (api.XGetWindowProperty(dpy, root, net_client_list, 0, 1024, 0, 33 /* XA_WINDOW */,
+                                   &actual_type, &actual_fmt, &nitems, &bytes_after, &prop) == 0 && prop) {
+            LtXWindow* wins = (LtXWindow*)prop;
+            for (unsigned long i = 0; i < nitems; ++i) {
+                if (window_matches_title(&api, dpy, wins[i], net_wm_name, utf8_str, window_title_utf8)) {
+                    target = wins[i];
+                    break;
+                }
+            }
+            api.XFree(prop);
+        }
+    }
+    if (!target) {
+        target = find_window_recursive(&api, dpy, root, net_wm_name, utf8_str, window_title_utf8, 0);
+    }
+
+    int sent = 0;
+    if (target && net_wm_moveresize) {
+        fn_ungrab_pointer(dpy, 0UL /* CurrentTime */);
+        union {
+            LtXClientMessageEvent xclient;
+            long pad[24];
+        } ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.xclient.type = 33; /* ClientMessage */
+        ev.xclient.send_event = 1;
+        ev.xclient.display = dpy;
+        ev.xclient.window = target;
+        ev.xclient.message_type = net_wm_moveresize;
+        ev.xclient.format = 32;
+        ev.xclient.data.l[0] = (long)root_x;
+        ev.xclient.data.l[1] = (long)root_y;
+        ev.xclient.data.l[2] = 8L; /* _NET_WM_MOVERESIZE_MOVE */
+        ev.xclient.data.l[3] = 1L; /* Button1 */
+        ev.xclient.data.l[4] = 1L; /* source indication: normal application */
+        /* SubstructureRedirectMask (1 << 20) | SubstructureNotifyMask (1 << 19) */
+        fn_send_event(dpy, root, 0, (1L << 20) | (1L << 19), &ev);
+        api.XFlush(dpy);
+        sent = 1;
+    }
+
+    api.XSync(dpy, 0);
+    api.XSetErrorHandler(prev_handler);
+    api.XCloseDisplay(dpy);
+    dlclose(lib_x11);
+    return sent;
+}

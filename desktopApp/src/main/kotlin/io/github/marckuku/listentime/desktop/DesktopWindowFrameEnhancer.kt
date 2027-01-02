@@ -1,383 +1,791 @@
 package io.github.marckuku.listentime.desktop
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowScope
+import androidx.compose.ui.window.WindowState
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import io.github.marckuku.listentime.desktop.native.PanamaNative
 import io.github.marckuku.listentime.desktop.native.WinMediaNativeKit
-import java.awt.AWTEvent
-import java.awt.Component
-import java.awt.Cursor
+import java.awt.Frame
+import java.awt.Insets
+import java.awt.MouseInfo
+import java.awt.Point
 import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.Window
-import java.awt.event.AWTEventListener
-import java.awt.event.MouseEvent
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.HierarchyEvent
+import java.awt.event.HierarchyListener
+import java.beans.PropertyChangeListener
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.Linker
+import java.lang.foreign.MemoryLayout
 import java.lang.foreign.MemorySegment
-import java.lang.foreign.ValueLayout
+import java.lang.foreign.SymbolLookup
+import java.lang.foreign.ValueLayout.ADDRESS
+import java.lang.foreign.ValueLayout.JAVA_INT
+import java.lang.foreign.ValueLayout.JAVA_LONG
+import java.lang.foreign.ValueLayout.JAVA_SHORT
 import java.lang.invoke.MethodHandle
-import javax.swing.SwingUtilities
-
-internal data class IntRectDp(
-    val left: Int = 0,
-    val top: Int = 0,
-    val right: Int = 0,
-    val bottom: Int = 0,
-)
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.function.Function
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
- * Shared handle to the native Windows 11 Win32 frame subclass (`WM_NCCALCSIZE` + `WM_NCHITTEST`)
- * so Compose's custom title bar can push exact button & drag-strip bounds (in logical dp) to Win32
- * for native Snap Layouts (`HTMAXBUTTON`), double-click maximize (`HTCAPTION`), and Aero Snap.
+ * Window control button identities for Windows & Linux custom title bars.
  */
-internal object DesktopWindowFrameController {
-    @Volatile
-    private var nativeHandle: MemorySegment = MemorySegment.NULL
+internal enum class DesktopWindowControl {
+    Minimize,
+    Maximize,
+    Close,
+}
 
-    val nativeActive: Boolean
-        get() = DesktopOs.current == DesktopOs.Windows && nativeHandle != MemorySegment.NULL
+/**
+ * Which window controls sit on each side of the title bar (respects GNOME/GTK `button-layout` on Linux).
+ */
+internal data class DesktopControlsLayout(
+    val leading: List<DesktopWindowControl> = emptyList(),
+    val trailing: List<DesktopWindowControl> = listOf(
+        DesktopWindowControl.Minimize,
+        DesktopWindowControl.Maximize,
+        DesktopWindowControl.Close,
+    ),
+)
 
-    private val fnInstall: MethodHandle? by lazy {
-        WinMediaNativeKit.winMediaLookup?.let {
-            PanamaNative.downcall(
-                it,
-                "lt_winframe_install",
-                FunctionDescriptor.of(
-                    ValueLayout.ADDRESS,
-                    ValueLayout.ADDRESS,
-                    ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT,
-                ),
-            )
-        }
+internal val linuxDesktopControlsLayout: DesktopControlsLayout by lazy {
+    if (DesktopOs.current != DesktopOs.Linux) {
+        DesktopControlsLayout()
+    } else {
+        detectGtkButtonLayout() ?: DesktopControlsLayout()
     }
+}
 
-    private val fnUpdateMetrics: MethodHandle? by lazy {
-        WinMediaNativeKit.winMediaLookup?.let {
-            PanamaNative.downcall(
-                it,
-                "lt_winframe_update_metrics",
-                FunctionDescriptor.ofVoid(
-                    ValueLayout.ADDRESS,
-                    ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
-                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
-                ),
-            )
-        }
+private fun detectGtkButtonLayout(): DesktopControlsLayout? = runCatching {
+    val proc = ProcessBuilder("gsettings", "get", "org.gnome.desktop.wm.preferences", "button-layout")
+        .redirectErrorStream(true)
+        .start()
+    if (!proc.waitFor(1, TimeUnit.SECONDS)) {
+        proc.destroy()
+        return@runCatching null
     }
-
-    private val fnUninstall: MethodHandle? by lazy {
-        WinMediaNativeKit.winMediaLookup?.let {
-            PanamaNative.downcall(
-                it,
-                "lt_winframe_uninstall",
-                FunctionDescriptor.ofVoid(ValueLayout.ADDRESS),
-            )
-        }
-    }
-
-    fun installWindowsNative(windowTitle: String, minWidthDp: Int, minHeightDp: Int): Boolean {
-        if (DesktopOs.current != DesktopOs.Windows) return false
-        val install = fnInstall ?: return false
-        if (nativeHandle != MemorySegment.NULL) return true
-        return runCatching {
-            Arena.ofConfined().use { local ->
-                val titleSeg = local.allocateFrom(windowTitle)
-                val ptr = install.invoke(titleSeg, minWidthDp, minHeightDp) as MemorySegment
-                if (ptr != MemorySegment.NULL) {
-                    nativeHandle = ptr
-                    true
-                } else {
-                    false
-                }
+    if (proc.exitValue() != 0) return@runCatching null
+    val raw = proc.inputStream.bufferedReader().readText().trim().trim('\'', '"')
+    if (':' !in raw) return@runCatching null
+    val (leadRaw, trailRaw) = raw.split(':', limit = 2)
+    fun String.parseControls(): List<DesktopWindowControl> =
+        split(',').mapNotNull { token ->
+            when (token.trim().lowercase()) {
+                "minimize" -> DesktopWindowControl.Minimize
+                "maximize" -> DesktopWindowControl.Maximize
+                "close" -> DesktopWindowControl.Close
+                else -> null
             }
-        }.getOrDefault(false)
+        }
+    val leading = leadRaw.parseControls()
+    val trailing = trailRaw.parseControls()
+    if (leading.isEmpty() && trailing.isEmpty()) null else DesktopControlsLayout(leading = leading, trailing = trailing)
+}.getOrNull()
+
+/**
+ * Native Windows 10/11 frame integration for an undecorated ComposeWindow (following the proven
+ * `youndie/appframe` architecture verified on Windows 11 25H2 + JDK 25):
+ *
+ * - Adds ONLY `WS_THICKFRAME` (never `WS_CAPTION`) and answers `WM_NCCALCSIZE` with `0` so no
+ *   native white titlebar/border strip appears while Aero Snap & Win+Arrow work natively.
+ * - Subclasses BOTH the top-level `ComposeWindow` (`frame`) AND Compose's child Skia canvas
+ *   (`GetWindow(frame, GW_CHILD)`):
+ *   - Over [maximizeButton] (excluding top [resizeStrip]), the child canvas returns `HTTRANSPARENT`
+ *     and the frame returns `HTMAXBUTTON`, enabling Windows 11 Snap Layouts flyout on hover.
+ *   - Non-client mouse messages over `HTMAXBUTTON` are synchronously forwarded to `canvas` so
+ *     Compose hover fill and click handling keep working cleanly.
+ * - Hands titlebar drags past 4px (`SM_CXDRAG`) to Windows' native move loop (`SC_MOVE | HTCAPTION`),
+ *   restoring maximized/snapped windows under the cursor and supporting full Aero Snap.
+ * - Answers `WM_GETMINMAXINFO` with the monitor's physical `rcWork` so maximizing never covers the taskbar.
+ * - Applies Windows 11 DWM rounded corners (`DWMWCP_ROUND`) and light/dark frame border polarity.
+ * - Restores HiDPI bounds cleanly after exiting fullscreen on Direct3D JDKs.
+ */
+internal class DesktopWindowSystemFrame private constructor(
+    private val user32: WinUser32,
+    private val window: ComposeWindow,
+) {
+    /** Maximize button bounds inside the window, in physical pixels. Written on Compose thread, read on AWT thread. */
+    @Volatile
+    var maximizeButton: Rectangle? = null
+
+    /** Top resize strip thickness in physical pixels when floating (0 when maximized). */
+    @Volatile
+    var resizeStrip: Int = 0
+
+    @Volatile
+    private var darkMode: Boolean = false
+
+    @Volatile
+    private var frame: Long = 0L
+
+    @Volatile
+    private var canvas: Long = 0L
+
+    @Volatile
+    private var active: Boolean = false
+
+    /** Accessed on the Win32 AWT thread only. */
+    private var overButton: Boolean = false
+
+    @Volatile
+    private var pressedAt: Long = 0L
+
+    private var wasFullscreen: Boolean = false
+
+    private val onDisplayable = HierarchyListener { event ->
+        if (event.changeFlags and HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() != 0L) {
+            attach()
+        }
     }
 
-    fun updateMetrics(
-        titleBarHeightDp: Int,
-        dragLeftDp: Int,
-        dragRightDp: Int,
-        minRect: IntRectDp,
-        maxRect: IntRectDp,
-        closeRect: IntRectDp,
-    ) {
-        val ptr = nativeHandle
-        if (ptr == MemorySegment.NULL) return
-        val fn = fnUpdateMetrics ?: return
-        runCatching {
-            fn.invoke(
-                ptr,
-                titleBarHeightDp,
-                dragLeftDp,
-                dragRightDp,
-                minRect.left, minRect.top, minRect.right, minRect.bottom,
-                maxRect.left, maxRect.top, maxRect.right, maxRect.bottom,
-                closeRect.left, closeRect.top, closeRect.right, closeRect.bottom,
-            )
-        }
+    private val onResizable = PropertyChangeListener { applyStyle() }
+
+    private val onBounds = object : ComponentAdapter() {
+        override fun componentMoved(event: ComponentEvent) = placeAfterFullscreen()
+        override fun componentResized(event: ComponentEvent) = placeAfterFullscreen()
+    }
+
+    private fun install() {
+        attach()
+        window.addHierarchyListener(onDisplayable)
+        window.addPropertyChangeListener("resizable", onResizable)
+        window.addComponentListener(onBounds)
     }
 
     fun uninstall() {
-        val ptr = nativeHandle
-        nativeHandle = MemorySegment.NULL
-        if (ptr != MemorySegment.NULL) {
-            runCatching { fnUninstall?.invoke(ptr) }
+        window.removeHierarchyListener(onDisplayable)
+        window.removePropertyChangeListener("resizable", onResizable)
+        window.removeComponentListener(onBounds)
+        maximizeButton = null
+    }
+
+    fun updateDarkTheme(dark: Boolean) {
+        darkMode = dark
+        val handle = frame
+        if (handle != 0L) {
+            user32.applyWindows11FrameAttributes(handle, dark)
         }
+    }
+
+    private fun attach() {
+        val handle = if (window.isDisplayable) window.windowHandle else 0L
+        if (handle == frame) return
+        frame = handle
+        active = false
+        if (handle == 0L) return
+
+        canvas = user32.firstChild(handle)
+        user32.subclass(handle, ::onFrameMessage)
+        if (canvas != 0L) {
+            user32.subclass(canvas, ::onCanvasMessage)
+        }
+        applyStyle()
+        user32.applyWindows11FrameAttributes(handle, darkMode)
+    }
+
+    private fun applyStyle() {
+        val handle = frame
+        if (handle == 0L) return
+        val style = user32.getWindowLong(handle, GWL_STYLE)
+        val wanted = if (window.isResizable) {
+            style or WS_THICKFRAME
+        } else {
+            style and WS_THICKFRAME.inv()
+        }
+        active = window.isResizable
+        if (wanted != style) {
+            user32.setWindowLong(handle, GWL_STYLE, wanted)
+            user32.refreshFrame(handle)
+        }
+    }
+
+    private fun placeAfterFullscreen() {
+        val screen = window.graphicsConfiguration ?: return
+        val isFullscreen = screen.device.fullScreenWindow === window
+        val left = wasFullscreen && !isFullscreen
+        wasFullscreen = isFullscreen
+        if (!left || frame == 0L || window.extendedState and Frame.MAXIMIZED_BOTH != 0) return
+        val scale = screen.defaultTransform
+        user32.placeWindow(frame, physicalBoundsOf(window.bounds, screen.bounds, scale.scaleX, scale.scaleY))
+    }
+
+    fun startMove(): Boolean =
+        active && canvas != 0L && user32.postMessage(frame, WM_NCLBUTTONDOWN, HTCAPTION, pressedAt)
+
+    private fun onFrameMessage(
+        message: Int,
+        wParam: Long,
+        lParam: Long,
+        original: () -> Long,
+    ): Long {
+        if (message == WM_GETMINMAXINFO) {
+            return original().also { user32.maximizeToWorkArea(frame, lParam) }
+        }
+        if (!active) return original()
+        return when {
+            message == WM_NCCALCSIZE && wParam != 0L -> 0L
+
+            message == WM_NCHITTEST -> {
+                if (canvas != 0L && isOverButton(lParam)) HTMAXBUTTON else HTCLIENT
+            }
+
+            message == WM_NCMOUSELEAVE && overButton -> {
+                overButton = false
+                if (!user32.isPrimaryButtonDown()) {
+                    user32.postMessage(canvas, WM_MOUSEMOVE, 0L, OFF_SCREEN)
+                }
+                original()
+            }
+
+            message == WM_NCLBUTTONDOWN && wParam == HTCAPTION -> {
+                moveWithPointer(pressed = lParam)
+                0L
+            }
+
+            wParam == HTMAXBUTTON -> {
+                forwardFromButton(message, lParam) ?: original()
+            }
+
+            else -> original()
+        }
+    }
+
+    private fun onCanvasMessage(
+        message: Int,
+        @Suppress("UNUSED_PARAMETER") wParam: Long,
+        lParam: Long,
+        original: () -> Long,
+    ): Long {
+        if (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) {
+            pressedAt = user32.messagePosition()
+        }
+        return if (active && message == WM_NCHITTEST && isOverButton(lParam)) {
+            HTTRANSPARENT
+        } else {
+            original()
+        }
+    }
+
+    private fun isOverButton(screen: Long): Boolean {
+        val btn = maximizeButton ?: return false
+        val point = user32.screenToClient(frame, screen)
+        val x = packedX(point)
+        val y = packedY(point)
+        return y >= resizeStrip && btn.contains(x, y)
+    }
+
+    private fun forwardFromButton(message: Int, screen: Long): Long? {
+        val client = when (message) {
+            WM_NCMOUSEMOVE -> WM_MOUSEMOVE
+            WM_NCLBUTTONDOWN -> WM_LBUTTONDOWN
+            WM_NCLBUTTONUP -> WM_LBUTTONUP
+            WM_NCLBUTTONDBLCLK -> WM_LBUTTONDBLCLK
+            else -> return null
+        }
+        if (message == WM_NCMOUSEMOVE && !overButton) {
+            overButton = user32.trackNonClientLeave(frame)
+        }
+        val pressed = client == WM_LBUTTONDOWN || client == WM_LBUTTONDBLCLK
+        user32.sendMessage(
+            canvas,
+            client,
+            if (pressed) MK_LBUTTON else 0L,
+            user32.screenToClient(canvas, screen),
+        )
+        return 0L
+    }
+
+    private fun moveWithPointer(pressed: Long) {
+        if (!user32.isPrimaryButtonDown()) return
+        user32.releaseCapture()
+        catchUpWith(pressed)
+        user32.sendMessage(frame, WM_SYSCOMMAND, SC_MOVE_BY_CAPTION, pressed)
+        user32.sendMessage(
+            canvas,
+            WM_LBUTTONUP,
+            0L,
+            user32.screenToClient(canvas, user32.messagePosition()),
+        )
+    }
+
+    private fun catchUpWith(pressed: Long) {
+        val maximized = user32.getWindowLong(frame, GWL_STYLE) and WS_MAXIMIZE != 0L
+        if (maximized || user32.isArranged(frame)) return
+        val pointer = user32.cursorPosition()
+        val origin = user32.screenToClient(frame, 0L)
+        user32.moveWindow(
+            frame,
+            x = packedX(pointer) - packedX(pressed) - packedX(origin),
+            y = packedY(pointer) - packedY(pressed) - packedY(origin),
+        )
+    }
+
+    companion object {
+        fun of(window: Window): DesktopWindowSystemFrame? {
+            if (DesktopOs.current != DesktopOs.Windows) return null
+            val composeWindow = window as? ComposeWindow ?: return null
+            if (!composeWindow.isUndecorated) return null
+            val u32 = WinUser32.instance ?: return null
+            return DesktopWindowSystemFrame(u32, composeWindow).apply { install() }
+        }
+    }
+}
+
+internal val LocalDesktopSystemFrame: ProvidableCompositionLocal<DesktopWindowSystemFrame?> =
+    staticCompositionLocalOf { null }
+
+/**
+ * Keeps `Frame.maximizedBounds` on the active monitor's work area on Windows as a fallback when
+ * [DesktopWindowSystemFrame] is unavailable.
+ */
+internal fun Frame.keepMaximizedBoundsOnWorkArea(): () -> Unit {
+    if (DesktopOs.current != DesktopOs.Windows || !isUndecorated) return {}
+
+    fun update() {
+        val config = graphicsConfiguration ?: return
+        val screen = config.bounds
+        val insets: Insets = Toolkit.getDefaultToolkit().getScreenInsets(config)
+        maximizedBounds = Rectangle(
+            screen.x + insets.left,
+            screen.y + insets.top,
+            screen.width - insets.left - insets.right,
+            screen.height - insets.top - insets.bottom,
+        )
+    }
+
+    val listener = object : ComponentAdapter() {
+        override fun componentMoved(e: ComponentEvent) = update()
+        override fun componentShown(e: ComponentEvent) = update()
+    }
+    update()
+    addComponentListener(listener)
+    return { removeComponentListener(listener) }
+}
+
+/**
+ * Linux X11/XWayland `_NET_WM_MOVERESIZE` helper so dragging hands off cleanly to GNOME Mutter / KDE KWin.
+ */
+private object LinuxX11WindowMove {
+    private val fnStartMove: MethodHandle? by lazy {
+        if (DesktopOs.current != DesktopOs.Linux) return@lazy null
+        WinMediaNativeKit.linuxBridgeLookup?.let { lookup ->
+            PanamaNative.downcall(
+                lookup,
+                "lt_linux_x11_start_move",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT),
+            )
+        }
+    }
+
+    fun startMove(windowTitle: String, rootX: Int, rootY: Int): Boolean {
+        val fn = fnStartMove ?: return false
+        if (windowTitle.isBlank()) return false
+        return runCatching {
+            Arena.ofConfined().use { local ->
+                (fn.invoke(local.allocateFrom(windowTitle), rootX, rootY) as Int) != 0
+            }
+        }.getOrDefault(false)
+    }
+}
+
+private const val DRAG_THRESHOLD_PX = 4
+
+/**
+ * Draggable titlebar / drag strip wrapper for Windows & Linux:
+ * - Waits for a 4px pointer threshold (`SM_CXDRAG`) so micro-jitter during clicks never drags the window.
+ * - Windows: hands off to Windows' native move loop ([DesktopWindowSystemFrame.startMove]) for full Aero Snap
+ *   and proportional maximized-window restore.
+ * - Linux: attempts X11/XWayland `_NET_WM_MOVERESIZE` WM handoff, falling back to restoring a maximized window
+ *   under the cursor before moving via `window.setLocation`.
+ * - macOS: delegates to Compose's [WindowDraggableArea].
+ */
+@Composable
+internal fun WindowScope.DesktopTitleBarDragArea(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (DesktopOs.current == DesktopOs.Mac) {
+        WindowDraggableArea(modifier = modifier, content = content)
+        return
+    }
+
+    val hostWindow = window
+    val systemFrame = LocalDesktopSystemFrame.current
+    Box(
+        modifier = modifier.pointerInput(hostWindow, systemFrame) {
+            awaitEachGesture {
+                awaitFirstDown()
+                dragDesktopWindow(hostWindow, systemFrame)
+            }
+        },
+        propagateMinConstraints = true,
+    ) {
+        content()
+    }
+}
+
+private suspend fun AwaitPointerEventScope.dragDesktopWindow(
+    window: Window,
+    systemFrame: DesktopWindowSystemFrame?,
+) {
+    val start = MouseInfo.getPointerInfo()?.location ?: return
+    val bounds = window.bounds
+    val across = if (bounds.width > 0) (start.x - bounds.x).toDouble() / bounds.width else 0.0
+    val down = start.y - bounds.y
+    var moving = false
+    var handedOver = false
+
+    while (true) {
+        val event = awaitPointerEvent()
+        if (event.changes.none { it.pressed }) return
+        if (handedOver) continue
+        val pointer = MouseInfo.getPointerInfo()?.location ?: continue
+
+        if (!moving) {
+            if (abs(pointer.x - start.x) <= DRAG_THRESHOLD_PX && abs(pointer.y - start.y) <= DRAG_THRESHOLD_PX) {
+                continue
+            }
+            moving = true
+            handedOver = when (DesktopOs.current) {
+                DesktopOs.Windows -> systemFrame?.startMove() == true
+                DesktopOs.Linux -> {
+                    val title = (window as? Frame)?.title.orEmpty()
+                    LinuxX11WindowMove.startMove(title, pointer.x, pointer.y)
+                }
+                else -> false
+            }
+            if (handedOver) continue
+            if (window is Frame && window.extendedState and Frame.MAXIMIZED_BOTH != 0) {
+                window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
+            }
+        }
+
+        val nextX = pointer.x - (across * window.width).roundToInt()
+        val nextY = pointer.y - down
+        window.setLocation(nextX, nextY)
     }
 }
 
 /**
- * Restores native-feeling window ergonomics for undecorated Windows & Linux windows:
- * - Windows: installs native Win32 `SetWindowSubclass` (`WM_NCCALCSIZE` + `WM_NCHITTEST` with `HTMAXBUTTON`
- *   Snap Layouts, `HTCAPTION` drag/double-click maximize/Aero Snap, 8-direction border resize, DWM rounded corners & shadow);
- *   falls back to AWT border resize & double-click if the native DLL is unavailable.
- * - Linux: AWT 8-direction border/corner resize & double-click maximize on the top bar.
+ * Toggles maximize/restore on double-click **release** (so Windows resize mouse-move events never
+ * fight with a still-held pointer in [DesktopTitleBarDragArea]).
  */
-internal fun installDesktopWindowFrameEnhancer(
-    window: Window,
-    windowTitle: String,
-    isMaximized: () -> Boolean,
+internal fun Modifier.doubleClickToToggleMaximized(
+    windowState: WindowState,
     onToggleMaximize: () -> Unit,
-    onBoundsAdjusted: (x: Int, y: Int, width: Int, height: Int) -> Unit,
-): () -> Unit {
-    if (DesktopOs.current == DesktopOs.Mac) return {}
-
-    var winNativeInstalled = false
-    if (DesktopOs.current == DesktopOs.Windows) {
-        SwingUtilities.invokeLater {
-            winNativeInstalled = DesktopWindowFrameController.installWindowsNative(
-                windowTitle = windowTitle,
-                minWidthDp = SavedWindowBounds.MinWidth,
-                minHeightDp = SavedWindowBounds.MinHeight,
-            )
-            if (!winNativeInstalled) {
-                applyWindowsRoundedCornersFallback(windowTitle)
-            }
-        }
-    }
-
-    var activeEdge = ResizeEdge.None
-    var dragStartScreenX = 0
-    var dragStartScreenY = 0
-    var dragStartBounds: Rectangle? = null
-    var appliedResizeCursor = false
-
-    fun setWindowCursor(cursorType: Int) {
-        val next = Cursor.getPredefinedCursor(cursorType)
-        if (window.cursor.type != cursorType) {
-            window.cursor = next
-        }
-    }
-
-    val listener = AWTEventListener { event ->
-        // When Windows native Win32 subclass is active, Windows natively handles borders, drag, double-click & Snap Layouts.
-        if (DesktopWindowFrameController.nativeActive) return@AWTEventListener
-
-        val mouse = event as? MouseEvent ?: return@AWTEventListener
-        val source = mouse.source as? Component ?: return@AWTEventListener
-        val sourceWindow = if (source is Window) source else SwingUtilities.getWindowAncestor(source)
-        if (sourceWindow !== window) return@AWTEventListener
-
-        val screenPt = mouse.locationOnScreen
-        val bounds = window.bounds
-        val localX = screenPt.x - bounds.x
-        val localY = screenPt.y - bounds.y
-
-        when (mouse.id) {
-            MouseEvent.MOUSE_MOVED -> {
-                if (isMaximized() || activeEdge != ResizeEdge.None) {
-                    if (appliedResizeCursor && isMaximized()) {
-                        setWindowCursor(Cursor.DEFAULT_CURSOR)
-                        appliedResizeCursor = false
-                    }
-                    return@AWTEventListener
-                }
-                val edge = hitTestEdge(localX, localY, bounds.width, bounds.height)
-                if (edge != ResizeEdge.None) {
-                    setWindowCursor(edge.cursorType)
-                    appliedResizeCursor = true
-                } else if (appliedResizeCursor) {
-                    setWindowCursor(Cursor.DEFAULT_CURSOR)
-                    appliedResizeCursor = false
-                }
-            }
-
-            MouseEvent.MOUSE_PRESSED -> {
-                if (mouse.button != MouseEvent.BUTTON1) return@AWTEventListener
-                if (!isMaximized()) {
-                    val edge = hitTestEdge(localX, localY, bounds.width, bounds.height)
-                    if (edge != ResizeEdge.None) {
-                        activeEdge = edge
-                        dragStartScreenX = screenPt.x
-                        dragStartScreenY = screenPt.y
-                        dragStartBounds = Rectangle(bounds)
-                        setWindowCursor(edge.cursorType)
-                        appliedResizeCursor = true
-                        mouse.consume()
-                        return@AWTEventListener
-                    }
-                }
-                if (mouse.clickCount == 2 &&
-                    localY in 6..38 &&
-                    localX in 12..(bounds.width - 144).coerceAtLeast(12)
-                ) {
-                    onToggleMaximize()
-                }
-            }
-
-            MouseEvent.MOUSE_DRAGGED -> {
-                val edge = activeEdge
-                val startBounds = dragStartBounds ?: return@AWTEventListener
-                if (edge == ResizeEdge.None || isMaximized()) return@AWTEventListener
-
-                val dx = screenPt.x - dragStartScreenX
-                val dy = screenPt.y - dragStartScreenY
-                val minW = window.minimumSize.width.coerceAtLeast(SavedWindowBounds.MinWidth)
-                val minH = window.minimumSize.height.coerceAtLeast(SavedWindowBounds.MinHeight)
-
-                var nextX = startBounds.x
-                var nextY = startBounds.y
-                var nextW = startBounds.width
-                var nextH = startBounds.height
-
-                if (edge.left) {
-                    val w = (startBounds.width - dx).coerceAtLeast(minW)
-                    nextX = startBounds.x + (startBounds.width - w)
-                    nextW = w
-                }
-                if (edge.right) {
-                    nextW = (startBounds.width + dx).coerceAtLeast(minW)
-                }
-                if (edge.top) {
-                    val h = (startBounds.height - dy).coerceAtLeast(minH)
-                    nextY = startBounds.y + (startBounds.height - h)
-                    nextH = h
-                }
-                if (edge.bottom) {
-                    nextH = (startBounds.height + dy).coerceAtLeast(minH)
-                }
-
-                window.setBounds(nextX, nextY, nextW, nextH)
-                onBoundsAdjusted(nextX, nextY, nextW, nextH)
-                mouse.consume()
-            }
-
-            MouseEvent.MOUSE_RELEASED -> {
-                if (activeEdge != ResizeEdge.None) {
-                    activeEdge = ResizeEdge.None
-                    dragStartBounds = null
-                    setWindowCursor(Cursor.DEFAULT_CURSOR)
-                    appliedResizeCursor = false
-                    mouse.consume()
-                }
-            }
-
-            MouseEvent.MOUSE_EXITED -> {
-                if (activeEdge == ResizeEdge.None && appliedResizeCursor) {
-                    setWindowCursor(Cursor.DEFAULT_CURSOR)
-                    appliedResizeCursor = false
-                }
-            }
-        }
-    }
-
-    runCatching {
-        Toolkit.getDefaultToolkit().addAWTEventListener(
-            listener,
-            AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK,
-        )
-    }
-
-    return {
-        DesktopWindowFrameController.uninstall()
-        runCatching {
-            Toolkit.getDefaultToolkit().removeAWTEventListener(listener)
-        }
-        if (appliedResizeCursor) {
-            runCatching { setWindowCursor(Cursor.DEFAULT_CURSOR) }
-        }
+): Modifier = pointerInput(windowState) {
+    awaitEachGesture {
+        awaitFirstDown()
+        val firstUp = waitForUpOrCancellation() ?: return@awaitEachGesture
+        awaitSecondDown(firstUp) ?: return@awaitEachGesture
+        waitForUpOrCancellation() ?: return@awaitEachGesture
+        onToggleMaximize()
     }
 }
 
-private enum class ResizeEdge(
-    val left: Boolean = false,
-    val right: Boolean = false,
-    val top: Boolean = false,
-    val bottom: Boolean = false,
-    val cursorType: Int = Cursor.DEFAULT_CURSOR,
+private suspend fun AwaitPointerEventScope.awaitSecondDown(firstUp: PointerInputChange): PointerInputChange? =
+    withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
+        val minUptime = firstUp.uptimeMillis + viewConfiguration.doubleTapMinTimeMillis
+        var change: PointerInputChange
+        do {
+            change = awaitFirstDown()
+        } while (change.uptimeMillis < minUptime)
+        change
+    }
+
+// ---------------------------------------------------------------------------
+// Win32 User32 / Dwmapi FFM bindings (JDK 22+ Panama Foreign Function API)
+// ---------------------------------------------------------------------------
+
+private fun interface WinWindowProc {
+    fun handle(message: Int, wParam: Long, lParam: Long, original: () -> Long): Long
+}
+
+private class WinUser32 private constructor(
+    private val linker: Linker,
+    private val user32: SymbolLookup,
+    private val dwmapi: SymbolLookup?,
 ) {
-    None,
-    Left(left = true, cursorType = Cursor.W_RESIZE_CURSOR),
-    Right(right = true, cursorType = Cursor.E_RESIZE_CURSOR),
-    Top(top = true, cursorType = Cursor.N_RESIZE_CURSOR),
-    Bottom(bottom = true, cursorType = Cursor.S_RESIZE_CURSOR),
-    TopLeft(left = true, top = true, cursorType = Cursor.NW_RESIZE_CURSOR),
-    TopRight(right = true, top = true, cursorType = Cursor.NE_RESIZE_CURSOR),
-    BottomLeft(left = true, bottom = true, cursorType = Cursor.SW_RESIZE_CURSOR),
-    BottomRight(right = true, bottom = true, cursorType = Cursor.SE_RESIZE_CURSOR),
-}
+    private val getWindowLong = bind(user32, "GetWindowLongPtrW", JAVA_LONG, JAVA_LONG, JAVA_INT)
+    private val setWindowLong = bind(user32, "SetWindowLongPtrW", JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG)
+    private val callWindowProc = bind(user32, "CallWindowProcW", JAVA_LONG, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG)
+    private val defWindowProc = bind(user32, "DefWindowProcW", JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG)
+    private val sendMessage = bind(user32, "SendMessageW", JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG)
+    private val postMessage = bind(user32, "PostMessageW", JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG)
+    private val getWindow = bind(user32, "GetWindow", JAVA_LONG, JAVA_LONG, JAVA_INT)
+    private val setWindowPos = bind(user32, "SetWindowPos", JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT)
+    private val screenToClient = bind(user32, "ScreenToClient", JAVA_INT, JAVA_LONG, ADDRESS)
+    private val getMessagePos = bind(user32, "GetMessagePos", JAVA_INT)
+    private val getCursorPos = bind(user32, "GetCursorPos", JAVA_INT, ADDRESS)
+    private val trackMouseEvent = bind(user32, "TrackMouseEvent", JAVA_INT, ADDRESS)
+    private val releaseCapture = bind(user32, "ReleaseCapture", JAVA_INT)
+    private val getAsyncKeyState = bind(user32, "GetAsyncKeyState", JAVA_SHORT, JAVA_INT)
+    private val monitorFromWindow = bind(user32, "MonitorFromWindow", JAVA_LONG, JAVA_LONG, JAVA_INT)
+    private val getMonitorInfo = bind(user32, "GetMonitorInfoW", JAVA_INT, JAVA_LONG, ADDRESS)
+    private val getSystemMetrics = bind(user32, "GetSystemMetrics", JAVA_INT, JAVA_INT)
 
-private fun hitTestEdge(x: Int, y: Int, width: Int, height: Int): ResizeEdge {
-    val border = 6
-    val corner = 12
-    val nearLeft = x in 0 until border
-    val nearRight = x in (width - border) until width
-    val nearTop = y in 0 until border
-    val nearBottom = y in (height - border) until height
-    val inCornerLeft = x in 0 until corner
-    val inCornerRight = x in (width - corner) until width
-    val inCornerTop = y in 0 until corner
-    val inCornerBottom = y in (height - corner) until height
+    private val isWindowArranged: MethodHandle? =
+        user32.find("IsWindowArranged").orElse(null)?.let {
+            linker.downcallHandle(it, FunctionDescriptor.of(JAVA_INT, JAVA_LONG))
+        }
 
-    return when {
-        inCornerTop && inCornerLeft && (nearTop || nearLeft) -> ResizeEdge.TopLeft
-        inCornerTop && inCornerRight && (nearTop || nearRight) -> ResizeEdge.TopRight
-        inCornerBottom && inCornerLeft && (nearBottom || nearLeft) -> ResizeEdge.BottomLeft
-        inCornerBottom && inCornerRight && (nearBottom || nearRight) -> ResizeEdge.BottomRight
-        nearLeft -> ResizeEdge.Left
-        nearRight -> ResizeEdge.Right
-        nearTop -> ResizeEdge.Top
-        nearBottom -> ResizeEdge.Bottom
-        else -> ResizeEdge.None
-    }
-}
+    private val dwmSetWindowAttribute: MethodHandle? =
+        dwmapi?.find("DwmSetWindowAttribute")?.orElse(null)?.let {
+            linker.downcallHandle(it, FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_INT, ADDRESS, JAVA_INT))
+        }
 
-private fun applyWindowsRoundedCornersFallback(windowTitle: String) {
-    runCatching {
-        Arena.ofConfined().use { local ->
-            val user32 = PanamaNative.loadLibrary(local, listOf("User32.dll", "user32")) ?: return@use
-            val dwmapi = PanamaNative.loadLibrary(local, listOf("Dwmapi.dll", "dwmapi")) ?: return@use
-            val findWindowW = PanamaNative.downcall(
-                user32,
-                "FindWindowW",
-                FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
-            ) ?: return@use
-            val dwmSetWindowAttribute = PanamaNative.downcall(
-                dwmapi,
-                "DwmSetWindowAttribute",
-                FunctionDescriptor.of(
-                    ValueLayout.JAVA_INT,
-                    ValueLayout.ADDRESS,
-                    ValueLayout.JAVA_INT,
-                    ValueLayout.ADDRESS,
-                    ValueLayout.JAVA_INT,
+    private val dispatcher: Long = linker.upcallStub(
+        MethodHandles.publicLookup()
+            .findVirtual(
+                Function::class.java,
+                "apply",
+                MethodType.methodType(Any::class.java, Any::class.java),
+            )
+            .bindTo(
+                Function<Array<Any>, Any> { (window, message, wParam, lParam) ->
+                    dispatch(window as Long, message as Int, wParam as Long, lParam as Long)
+                },
+            )
+            .asCollector(Array<Any>::class.java, 4)
+            .asType(
+                MethodType.methodType(
+                    Long::class.java,
+                    Long::class.java,
+                    Int::class.java,
+                    Long::class.java,
+                    Long::class.java,
                 ),
-            ) ?: return@use
+            ),
+        FunctionDescriptor.of(JAVA_LONG, JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_LONG),
+        Arena.global(),
+    ).address()
 
-            val titleUtf16 = (windowTitle + "\u0000").toByteArray(Charsets.UTF_16LE)
-            val titleSeg = local.allocate(titleUtf16.size.toLong(), 2L)
-            titleSeg.copyFrom(MemorySegment.ofArray(titleUtf16))
-            val hwnd = findWindowW.invoke(MemorySegment.NULL, titleSeg) as MemorySegment
-            if (hwnd == MemorySegment.NULL) return@use
+    private class Subclass(val original: Long, val proc: WinWindowProc)
 
-            val pref = local.allocate(ValueLayout.JAVA_INT)
-            pref.set(ValueLayout.JAVA_INT, 0L, 2)
-            dwmSetWindowAttribute.invoke(hwnd, 33, pref, 4) as Int
+    private val subclasses = ConcurrentHashMap<Long, Subclass>()
+
+    private fun bind(lookup: SymbolLookup, name: String, result: MemoryLayout, vararg args: MemoryLayout): MethodHandle =
+        linker.downcallHandle(lookup.find(name).get(), FunctionDescriptor.of(result, *args))
+
+    fun subclass(window: Long, proc: WinWindowProc) {
+        val existing = subclasses[window]
+        if (existing != null) {
+            subclasses[window] = Subclass(existing.original, proc)
+            return
+        }
+        subclasses[window] = Subclass(getWindowLong(window, GWLP_WNDPROC), proc)
+        setWindowLong(window, GWLP_WNDPROC, dispatcher)
+    }
+
+    private fun dispatch(window: Long, message: Int, wParam: Long, lParam: Long): Long {
+        val subclass = subclasses[window]
+            ?: return defWindowProc.invokeWithArguments(window, message, wParam, lParam) as Long
+        if (message == WM_NCDESTROY) {
+            subclasses.remove(window)
+        }
+        var answered: Long? = null
+        val original = {
+            answered ?: (callWindowProc.invokeWithArguments(subclass.original, window, message, wParam, lParam) as Long)
+                .also { answered = it }
+        }
+        return try {
+            subclass.proc.handle(message, wParam, lParam, original)
+        } catch (_: Throwable) {
+            original()
         }
     }
+
+    fun applyWindows11FrameAttributes(window: Long, dark: Boolean) {
+        val fn = dwmSetWindowAttribute ?: return
+        runCatching {
+            Arena.ofConfined().use { arena ->
+                val roundPref = arena.allocate(JAVA_INT)
+                roundPref.set(JAVA_INT, 0L, 2) // DWMWCP_ROUND
+                fn.invokeWithArguments(window, DWMWA_WINDOW_CORNER_PREFERENCE, roundPref, 4)
+
+                val darkVal = arena.allocate(JAVA_INT)
+                darkVal.set(JAVA_INT, 0L, if (dark) 1 else 0)
+                fn.invokeWithArguments(window, DWMWA_USE_IMMERSIVE_DARK_MODE, darkVal, 4)
+            }
+        }
+    }
+
+    fun getWindowLong(window: Long, index: Int): Long =
+        getWindowLong.invokeWithArguments(window, index) as Long
+
+    fun setWindowLong(window: Long, index: Int, value: Long): Long =
+        setWindowLong.invokeWithArguments(window, index, value) as Long
+
+    fun sendMessage(window: Long, message: Int, wParam: Long, lParam: Long): Long =
+        sendMessage.invokeWithArguments(window, message, wParam, lParam) as Long
+
+    fun postMessage(window: Long, message: Int, wParam: Long, lParam: Long): Boolean =
+        postMessage.invokeWithArguments(window, message, wParam, lParam) as Int != 0
+
+    fun firstChild(window: Long): Long =
+        getWindow.invokeWithArguments(window, GW_CHILD) as Long
+
+    fun refreshFrame(window: Long): Boolean =
+        setWindowPos.invokeWithArguments(window, 0L, 0, 0, 0, 0, SWP_FRAME_CHANGED_ONLY) as Int != 0
+
+    fun moveWindow(window: Long, x: Int, y: Int): Boolean =
+        setWindowPos.invokeWithArguments(window, 0L, x, y, 0, 0, SWP_MOVE_ONLY) as Int != 0
+
+    fun placeWindow(window: Long, bounds: Rectangle): Boolean =
+        setWindowPos.invokeWithArguments(
+            window, 0L, bounds.x, bounds.y, bounds.width, bounds.height, SWP_PLACE_ONLY,
+        ) as Int != 0
+
+    fun isArranged(window: Long): Boolean =
+        isWindowArranged?.let { it.invokeWithArguments(window) as Int != 0 } ?: false
+
+    fun screenToClient(window: Long, packed: Long): Long = withPoint { pt ->
+        pt.set(JAVA_INT, 0L, packedX(packed))
+        pt.set(JAVA_INT, INT_SIZE, packedY(packed))
+        screenToClient.invokeWithArguments(window, pt) as Int
+    }
+
+    private inline fun withPoint(call: (MemorySegment) -> Int): Long = Arena.ofConfined().use { arena ->
+        val pt = arena.allocate(2 * INT_SIZE, INT_SIZE)
+        check(call(pt) != 0)
+        packPoint(pt.get(JAVA_INT, 0L), pt.get(JAVA_INT, INT_SIZE))
+    }
+
+    fun cursorPosition(): Long = withPoint { pt -> getCursorPos.invokeWithArguments(pt) as Int }
+
+    fun messagePosition(): Long = (getMessagePos.invokeWithArguments() as Int).toLong()
+
+    fun trackNonClientLeave(window: Long): Boolean = Arena.ofConfined().use { arena ->
+        val req = arena.allocate(TRACK_MOUSE_EVENT_SIZE, Long.SIZE_BYTES.toLong())
+        req.set(JAVA_INT, 0L, TRACK_MOUSE_EVENT_SIZE.toInt())
+        req.set(JAVA_INT, INT_SIZE, TME_LEAVE or TME_NONCLIENT)
+        req.set(JAVA_LONG, 2 * INT_SIZE, window)
+        trackMouseEvent.invokeWithArguments(req) as Int != 0
+    }
+
+    fun releaseCapture(): Boolean = releaseCapture.invokeWithArguments() as Int != 0
+
+    fun maximizeToWorkArea(window: Long, minMaxInfoAddress: Long) {
+        Arena.ofConfined().use { arena ->
+            val monitor = arena.allocate(MONITOR_INFO_SIZE, INT_SIZE)
+            monitor.set(JAVA_INT, 0L, MONITOR_INFO_SIZE.toInt())
+            val handle = monitorFromWindow.invokeWithArguments(window, MONITOR_DEFAULTTONEAREST) as Long
+            if (handle == 0L || (getMonitorInfo.invokeWithArguments(handle, monitor) as Int) == 0) return
+
+            fun field(index: Int) = monitor.get(JAVA_INT, index * INT_SIZE)
+            val monLeft = field(MONITOR_LEFT)
+            val monTop = field(MONITOR_LEFT + 1)
+            val workLeft = field(WORK_LEFT)
+            val workTop = field(WORK_LEFT + 1)
+            val workRight = field(WORK_LEFT + 2)
+            val workBottom = field(WORK_LEFT + 3)
+
+            val answer = MemorySegment.ofAddress(minMaxInfoAddress).reinterpret(MIN_MAX_INFO_SIZE)
+            answer.set(JAVA_INT, 2 * INT_SIZE, workRight - workLeft)
+            answer.set(JAVA_INT, 3 * INT_SIZE, workBottom - workTop)
+            answer.set(JAVA_INT, 4 * INT_SIZE, workLeft - monLeft)
+            answer.set(JAVA_INT, 5 * INT_SIZE, workTop - monTop)
+        }
+    }
+
+    fun isPrimaryButtonDown(): Boolean {
+        val swapped = getSystemMetrics.invokeWithArguments(SM_SWAPBUTTON) as Int != 0
+        val state = getAsyncKeyState.invokeWithArguments(if (swapped) VK_RBUTTON else VK_LBUTTON) as Short
+        return state < 0
+    }
+
+    companion object {
+        val instance: WinUser32? by lazy {
+            if (DesktopOs.current != DesktopOs.Windows) return@lazy null
+            runCatching {
+                val linker = Linker.nativeLinker()
+                val user32 = SymbolLookup.libraryLookup("user32", Arena.global())
+                val dwmapi = runCatching { SymbolLookup.libraryLookup("dwmapi", Arena.global()) }.getOrNull()
+                WinUser32(linker, user32, dwmapi)
+            }.getOrNull()
+        }
+
+        private const val INT_SIZE = Int.SIZE_BYTES.toLong()
+        private const val GWLP_WNDPROC = -4
+        private const val WM_NCDESTROY = 0x0082
+        private const val GW_CHILD = 5
+        private const val SM_SWAPBUTTON = 23
+        private const val VK_LBUTTON = 1
+        private const val VK_RBUTTON = 2
+        private const val TME_LEAVE = 0x02
+        private const val TME_NONCLIENT = 0x10
+        private const val TRACK_MOUSE_EVENT_SIZE = 24L
+        private const val MONITOR_DEFAULTTONEAREST = 2
+        private const val MONITOR_INFO_SIZE = 40L
+        private const val MONITOR_LEFT = 1
+        private const val WORK_LEFT = 5
+        private const val MIN_MAX_INFO_SIZE = 40L
+        private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
+        private const val SWP_FRAME_CHANGED_ONLY = 0x0037
+        private const val SWP_MOVE_ONLY = 0x0015
+        private const val SWP_PLACE_ONLY = 0x0014
+    }
 }
+
+private fun physicalBoundsOf(window: Rectangle, screen: Rectangle, scaleX: Double, scaleY: Double): Rectangle {
+    fun scaled(length: Int, scale: Double) = ceil(length * scale - 0.5).toInt()
+    return Rectangle(
+        screen.x + scaled(window.x - screen.x, scaleX),
+        screen.y + scaled(window.y - screen.y, scaleY),
+        scaled(window.width, scaleX),
+        scaled(window.height, scaleY),
+    )
+}
+
+private fun packPoint(x: Int, y: Int): Long = ((y and 0xFFFF shl 16) or (x and 0xFFFF)).toLong()
+private fun packedX(point: Long): Int = point.toShort().toInt()
+private fun packedY(point: Long): Int = (point shr 16).toShort().toInt()
+
+private const val GWL_STYLE = -16
+private const val WS_THICKFRAME = 0x00040000L
+private const val WS_MAXIMIZE = 0x01000000L
+private const val WM_GETMINMAXINFO = 0x0024
+private const val WM_NCCALCSIZE = 0x0083
+private const val WM_NCHITTEST = 0x0084
+private const val HTTRANSPARENT = -1L
+private const val HTCLIENT = 1L
+private const val HTCAPTION = 2L
+private const val HTMAXBUTTON = 9L
+private const val WM_NCMOUSEMOVE = 0x00A0
+private const val WM_NCLBUTTONDOWN = 0x00A1
+private const val WM_NCLBUTTONUP = 0x00A2
+private const val WM_NCLBUTTONDBLCLK = 0x00A3
+private const val WM_NCMOUSELEAVE = 0x02A2
+private const val WM_SYSCOMMAND = 0x0112
+private const val WM_MOUSEMOVE = 0x0200
+private const val WM_LBUTTONDOWN = 0x0201
+private const val WM_LBUTTONUP = 0x0202
+private const val WM_LBUTTONDBLCLK = 0x0203
+private const val MK_LBUTTON = 1L
+private val OFF_SCREEN = packPoint(Short.MIN_VALUE.toInt(), Short.MIN_VALUE.toInt())
+private const val SC_MOVE_BY_CAPTION = 0xF010L or HTCAPTION

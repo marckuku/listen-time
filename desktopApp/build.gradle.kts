@@ -49,6 +49,7 @@ compose.desktop {
         mainClass = "io.github.marckuku.listentime.desktop.DesktopMainKt"
         jvmArgs += listOf(
             "--enable-native-access=ALL-UNNAMED",
+            "-Dfile.encoding=UTF-8",
             "-Dapple.awt.application.appearance=system",
             "-Dapple.awt.application.name=Listen Time",
             "-Xms64m",
@@ -91,6 +92,7 @@ compose.desktop {
             macOS {
                 bundleID = "io.github.marckuku.listentime"
                 dockName = "Listen Time"
+                iconFile.set(project.file("packaging/icons/app-icon.icns"))
                 infoPlist {
                     extraKeysRawXml = """
                         <key>CFBundleURLTypes</key>
@@ -113,11 +115,13 @@ compose.desktop {
                 menuGroup = "Listen Time"
                 perUserInstall = true
                 upgradeUuid = "9B7253B4-8242-4D9E-9A55-76C0E34E2E19"
+                iconFile.set(project.file("packaging/icons/app-icon.ico"))
             }
 
             linux {
                 packageName = "listen-time"
                 menuGroup = "AudioVideo;Audio;Player;"
+                iconFile.set(project.file("packaging/icons/app-icon.png"))
             }
         }
     }
