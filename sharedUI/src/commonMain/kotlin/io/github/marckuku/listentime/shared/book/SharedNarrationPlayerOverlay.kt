@@ -12,11 +12,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +52,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,8 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,12 +67,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +103,6 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_an
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_badge
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_failed
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_failed_detail
-import io.github.marckuku.listentime.shared.generated.resources.appearance_color_default
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_next_chapter
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_prev_chapter
 import io.github.marckuku.listentime.shared.generated.resources.book_reader_toc
@@ -113,13 +114,10 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_next_pa
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_pause
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_prev_para
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_resume
-import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_chapter
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_timer
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_speed
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_stop
-import io.github.marckuku.listentime.shared.generated.resources.narration_chapter_end
 import io.github.marckuku.listentime.shared.generated.resources.narration_chapter_short
-import io.github.marckuku.listentime.shared.generated.resources.narration_highlight
 import io.github.marckuku.listentime.shared.generated.resources.narration_locate
 import io.github.marckuku.listentime.shared.generated.resources.narration_options
 import io.github.marckuku.listentime.shared.generated.resources.narration_paragraph
@@ -130,19 +128,15 @@ import io.github.marckuku.listentime.shared.generated.resources.player_go_to_sta
 import io.github.marckuku.listentime.shared.generated.resources.player_minimize
 import io.github.marckuku.listentime.shared.generated.resources.player_page_playing
 import io.github.marckuku.listentime.shared.generated.resources.player_queue_locate
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_add_five
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_custom_decrease
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_custom_increase
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_off_short
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_remaining
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_start_short
-import io.github.marckuku.listentime.shared.generated.resources.player_sleep_unit_minutes
-import io.github.marckuku.listentime.shared.generated.resources.player_speed_reset
-import io.github.marckuku.listentime.shared.generated.resources.player_speed_step_down
-import io.github.marckuku.listentime.shared.generated.resources.player_speed_step_up
 import io.github.marckuku.listentime.shared.generated.resources.player_speed_value
 import io.github.marckuku.listentime.shared.generated.resources.purify_summary
 import io.github.marckuku.listentime.shared.generated.resources.purify_title
+import io.github.marckuku.listentime.shared.listen.PlayerCompanionTabBar
+import io.github.marckuku.listentime.shared.listen.PlayerGlassToolIsland
+import io.github.marckuku.listentime.shared.listen.PlayerIslandSlot
+import io.github.marckuku.listentime.shared.listen.PlayerStageIconAction
+import io.github.marckuku.listentime.shared.listen.SharedSleepDialog
+import io.github.marckuku.listentime.shared.listen.SharedSpeedDialog
 import io.github.marckuku.listentime.shared.ui.SharedDetailArtworkBackdrop
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedModeSwitch
@@ -151,10 +145,9 @@ import io.github.marckuku.listentime.shared.ui.SharedPlayingMarkSize
 import io.github.marckuku.listentime.shared.ui.SharedSeekBar
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
-import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
-import io.github.marckuku.listentime.shared.ui.SharedThinSlider
 import io.github.marckuku.listentime.shared.ui.SharedTopGlassIconButton
+import io.github.marckuku.listentime.shared.ui.SharedXmSwap
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
 import io.github.marckuku.listentime.shared.ui.sharedPressable
@@ -169,18 +162,20 @@ import org.jetbrains.compose.resources.stringResource
 enum class SharedNarrationCompanionTab {
     Text,
     Contents,
-    Speed,
-    Sleep,
-    Options,
 }
 
 /**
- * Fullscreen / dual-stage cross-platform novel read-aloud player overlay (`ui.md` §5, Android `NarrationPlayer.kt` 1:1):
- * - Wide (`≥840dp & ≥480dp`): Liquid Glass dual-stage with portrait 3:4 book cover, 5-button transport,
- *   timeline seekbar, and animated right companion panel (`正文` / `目录` / `倍速` / `定时` / `选项`).
- * - Compact (`<840dp`): `SharedModeSwitch` (`播放` / `正文`) + `HorizontalPager` + modal tool dialogs.
- * - Directly opens [SharedBookTtsManagerDialog], [SharedReassignSpeakerDialog], and [ReaderQuickPurifyDialog],
- *   and allows one-tap return into the Book Reader at the active chapter/offset.
+ * 1:1 Unified fullscreen / dual-stage cross-platform novel read-aloud player overlay
+ * (`ui.md` §5, Android `NarrationPlayer.kt` & `SharedListenPlayerOverlay.kt` parity):
+ * - Wide (`≥840dp & ≥480dp`): Liquid Glass dual-stage with 3:4 portrait book cover, left-aligned
+ *   `PlayerMetaHeader`, 3 icon-only stage actions, unified seekbar, 5-button zero-ripple transport,
+ *   bottom 4-slot Liquid Glass `PlayerGlassToolIsland` (`目录 · 倍速 · 定时 · 停止`), and animated
+ *   right Liquid Glass companion panel (`正文` / `目录` + trailing `RecordVoiceOver` glass button).
+ * - Compact (`<840dp`): `SharedModeSwitch` (`播放` / `正文`) + `HorizontalPager` + pull-down dismiss
+ *   + transport bar on Text page + modal dialogs.
+ * - Speed (`SharedSpeedDialog(narration = true)`), Sleep (`SharedSleepDialog(isNarration = true)`),
+ *   Reading Options (`SharedNarrationOptionsDialog`), Voice & Cast Manager (`SharedBookTtsManagerDialog`),
+ *   and Speaker Reassignment (`SharedReassignSpeakerDialog`) all match Android 1:1.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -197,16 +192,22 @@ fun SharedNarrationPlayerOverlay(
     val purifyRules by graph.books.purificationRules.collectAsState()
     if (!state.active) return
 
-    val emphasis = settings.ttsHighlightColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val emphasis = settings.ttsHighlightColor?.let { Color(it) } ?: scheme.primary
     val animate = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
+    val palette = rememberSharedSettingsPalette()
     val scope = rememberCoroutineScope()
 
     var showCompanion by rememberSaveable { mutableStateOf(true) }
     var companionTab by rememberSaveable { mutableStateOf(SharedNarrationCompanionTab.Text) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var showOptionsDialog by remember { mutableStateOf(false) }
+    var showContentsDialog by remember { mutableStateOf(false) }
     var showVoiceManager by remember { mutableStateOf(false) }
     var reassignTarget by remember { mutableStateOf<SharedParagraphSpeakerChip?>(null) }
-    var compactModalTab by remember { mutableStateOf<SharedNarrationCompanionTab?>(null) }
     var showPurifyDialog by remember { mutableStateOf(false) }
 
     SharedBackHandler(enabled = true) {
@@ -214,7 +215,10 @@ fun SharedNarrationPlayerOverlay(
             reassignTarget != null -> reassignTarget = null
             showPurifyDialog -> showPurifyDialog = false
             showVoiceManager -> showVoiceManager = false
-            compactModalTab != null -> compactModalTab = null
+            showOptionsDialog -> showOptionsDialog = false
+            showSpeedDialog -> showSpeedDialog = false
+            showSleepDialog -> showSleepDialog = false
+            showContentsDialog -> showContentsDialog = false
             else -> onDismiss()
         }
     }
@@ -235,239 +239,337 @@ fun SharedNarrationPlayerOverlay(
                 totalChapterNum = state.totalChapters,
             )
         onDismiss()
-        onOpenReader(currentBook.copy(durChapterIndex = state.chapterIndex, durChapterPos = state.charOffset), state.chapterIndex)
+        onOpenReader(
+            currentBook.copy(durChapterIndex = state.chapterIndex, durChapterPos = state.charOffset),
+            state.chapterIndex,
+        )
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = scheme.background,
     ) {
-        val isDualStage = maxWidth >= 840.dp && maxHeight >= 480.dp
-        val companionWidth = (maxWidth * 0.48f).coerceIn(380.dp, 540.dp)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val isDualStage = maxWidth >= 840.dp && maxHeight >= 480.dp
+            val companionWidth = (maxWidth * 0.55f).coerceAtLeast(360.dp).coerceAtMost(maxWidth * 0.62f)
 
-        // Subtle blurred book cover ambient backdrop matching Listen & Music fullscreen players.
-        SharedDetailArtworkBackdrop(
-            artworkUrl = state.bookCoverUrl,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height((maxHeight * 0.68f).coerceAtMost(540.dp)),
-        )
+            SharedDetailArtworkBackdrop(
+                artworkUrl = state.bookCoverUrl,
+                modifier = Modifier.fillMaxSize(),
+            )
 
-        Column(Modifier.fillMaxSize()) {
-            if (isDualStage) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    SharedTopGlassIconButton(
-                        icon = SharedIcons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(Res.string.player_minimize),
-                        onClick = onDismiss,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize()) {
+                if (isDualStage) {
+                    // Wide Dual-Stage Top Bar matching SharedListenPlayerOverlay & Android DualStagePlayerTopBar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         SharedTopGlassIconButton(
-                            icon = SharedIcons.Outlined.RecordVoiceOver,
-                            contentDescription = stringResource(Res.string.book_tts_manage_engines),
-                            onClick = { showVoiceManager = true },
+                            icon = SharedIcons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(Res.string.player_minimize),
+                            onClick = onDismiss,
                         )
+                        Spacer(Modifier.weight(1f))
                         SharedTopGlassIconButton(
                             icon = if (showCompanion) SharedIcons.Outlined.LeftPanelClose else SharedIcons.Outlined.LeftPanelOpen,
                             contentDescription = stringResource(Res.string.player_companion_toggle),
                             onClick = { showCompanion = !showCompanion },
                         )
                     }
-                }
 
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(start = 28.dp, end = 24.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NarrationPrimaryStage(
-                        state = state,
-                        emphasis = emphasis,
-                        showPreviewLine = !showCompanion,
-                        onOpenReader = ::jumpToReader,
-                        onOpenPreview = {
-                            companionTab = SharedNarrationCompanionTab.Text
-                            showCompanion = true
-                        },
-                        onOpenVoiceManager = { showVoiceManager = true },
-                        onOpenTool = { tab ->
-                            companionTab = tab
-                            showCompanion = true
-                        },
-                        narration = narration,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-
-                    AnimatedVisibility(
-                        visible = showCompanion,
-                        enter = if (animate) {
-                            expandHorizontally(motion.defaultSpatialSpec(), expandFrom = Alignment.End) +
-                                slideInHorizontally(motion.defaultSpatialSpec()) { it / 6 } +
-                                fadeIn(motion.defaultEffectsSpec())
-                        } else {
-                            fadeIn(snap())
-                        },
-                        exit = if (animate) {
-                            shrinkHorizontally(motion.defaultSpatialSpec(), shrinkTowards = Alignment.End) +
-                                slideOutHorizontally(motion.defaultSpatialSpec()) { it / 6 } +
-                                fadeOut(motion.fastEffectsSpec())
-                        } else {
-                            fadeOut(snap())
-                        },
-                    ) {
-                        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                        val glassBg = if (isDark) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                        } else {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
-                        }
-                        val glassBorder = if (isDark) {
-                            Color.White.copy(alpha = 0.14f)
-                        } else {
-                            Color.White.copy(alpha = 0.85f)
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = glassBg,
-                            border = BorderStroke(1.dp, glassBorder),
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        NarrationPrimaryStage(
+                            state = state,
+                            emphasis = emphasis,
+                            isDark = isDark,
+                            isDualStage = true,
+                            showPreviewLine = !(showCompanion && companionTab == SharedNarrationCompanionTab.Text),
+                            tocActive = showCompanion && companionTab == SharedNarrationCompanionTab.Contents,
+                            speedDialogOpen = showSpeedDialog,
+                            sleepDialogOpen = showSleepDialog,
+                            onOpenReader = ::jumpToReader,
+                            onOpenPreview = {
+                                companionTab = SharedNarrationCompanionTab.Text
+                                showCompanion = true
+                            },
+                            onOpenOptions = { showOptionsDialog = true },
+                            onOpenVoiceManager = { showVoiceManager = true },
+                            onOpenContents = {
+                                companionTab = SharedNarrationCompanionTab.Contents
+                                showCompanion = true
+                            },
+                            onOpenSpeed = { showSpeedDialog = true },
+                            onOpenSleep = { showSleepDialog = true },
+                            onDismiss = onDismiss,
+                            narration = narration,
                             modifier = Modifier
-                                .width(companionWidth)
-                                .fillMaxHeight()
-                                .xmShadow(XmShadowLevel.Floating, RoundedCornerShape(26.dp)),
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+
+                        AnimatedVisibility(
+                            visible = showCompanion,
+                            enter = if (animate) {
+                                expandHorizontally(motion.defaultSpatialSpec(), expandFrom = Alignment.Start) +
+                                    slideInHorizontally(motion.defaultSpatialSpec()) { it / 8 } +
+                                    fadeIn(motion.fastEffectsSpec())
+                            } else {
+                                fadeIn(snap())
+                            },
+                            exit = if (animate) {
+                                shrinkHorizontally(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Start) +
+                                    slideOutHorizontally(motion.defaultSpatialSpec()) { it / 8 } +
+                                    fadeOut(motion.fastEffectsSpec())
+                            } else {
+                                fadeOut(snap())
+                            },
+                            modifier = Modifier.fillMaxHeight(),
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            val isOled = isDark && scheme.background == Color.Black
+                            val companionShape = RoundedCornerShape(26.dp)
+                            val glassFill = remember(isDark, isOled) {
+                                when {
+                                    isOled -> Brush.verticalGradient(listOf(Color(0xE013161C), Color(0xD40D0F14)))
+                                    isDark -> Brush.verticalGradient(listOf(Color(0xE01D2129), Color(0xD4161A21)))
+                                    else -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xDCF6F8FB)))
+                                }
+                            }
+                            val edgeBrush = remember(isDark, scheme.outlineVariant) {
+                                if (isDark) {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color.White, scheme.outlineVariant.copy(alpha = 0.40f)))
+                                }
+                            }
+                            val topRim = if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.96f)
+
+                            Box(
+                                modifier = Modifier
+                                    .width(companionWidth)
+                                    .fillMaxHeight()
+                                    .padding(top = 4.dp, end = 20.dp, bottom = 18.dp, start = 6.dp)
+                                    .xmShadow(XmShadowLevel.Floating, companionShape, darkOverride = isDark)
+                                    .clip(companionShape)
+                                    .background(glassFill)
+                                    .border(0.6.dp, edgeBrush, companionShape)
+                                    .drawWithContent {
+                                        drawContent()
+                                        val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                        drawLine(
+                                            color = topRim,
+                                            start = Offset(inset, 0.75.dp.toPx()),
+                                            end = Offset(size.width - inset, 0.75.dp.toPx()),
+                                            strokeWidth = 1.dp.toPx(),
+                                        )
+                                    },
                             ) {
-                                val tabs = listOf(
-                                    SharedNarrationCompanionTab.Text to stringResource(Res.string.narration_text),
-                                    SharedNarrationCompanionTab.Contents to stringResource(Res.string.book_reader_toc),
-                                    SharedNarrationCompanionTab.Speed to stringResource(Res.string.book_tts_speed),
-                                    SharedNarrationCompanionTab.Sleep to stringResource(Res.string.book_tts_sleep_timer),
-                                    SharedNarrationCompanionTab.Options to stringResource(Res.string.narration_options),
-                                )
-                                SharedSlidingSegments(
-                                    labels = tabs.map { it.second },
-                                    selected = tabs.indexOfFirst { it.first == companionTab }.coerceAtLeast(0),
-                                    onSelect = { idx -> companionTab = tabs[idx].first },
-                                )
-                                Box(Modifier.weight(1f).fillMaxWidth()) {
-                                    when (companionTab) {
-                                        SharedNarrationCompanionTab.Text -> NarrationTextStream(
-                                            state = state,
-                                            emphasis = emphasis,
-                                            narration = narration,
-                                            onTapSpeakerChip = { reassignTarget = it },
+                                Column(Modifier.fillMaxSize()) {
+                                    val tabs = listOf(
+                                        SharedNarrationCompanionTab.Text to stringResource(Res.string.narration_text),
+                                        SharedNarrationCompanionTab.Contents to stringResource(Res.string.book_reader_toc),
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        PlayerCompanionTabBar(
+                                            labels = tabs.map { it.second },
+                                            selected = tabs.indexOfFirst { it.first == companionTab }.coerceAtLeast(0),
+                                            onSelect = { idx -> companionTab = tabs[idx].first },
+                                            modifier = Modifier.weight(1f),
                                         )
-                                        SharedNarrationCompanionTab.Contents -> NarrationChaptersList(
-                                            state = state,
-                                            emphasis = emphasis,
-                                            narration = narration,
+                                        SharedTopGlassIconButton(
+                                            icon = SharedIcons.Outlined.RecordVoiceOver,
+                                            contentDescription = stringResource(Res.string.book_tts_manage_engines),
+                                            onClick = { showVoiceManager = true },
                                         )
-                                        SharedNarrationCompanionTab.Speed -> NarrationSpeedPanel(
-                                            rate = state.speechRate,
-                                            onRate = narration::setSpeechRate,
-                                        )
-                                        SharedNarrationCompanionTab.Sleep -> NarrationSleepPanel(
-                                            state = state,
-                                            narration = narration,
-                                        )
-                                        SharedNarrationCompanionTab.Options -> NarrationOptionsPanel(
-                                            graph = graph,
-                                            narration = narration,
-                                            purifyEnabledCount = purifyRules.count { it.isEnabled },
-                                            purifyTotalCount = purifyRules.size,
-                                            onOpenPurify = { showPurifyDialog = true },
-                                            onOpenVoiceManager = { showVoiceManager = true },
-                                        )
+                                    }
+                                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp)) {
+                                        when (companionTab) {
+                                            SharedNarrationCompanionTab.Text -> NarrationTextStream(
+                                                state = state,
+                                                emphasis = emphasis,
+                                                narration = narration,
+                                                onTapSpeakerChip = { reassignTarget = it },
+                                            )
+                                            SharedNarrationCompanionTab.Contents -> NarrationChaptersList(
+                                                state = state,
+                                                emphasis = emphasis,
+                                                narration = narration,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                // Compact (<840dp): 2-page pager (Playing / Text)
-                val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SharedTopGlassIconButton(
-                        icon = SharedIcons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(Res.string.player_minimize),
-                        onClick = onDismiss,
-                    )
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        SharedModeSwitch(
-                            items = listOf(0, 1),
-                            selected = pagerState.currentPage,
-                            label = { idx ->
-                                stringResource(if (idx == 0) Res.string.player_page_playing else Res.string.narration_text)
-                            },
-                            onSelect = { idx ->
-                                scope.launch {
-                                    if (animate) pagerState.animateScrollToPage(idx) else pagerState.scrollToPage(idx)
-                                }
-                            },
+                } else {
+                    // Compact (<840dp): 2-page pager (`播放` / `正文`) matching Android NarrationPlayer.kt 1:1
+                    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SharedTopGlassIconButton(
+                            icon = SharedIcons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(Res.string.player_minimize),
+                            onClick = onDismiss,
                         )
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            SharedModeSwitch(
+                                items = listOf(0, 1),
+                                selected = pagerState.currentPage,
+                                label = { idx ->
+                                    stringResource(if (idx == 0) Res.string.player_page_playing else Res.string.narration_text)
+                                },
+                                onSelect = { idx ->
+                                    scope.launch {
+                                        if (animate) pagerState.animateScrollToPage(idx) else pagerState.scrollToPage(idx)
+                                    }
+                                },
+                                textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                            )
+                        }
+                        if (pagerState.currentPage == 1) {
+                            SharedTopGlassIconButton(
+                                icon = SharedIcons.Outlined.RecordVoiceOver,
+                                contentDescription = stringResource(Res.string.book_tts_manage_engines),
+                                onClick = { showVoiceManager = true },
+                            )
+                        } else {
+                            Spacer(Modifier.size(40.dp))
+                        }
                     }
-                    SharedTopGlassIconButton(
-                        icon = SharedIcons.Outlined.RecordVoiceOver,
-                        contentDescription = stringResource(Res.string.book_tts_manage_engines),
-                        onClick = { showVoiceManager = true },
-                    )
-                }
 
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) { page ->
-                    if (page == 0) {
-                        NarrationPrimaryStage(
-                            state = state,
-                            emphasis = emphasis,
-                            showPreviewLine = true,
-                            onOpenReader = ::jumpToReader,
-                            onOpenPreview = {
-                                scope.launch {
-                                    if (animate) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1)
-                                }
-                            },
-                            onOpenVoiceManager = { showVoiceManager = true },
-                            onOpenTool = { tab -> compactModalTab = tab },
-                            narration = narration,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                        )
-                    } else {
-                        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                            NarrationTextStream(
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    ) { page ->
+                        if (page == 0) {
+                            NarrationPrimaryStage(
                                 state = state,
                                 emphasis = emphasis,
+                                isDark = isDark,
+                                isDualStage = false,
+                                showPreviewLine = true,
+                                tocActive = showContentsDialog,
+                                speedDialogOpen = showSpeedDialog,
+                                sleepDialogOpen = showSleepDialog,
+                                onOpenReader = ::jumpToReader,
+                                onOpenPreview = {
+                                    scope.launch {
+                                        if (animate) pagerState.animateScrollToPage(1) else pagerState.scrollToPage(1)
+                                    }
+                                },
+                                onOpenOptions = { showOptionsDialog = true },
+                                onOpenVoiceManager = { showVoiceManager = true },
+                                onOpenContents = { showContentsDialog = true },
+                                onOpenSpeed = { showSpeedDialog = true },
+                                onOpenSleep = { showSleepDialog = true },
+                                onDismiss = onDismiss,
                                 narration = narration,
-                                onTapSpeakerChip = { reassignTarget = it },
+                                modifier = Modifier.fillMaxSize(),
                             )
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = palette.cardSurface.copy(alpha = 0.90f),
+                                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                        NarrationTextStream(
+                                            state = state,
+                                            emphasis = emphasis,
+                                            narration = narration,
+                                            onTapSpeakerChip = { reassignTarget = it },
+                                        )
+                                    }
+                                    NarrationTransportBlock(
+                                        state = state,
+                                        emphasis = emphasis,
+                                        isDark = isDark,
+                                        narration = narration,
+                                        modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showSpeedDialog) {
+        SharedSpeedDialog(
+            speed = state.speechRate,
+            isAlbumScoped = false,
+            narration = true,
+            onSetSpeed = narration::setSpeechRate,
+            onDismiss = { showSpeedDialog = false },
+        )
+    }
+
+    if (showSleepDialog) {
+        SharedSleepDialog(
+            sleepTimer = state.sleepTimer,
+            isSong = false,
+            isNarration = true,
+            initialCustomMinutes = remember { narration.lastSleepMinutes() },
+            onStartMinutes = narration::startSleepMinutes,
+            onExtendFiveMin = { narration.extendSleepMinutes(5) },
+            onStopAtItemEnd = narration::stopAfterCurrentChapter,
+            onCancel = narration::cancelSleepTimer,
+            onDismiss = { showSleepDialog = false },
+        )
+    }
+
+    if (showOptionsDialog) {
+        SharedNarrationOptionsDialog(
+            graph = graph,
+            narration = narration,
+            purifyEnabledCount = purifyRules.count { it.isEnabled },
+            purifyTotalCount = purifyRules.size,
+            onOpenPurify = {
+                showOptionsDialog = false
+                showPurifyDialog = true
+            },
+            onDismiss = { showOptionsDialog = false },
+        )
+    }
+
+    if (showContentsDialog) {
+        XmAlertDialog(
+            onDismissRequest = { showContentsDialog = false },
+            title = { Text(stringResource(Res.string.book_reader_toc)) },
+            text = {
+                Box(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 460.dp)) {
+                    NarrationChaptersList(
+                        state = state,
+                        emphasis = emphasis,
+                        narration = narration,
+                        onPicked = { showContentsDialog = false },
+                    )
+                }
+            },
+            confirmButton = {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_close),
+                    neutral = true,
+                    onClick = { showContentsDialog = false },
+                )
+            },
+        )
     }
 
     if (showVoiceManager) {
@@ -498,62 +600,6 @@ fun SharedNarrationPlayerOverlay(
             onDismiss = { showPurifyDialog = false },
         )
     }
-
-    compactModalTab?.let { modal ->
-        val modalTitleRes = when (modal) {
-            SharedNarrationCompanionTab.Contents -> Res.string.book_reader_toc
-            SharedNarrationCompanionTab.Speed -> Res.string.book_tts_speed
-            SharedNarrationCompanionTab.Sleep -> Res.string.book_tts_sleep_timer
-            SharedNarrationCompanionTab.Options -> Res.string.narration_options
-            SharedNarrationCompanionTab.Text -> Res.string.narration_text
-        }
-        XmAlertDialog(
-            onDismissRequest = { compactModalTab = null },
-            title = { Text(stringResource(modalTitleRes)) },
-            text = {
-                Box(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
-                    when (modal) {
-                        SharedNarrationCompanionTab.Contents -> NarrationChaptersList(
-                            state = state,
-                            emphasis = emphasis,
-                            narration = narration,
-                            onPicked = { compactModalTab = null },
-                        )
-                        SharedNarrationCompanionTab.Speed -> NarrationSpeedPanel(
-                            rate = state.speechRate,
-                            onRate = narration::setSpeechRate,
-                        )
-                        SharedNarrationCompanionTab.Sleep -> NarrationSleepPanel(
-                            state = state,
-                            narration = narration,
-                        )
-                        SharedNarrationCompanionTab.Options -> NarrationOptionsPanel(
-                            graph = graph,
-                            narration = narration,
-                            purifyEnabledCount = purifyRules.count { it.isEnabled },
-                            purifyTotalCount = purifyRules.size,
-                            onOpenPurify = {
-                                compactModalTab = null
-                                showPurifyDialog = true
-                            },
-                            onOpenVoiceManager = {
-                                compactModalTab = null
-                                showVoiceManager = true
-                            },
-                        )
-                        SharedNarrationCompanionTab.Text -> Unit
-                    }
-                }
-            },
-            confirmButton = {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_close),
-                    primary = true,
-                    onClick = { compactModalTab = null },
-                )
-            },
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -561,14 +607,24 @@ fun SharedNarrationPlayerOverlay(
 private fun NarrationPrimaryStage(
     state: SharedBookNarrationState,
     emphasis: Color,
+    isDark: Boolean,
+    isDualStage: Boolean,
     showPreviewLine: Boolean,
+    tocActive: Boolean,
+    speedDialogOpen: Boolean,
+    sleepDialogOpen: Boolean,
     onOpenReader: () -> Unit,
     onOpenPreview: () -> Unit,
+    onOpenOptions: () -> Unit,
     onOpenVoiceManager: () -> Unit,
-    onOpenTool: (SharedNarrationCompanionTab) -> Unit,
+    onOpenContents: () -> Unit,
+    onOpenSpeed: () -> Unit,
+    onOpenSleep: () -> Unit,
+    onDismiss: () -> Unit,
     narration: SharedBookNarrationCoordinator,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val animate = rememberPlatformAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val isPlaying = state.speaking && !state.paused
@@ -578,79 +634,106 @@ private fun NarrationPrimaryStage(
         label = "narrationCoverScale",
     )
 
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    BoxWithConstraints(
+        modifier = modifier.then(
+            if (!isDualStage) {
+                Modifier.pointerInput(onDismiss) {
+                    var draggedY = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { draggedY = 0f },
+                        onDragEnd = {
+                            if (draggedY > 110f) onDismiss()
+                            draggedY = 0f
+                        },
+                        onDragCancel = { draggedY = 0f },
+                    ) { _, dragAmount ->
+                        if (dragAmount > 0f) draggedY += dragAmount
+                    }
+                }
+            } else {
+                Modifier
+            },
+        ),
     ) {
+        val coverHeight = (minOf((maxWidth - 64.dp) / 0.75f, maxHeight * 0.42f))
+            .coerceIn(168.dp, if (isDualStage) 268.dp else 260.dp)
+        val tightVertical = maxHeight < 560.dp
+
         Column(
-            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (tightVertical) 6.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            // Portrait 3:4 book cover
-            Box(
+            // Portrait 3:4 book cover matching Android NarrationPlayer (`Hero` shadow, 18dp corner)
+            val coverShape = RoundedCornerShape(18.dp)
+            SharedArtworkImage(
+                url = state.bookCoverUrl,
+                shape = coverShape,
+                fallbackIcon = SharedIcons.Outlined.MenuBook,
+                fallbackIconSize = 52.dp,
                 modifier = Modifier
-                    .heightIn(min = 160.dp, max = 250.dp)
+                    .height(coverHeight)
                     .aspectRatio(0.75f)
                     .graphicsLayer {
                         scaleX = coverScale
                         scaleY = coverScale
                     }
-                    .xmShadow(XmShadowLevel.Modal, RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                SharedArtworkImage(
-                    url = state.bookCoverUrl,
-                    shape = RoundedCornerShape(18.dp),
-                    fallbackIcon = SharedIcons.Outlined.MenuBook,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+                    .xmShadow(XmShadowLevel.Hero, coverShape, darkOverride = isDark),
+            )
 
-            // Chapter title + Book name link back to reader + Live sentence preview
+            Spacer(Modifier.height(if (tightVertical) 14.dp else 20.dp))
+
+            // Left-aligned PlayerMetaHeader (`ui.md` §5 & Android PlayerChrome.PlayerMetaHeader 1:1)
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = state.chapterTitle.ifBlank { state.bookName },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .sharedQuietClickable(onClick = onOpenReader)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = state.bookName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                        text = "· ${stringResource(Res.string.narration_read)}", // ui-text: data
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = emphasis,
-                    )
+                if (state.bookName.isNotBlank() && state.bookName != state.chapterTitle) {
+                    val readDesc = stringResource(Res.string.narration_read)
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 26.dp)
+                            .sharedQuietClickable(
+                                role = Role.Button,
+                                onClickLabel = readDesc,
+                                onClick = onOpenReader,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = state.bookName,
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = SharedIcons.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
+                // Single-line plain theme-colored live preview (smoothly hides when dual-stage shows Text)
                 val previewText = state.currentText.ifBlank { state.paragraphs.firstOrNull().orEmpty() }
                 AnimatedVisibility(
                     visible = showPreviewLine && previewText.isNotBlank(),
                     enter = if (animate) {
-                        expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec())
+                        expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec())
                     } else {
                         fadeIn(snap())
                     },
@@ -659,292 +742,408 @@ private fun NarrationPrimaryStage(
                     } else {
                         fadeOut(snap())
                     },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    AnimatedContent(
-                        targetState = previewText,
-                        transitionSpec = {
-                            if (animate) {
-                                fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-                            } else {
-                                fadeIn(snap()) togetherWith fadeOut(snap())
-                            }
-                        },
-                        label = "narrationPreviewLine",
-                    ) { line ->
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = emphasis,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(6.dp))
+                        AnimatedContent(
+                            targetState = previewText,
+                            transitionSpec = {
+                                if (animate) {
+                                    (fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 }) togetherWith
+                                        (fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { -it / 4 })
+                                } else {
+                                    fadeIn(snap()) togetherWith fadeOut(snap())
+                                }
+                            },
+                            label = "narrationPreviewLine",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .sharedQuietClickable(onClick = onOpenPreview)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                                .sharedQuietClickable(onClick = onOpenPreview),
+                        ) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = emphasis,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
 
-            // Quick stage actions: Options / Manage Voices / Restart chapter
+            Spacer(Modifier.height(if (tightVertical) 8.dp else 12.dp))
+
+            // 3 quiet icon-only stage actions matching Android NarrationControls (Options / Voices / Restart)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NarrationQuickActionButton(
+                PlayerStageIconAction(
                     icon = SharedIcons.Outlined.Tune,
-                    label = stringResource(Res.string.narration_options),
-                    onClick = { onOpenTool(SharedNarrationCompanionTab.Options) },
+                    contentDescription = stringResource(Res.string.narration_options),
+                    onClick = onOpenOptions,
                 )
-                NarrationQuickActionButton(
+                PlayerStageIconAction(
                     icon = SharedIcons.Outlined.RecordVoiceOver,
-                    label = stringResource(Res.string.book_tts_manage_engines),
+                    contentDescription = stringResource(Res.string.book_tts_manage_engines),
                     onClick = onOpenVoiceManager,
                 )
-                NarrationQuickActionButton(
+                PlayerStageIconAction(
                     icon = SharedIcons.Filled.Replay,
-                    label = stringResource(Res.string.player_go_to_start),
+                    contentDescription = stringResource(Res.string.player_go_to_start),
                     enabled = state.canSeek,
+                    tint = if (state.canSeek) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.36f),
                     onClick = narration::restartChapter,
                 )
             }
 
-            // Draggable timeline seekbar with tabular timestamps
-            var scrubbingRatio by remember(state.chapterIndex) { mutableStateOf<Float?>(null) }
-            val displayRatio = scrubbingRatio ?: state.progress
-            val displayPosMs = scrubbingRatio?.let { (it * state.durationMs).toLong() } ?: state.positionMs
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SharedSeekBar(
-                    value = displayRatio,
-                    onValueChange = { r -> scrubbingRatio = r.coerceIn(0f, 1f) },
-                    onValueChangeFinished = {
-                        val target = scrubbingRatio
-                        scrubbingRatio = null
-                        if (target != null && state.durationMs > 0L) {
-                            narration.seekTo((target * state.durationMs).toLong())
-                        }
-                    },
-                    onValueChangeCancelled = { scrubbingRatio = null },
-                    enabled = state.canSeek,
-                    activeColor = emphasis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = formatDockTime(displayPosMs),
-                        style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = formatDockTime(state.durationMs),
-                        style = MaterialTheme.typography.labelSmall.sharedTabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            Spacer(Modifier.height(if (tightVertical) 6.dp else 10.dp))
 
-            // 5-button transport: Prev Para / Prev Chapter / Play-Pause / Next Chapter / Next Para
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val prevParaEnabled = state.totalUtterances > 0 && (state.canPreviousChapter || state.paragraphIndex > 0)
-                IconButton(onClick = narration::previousParagraph, enabled = prevParaEnabled) {
-                    Icon(
-                        SharedIcons.Filled.KeyboardArrowUp,
-                        contentDescription = stringResource(Res.string.book_tts_prev_para),
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                IconButton(onClick = narration::previousChapter, enabled = state.canPreviousChapter) {
-                    Icon(
-                        SharedIcons.Filled.SkipPrevious,
-                        contentDescription = stringResource(Res.string.book_reader_prev_chapter),
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = emphasis,
-                    contentColor = if (emphasis.luminance() > 0.5f) Color.Black else Color.White,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .sharedPressable(onClick = narration::togglePlayPause, role = Role.Button),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (state.loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.5.dp,
-                                color = if (emphasis.luminance() > 0.5f) Color.Black else Color.White,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isPlaying) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                contentDescription = stringResource(if (isPlaying) Res.string.book_tts_pause else Res.string.book_tts_resume),
-                                modifier = Modifier.size(32.dp),
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = narration::nextChapter, enabled = state.canNextChapter) {
-                    Icon(
-                        SharedIcons.Filled.SkipNext,
-                        contentDescription = stringResource(Res.string.book_reader_next_chapter),
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-                val nextParaEnabled = state.totalUtterances > 0 && (state.canNextChapter || state.paragraphIndex < state.paragraphs.lastIndex)
-                IconButton(onClick = narration::nextParagraph, enabled = nextParaEnabled) {
-                    Icon(
-                        SharedIcons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(Res.string.book_tts_next_para),
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-            }
+            NarrationTransportBlock(
+                state = state,
+                emphasis = emphasis,
+                isDark = isDark,
+                narration = narration,
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            )
 
             state.error?.takeIf { it.isNotBlank() }?.let { err ->
+                Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f),
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.errorContainer,
+                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = "${stringResource(Res.string.book_tts_error)} · $err", // ui-text: data
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onErrorContainer,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         SharedSettingsPillButton(
                             label = stringResource(Res.string.action_retry),
+                            primary = true,
                             onClick = narration::resume,
                         )
                     }
                 }
             }
 
-            // Bottom Liquid Glass tool island: TOC / Speed / Stop / Sleep
+            Spacer(Modifier.height(if (tightVertical) 12.dp else 18.dp))
+
+            // Bottom Liquid Glass 4-slot tool island matching Android ListeningTools order 1:1: TOC · Speed · Sleep · Stop
+            val speedChanged = abs(state.speechRate - 1.0f) > 0.02f
+            val speedText = if (speedChanged) {
+                stringResource(Res.string.player_speed_value, formatNarrationRate(state.speechRate))
+            } else {
+                stringResource(Res.string.book_tts_speed)
+            }
+            val sleepActive = state.sleepTimer.active || state.stopAfterChapter
             val sleepLabel = when {
                 state.stopAfterChapter || state.sleepTimer.atEpisodeEnd -> stringResource(Res.string.narration_chapter_short)
                 state.sleepTimer.active -> formatDockTime(state.sleepTimer.remainingMs ?: 0L)
                 else -> stringResource(Res.string.book_tts_sleep_timer)
             }
-            val sleepActive = state.sleepTimer.active || state.stopAfterChapter
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.75f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NarrationDockToolItem(
-                        icon = SharedIcons.Outlined.Toc,
-                        label = stringResource(Res.string.book_reader_toc),
-                        active = false,
-                        accent = emphasis,
-                        onClick = { onOpenTool(SharedNarrationCompanionTab.Contents) },
-                    )
-                    NarrationDockToolItem(
-                        icon = SharedIcons.Outlined.Speed,
-                        label = stringResource(Res.string.player_speed_value, formatNarrationRate(state.speechRate)),
-                        active = abs(state.speechRate - 1.0f) > 0.02f,
-                        accent = emphasis,
-                        onClick = { onOpenTool(SharedNarrationCompanionTab.Speed) },
-                    )
-                    NarrationDockToolItem(
-                        icon = SharedIcons.Outlined.Close,
-                        label = stringResource(Res.string.book_tts_stop),
-                        active = false,
-                        accent = MaterialTheme.colorScheme.error,
-                        tintOverride = MaterialTheme.colorScheme.error,
-                        onClick = narration::stop,
-                    )
-                    NarrationDockToolItem(
-                        icon = if (sleepActive) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
-                        label = sleepLabel,
-                        active = sleepActive,
-                        accent = emphasis,
-                        onClick = { onOpenTool(SharedNarrationCompanionTab.Sleep) },
-                    )
-                }
+
+            PlayerGlassToolIsland(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
+                PlayerIslandSlot(
+                    icon = SharedIcons.Outlined.Toc,
+                    label = stringResource(Res.string.book_reader_toc),
+                    active = tocActive,
+                    enabled = state.totalChapters > 0,
+                    accentOverride = emphasis,
+                    onClick = onOpenContents,
+                    modifier = Modifier.weight(1f),
+                )
+                PlayerIslandSlot(
+                    icon = if (speedChanged) null else SharedIcons.Outlined.Speed,
+                    label = speedText,
+                    active = speedChanged || speedDialogOpen,
+                    accentOverride = emphasis,
+                    tabular = true,
+                    onClick = onOpenSpeed,
+                    modifier = Modifier.weight(1f),
+                )
+                PlayerIslandSlot(
+                    icon = if (sleepActive) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
+                    label = sleepLabel,
+                    active = sleepActive || sleepDialogOpen,
+                    accentOverride = emphasis,
+                    tabular = sleepActive,
+                    onClick = onOpenSleep,
+                    modifier = Modifier.weight(1f),
+                )
+                PlayerIslandSlot(
+                    icon = SharedIcons.Outlined.Close,
+                    label = stringResource(Res.string.book_tts_stop),
+                    danger = true,
+                    onClick = narration::stop,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NarrationQuickActionButton(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
+private fun NarrationTransportBlock(
+    state: SharedBookNarrationState,
+    emphasis: Color,
+    isDark: Boolean,
+    narration: SharedBookNarrationCoordinator,
+    modifier: Modifier = Modifier,
 ) {
-    val fg = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .sharedQuietClickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            maxLines = 1,
-        )
+    val scheme = MaterialTheme.colorScheme
+    val isPlaying = state.speaking && !state.paused
+    val isError = !state.error.isNullOrBlank()
+    var scrubbingRatio by remember(state.chapterIndex) { mutableStateOf<Float?>(null) }
+    val displayRatio = scrubbingRatio ?: state.progress
+    val displayPosMs = scrubbingRatio?.let { (it * state.durationMs).toLong() } ?: state.positionMs
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SharedSeekBar(
+                value = displayRatio,
+                enabled = state.canSeek,
+                compact = false,
+                activeColor = emphasis,
+                stateDescriptionText = "${formatDockTime(displayPosMs)} / ${formatDockTime(state.durationMs)}",
+                onValueChange = { r -> scrubbingRatio = r.coerceIn(0f, 1f) },
+                onValueChangeFinished = {
+                    val target = scrubbingRatio
+                    scrubbingRatio = null
+                    if (target != null && state.durationMs > 0L) {
+                        narration.seekTo((target * state.durationMs).toLong())
+                    }
+                },
+                onValueChangeCancelled = { scrubbingRatio = null },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = formatDockTime(displayPosMs),
+                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                    color = if (scrubbingRatio != null) emphasis else scheme.onSurfaceVariant,
+                )
+                Text(
+                    text = formatDockTime(state.durationMs),
+                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // 5-button zero-ripple transport row: Prev Para · Prev Chapter · 68dp Play · Next Chapter · Next Para
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val prevParaEnabled = state.totalUtterances > 0 && (state.canPreviousChapter || state.paragraphIndex > 0)
+            PlayerStageIconAction(
+                icon = SharedIcons.Filled.KeyboardArrowUp,
+                contentDescription = stringResource(Res.string.book_tts_prev_para),
+                enabled = prevParaEnabled,
+                tint = if (prevParaEnabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.36f),
+                buttonSize = 48.dp,
+                iconSize = 28.dp,
+                onClick = narration::previousParagraph,
+            )
+            PlayerStageIconAction(
+                icon = SharedIcons.Filled.SkipPrevious,
+                contentDescription = stringResource(Res.string.book_reader_prev_chapter),
+                enabled = state.canPreviousChapter,
+                tint = if (state.canPreviousChapter) scheme.onSurface else scheme.onSurface.copy(alpha = 0.36f),
+                buttonSize = 48.dp,
+                iconSize = 30.dp,
+                onClick = narration::previousChapter,
+            )
+
+            val onPlayFg = if (emphasis.luminance() > 0.5f) Color.Black else Color.White
+            Surface(
+                shape = CircleShape,
+                color = emphasis,
+                modifier = Modifier
+                    .size(68.dp)
+                    .xmShadow(XmShadowLevel.Floating, CircleShape, darkOverride = isDark)
+                    .sharedPressable(
+                        role = Role.Button,
+                        onClick = if (isError) narration::resume else narration::togglePlayPause,
+                    ),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (state.loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp,
+                            color = onPlayFg,
+                        )
+                    } else {
+                        val iconKey = when {
+                            isError -> 2
+                            isPlaying -> 1
+                            else -> 0
+                        }
+                        SharedXmSwap(target = iconKey) { key ->
+                            Icon(
+                                imageVector = when (key) {
+                                    2 -> SharedIcons.Outlined.Refresh
+                                    1 -> SharedIcons.Filled.Pause
+                                    else -> SharedIcons.Filled.PlayArrow
+                                },
+                                contentDescription = stringResource(
+                                    when (key) {
+                                        2 -> Res.string.action_retry
+                                        1 -> Res.string.book_tts_pause
+                                        else -> Res.string.book_tts_resume
+                                    },
+                                ),
+                                tint = onPlayFg,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            PlayerStageIconAction(
+                icon = SharedIcons.Filled.SkipNext,
+                contentDescription = stringResource(Res.string.book_reader_next_chapter),
+                enabled = state.canNextChapter,
+                tint = if (state.canNextChapter) scheme.onSurface else scheme.onSurface.copy(alpha = 0.36f),
+                buttonSize = 48.dp,
+                iconSize = 30.dp,
+                onClick = narration::nextChapter,
+            )
+            val nextParaEnabled = state.totalUtterances > 0 && (state.canNextChapter || state.paragraphIndex < state.paragraphs.lastIndex)
+            PlayerStageIconAction(
+                icon = SharedIcons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(Res.string.book_tts_next_para),
+                enabled = nextParaEnabled,
+                tint = if (nextParaEnabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.36f),
+                buttonSize = 48.dp,
+                iconSize = 28.dp,
+                onClick = narration::nextParagraph,
+            )
+        }
     }
 }
 
+/**
+ * 1:1 Reading Options dialog matching Android `NarrationToolSheet.kt`:
+ * Strictly separates reading options (`跟随翻页`, `自动朗读下一章`, `替换净化`) from voice/TTS management.
+ */
 @Composable
-private fun NarrationDockToolItem(
-    icon: ImageVector,
-    label: String,
-    active: Boolean,
-    accent: Color,
-    tintOverride: Color? = null,
-    onClick: () -> Unit,
+private fun SharedNarrationOptionsDialog(
+    graph: AppGraph,
+    narration: SharedBookNarrationCoordinator,
+    purifyEnabledCount: Int,
+    purifyTotalCount: Int,
+    onOpenPurify: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val fg = tintOverride ?: if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (active) accent.copy(alpha = 0.14f) else Color.Transparent)
-            .sharedQuietClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-    ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(17.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.sharedTabular(),
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-        )
-    }
+    val settings by graph.books.readerSettings.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = null,
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.narration_options),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(palette.softSurface)
+                            .sharedPressable(
+                                hoverShape = CircleShape,
+                                role = Role.Button,
+                                onClickLabel = stringResource(Res.string.action_close),
+                                onClick = onDismiss,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            SharedIcons.Outlined.Close,
+                            contentDescription = stringResource(Res.string.action_close),
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    SharedSplicedSettingsRow(
+                        shape = sharedSplicedItemShape(0, 2),
+                        icon = SharedIcons.Outlined.MenuBook,
+                        tone = SharedSettingsTone.Book,
+                        title = stringResource(Res.string.book_tts_follow_page),
+                        checked = settings.ttsFollowPage,
+                        onClick = { narration.setFollowPage(!settings.ttsFollowPage) },
+                        trailing = {
+                            SharedXmSwitch(checked = settings.ttsFollowPage, onCheckedChange = narration::setFollowPage)
+                        },
+                    )
+                    SharedSplicedSettingsRow(
+                        shape = sharedSplicedItemShape(1, 2),
+                        icon = SharedIcons.Filled.SkipNext,
+                        tone = SharedSettingsTone.Neutral,
+                        title = stringResource(Res.string.book_tts_auto_next_chapter),
+                        checked = settings.ttsAutoNextChapter,
+                        onClick = { narration.setAutoNextChapter(!settings.ttsAutoNextChapter) },
+                        trailing = {
+                            SharedXmSwitch(
+                                checked = settings.ttsAutoNextChapter,
+                                onCheckedChange = narration::setAutoNextChapter,
+                            )
+                        },
+                    )
+                }
+
+                SharedSplicedSettingsRow(
+                    shape = sharedSplicedItemShape(0, 1),
+                    icon = SharedIcons.Outlined.AutoAwesome,
+                    tone = SharedSettingsTone.Book,
+                    title = stringResource(Res.string.purify_title),
+                    supporting = stringResource(Res.string.purify_summary, purifyEnabledCount, purifyTotalCount),
+                    showChevron = true,
+                    onClick = onOpenPurify,
+                )
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -973,17 +1172,23 @@ private fun NarrationTextStream(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = 8.dp, bottom = 72.dp, start = 4.dp, end = 4.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp, start = 4.dp, end = 4.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "header") {
-                Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = state.chapterTitle,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (state.paragraphIndex in state.paragraphs.indices) {
+                    if (!state.error.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(Res.string.book_tts_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (state.paragraphIndex in state.paragraphs.indices) {
                         val paraStatus = buildString {
                             append(stringResource(Res.string.narration_paragraph, state.paragraphIndex + 1, state.paragraphs.size))
                             if (state.multiRoleActive) {
@@ -1060,10 +1265,10 @@ private fun NarrationTextStream(
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = chipBg.copy(alpha = if (current) 0.95f else 0.7f),
+                                    color = chipBg.copy(alpha = if (current) 0.95f else 0.68f),
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .sharedQuietClickable { onTapSpeakerChip(chip) },
+                                        .sharedQuietClickable(role = Role.Button) { onTapSpeakerChip(chip) },
                                 ) {
                                     Text(
                                         text = if (chip.isExtra) {
@@ -1098,7 +1303,7 @@ private fun NarrationTextStream(
             }
         }
 
-        // Floating multi-role AI analysis / failure retry pill
+        // Floating multi-role AI analysis / failure retry pill matching Android frostedDock
         if (state.multiRoleActive && (state.multiRoleAnalyzing || state.multiRoleError != null)) {
             val isError = !state.multiRoleAnalyzing && state.multiRoleError != null
             val pillLabel = when {
@@ -1117,18 +1322,26 @@ private fun NarrationTextStream(
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp, end = if (!follow) 48.dp else 0.dp),
+                    .padding(bottom = 10.dp, end = if (!follow) 52.dp else 0.dp)
+                    .xmShadow(XmShadowLevel.Floating, CircleShape),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp).padding(start = 12.dp, end = if (isError) 8.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (state.multiRoleAnalyzing) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = SharedIcons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                     Text(
                         text = pillLabel,
@@ -1143,11 +1356,23 @@ private fun NarrationTextStream(
                             label = stringResource(Res.string.action_retry),
                             onClick = narration::retryMultiRoleAnalysis,
                         )
-                        IconButton(onClick = narration::dismissMultiRoleError, modifier = Modifier.size(24.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .sharedPressable(
+                                    hoverShape = CircleShape,
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(Res.string.action_close),
+                                    onClick = narration::dismissMultiRoleError,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 SharedIcons.Outlined.Close,
                                 contentDescription = stringResource(Res.string.action_close),
                                 modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -1237,395 +1462,6 @@ private fun NarrationChaptersList(
             onClick = { scope.launch { listState.scrollToItem(state.chapterIndex.coerceAtLeast(0)) } },
             modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NarrationSpeedPanel(
-    rate: Float,
-    onRate: (Float) -> Unit,
-) {
-    val palette = rememberSharedSettingsPalette()
-    var sliderVal by remember(rate) { mutableFloatStateOf(rate.coerceIn(0.5f, 3.0f)) }
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = palette.cardSurface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.player_speed_step_down),
-                        neutral = true,
-                        enabled = rate > 0.51f,
-                        onClick = { onRate((rate - 0.05f).coerceIn(0.5f, 3.0f)) },
-                    )
-                    Text(
-                        text = stringResource(Res.string.player_speed_value, formatNarrationRate(sliderVal)),
-                        style = MaterialTheme.typography.headlineMedium.sharedTabular(),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.player_speed_step_up),
-                        neutral = true,
-                        enabled = rate < 2.99f,
-                        onClick = { onRate((rate + 0.05f).coerceIn(0.5f, 3.0f)) },
-                    )
-                }
-                SharedThinSlider(
-                    value = sliderVal.coerceIn(0.5f, 2.0f),
-                    onValueChange = { v ->
-                        val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.5f, 2.0f)
-                        sliderVal = snapped
-                    },
-                    onValueChangeFinished = { onRate(sliderVal) },
-                    valueRange = 0.5f..2.0f,
-                    label = stringResource(Res.string.book_tts_speed),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (abs(rate - 1.0f) > 0.02f) {
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.player_speed_reset),
-                        neutral = true,
-                        onClick = { onRate(1.0f) },
-                    )
-                }
-            }
-        }
-
-        val presets = listOf(0.8f, 1.0f, 1.2f, 1.25f, 1.5f, 2.0f)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            presets.forEach { preset ->
-                val selected = abs(rate - preset) < 0.03f
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else palette.cardSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .sharedQuietClickable { onRate(preset) },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = stringResource(Res.string.player_speed_value, formatNarrationRate(preset)),
-                            style = MaterialTheme.typography.titleSmall.sharedTabular(),
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NarrationSleepPanel(
-    state: SharedBookNarrationState,
-    narration: SharedBookNarrationCoordinator,
-) {
-    val palette = rememberSharedSettingsPalette()
-    var customMinutes by remember { mutableIntStateOf(narration.lastSleepMinutes().coerceIn(1, 120)) }
-    val hasActive = state.sleepTimer.active || state.stopAfterChapter
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (hasActive) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = if (state.stopAfterChapter || state.sleepTimer.atEpisodeEnd) {
-                            stringResource(Res.string.narration_chapter_end)
-                        } else {
-                            stringResource(Res.string.player_sleep_remaining, formatDockTime(state.sleepTimer.remainingMs ?: 0L))
-                        },
-                        style = MaterialTheme.typography.bodyMedium.sharedTabular(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!state.stopAfterChapter && !state.sleepTimer.atEpisodeEnd) {
-                        SharedSettingsPillButton(
-                            label = stringResource(Res.string.player_sleep_add_five),
-                            onClick = { narration.extendSleepMinutes(5) },
-                        )
-                    }
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.player_sleep_off_short),
-                        danger = true,
-                        onClick = narration::cancelSleepTimer,
-                    )
-                }
-            }
-        }
-
-        val presets = listOf(15, 30, 45, 60, 90)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            presets.forEach { mins ->
-                val selected = state.sleepTimer.active && !state.stopAfterChapter && state.sleepPresetMinutes == mins
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else palette.cardSurface,
-                    modifier = Modifier
-                        .widthIn(min = 92.dp)
-                        .height(52.dp)
-                        .sharedQuietClickable { narration.startSleepMinutes(mins) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = mins.toString(),
-                            style = MaterialTheme.typography.titleMedium.sharedTabular(),
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = stringResource(Res.string.player_sleep_unit_minutes),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (state.stopAfterChapter) MaterialTheme.colorScheme.primaryContainer else palette.cardSurface,
-                modifier = Modifier
-                    .widthIn(min = 112.dp)
-                    .height(52.dp)
-                    .sharedQuietClickable { narration.stopAfterCurrentChapter() },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        SharedIcons.Outlined.Bedtime,
-                        contentDescription = null,
-                        tint = if (state.stopAfterChapter) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(Res.string.book_tts_sleep_chapter),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (state.stopAfterChapter) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-
-        // Custom minutes capsule
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = palette.cardSurface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                IconButton(
-                    onClick = { customMinutes = (customMinutes - 5).coerceAtLeast(1) },
-                    enabled = customMinutes > 1,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        SharedIcons.Filled.Remove,
-                        contentDescription = stringResource(Res.string.player_sleep_custom_decrease),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    text = "$customMinutes ${stringResource(Res.string.player_sleep_unit_minutes)}", // ui-text: data
-                    style = MaterialTheme.typography.titleMedium.sharedTabular(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                )
-                IconButton(
-                    onClick = { customMinutes = (customMinutes + 5).coerceAtMost(120) },
-                    enabled = customMinutes < 120,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        SharedIcons.Outlined.Add,
-                        contentDescription = stringResource(Res.string.player_sleep_custom_increase),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.player_sleep_start_short),
-                    primary = true,
-                    onClick = { narration.startSleepMinutes(customMinutes) },
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NarrationOptionsPanel(
-    graph: AppGraph,
-    narration: SharedBookNarrationCoordinator,
-    purifyEnabledCount: Int,
-    purifyTotalCount: Int,
-    onOpenPurify: () -> Unit,
-    onOpenVoiceManager: () -> Unit,
-) {
-    val settings by graph.books.readerSettings.collectAsState()
-    val palette = rememberSharedSettingsPalette()
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-            SharedSplicedSettingsRow(
-                shape = sharedSplicedItemShape(0, 2),
-                icon = SharedIcons.Outlined.MenuBook,
-                tone = SharedSettingsTone.Book,
-                title = stringResource(Res.string.book_tts_follow_page),
-                checked = settings.ttsFollowPage,
-                onClick = { narration.setFollowPage(!settings.ttsFollowPage) },
-                trailing = {
-                    SharedXmSwitch(checked = settings.ttsFollowPage, onCheckedChange = narration::setFollowPage)
-                },
-            )
-            SharedSplicedSettingsRow(
-                shape = sharedSplicedItemShape(1, 2),
-                icon = SharedIcons.Filled.SkipNext,
-                tone = SharedSettingsTone.Neutral,
-                title = stringResource(Res.string.book_tts_auto_next_chapter),
-                checked = settings.ttsAutoNextChapter,
-                onClick = { narration.setAutoNextChapter(!settings.ttsAutoNextChapter) },
-                trailing = {
-                    SharedXmSwitch(checked = settings.ttsAutoNextChapter, onCheckedChange = narration::setAutoNextChapter)
-                },
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-            SharedSplicedSettingsRow(
-                shape = sharedSplicedItemShape(0, 2),
-                icon = SharedIcons.Outlined.AutoAwesome,
-                tone = SharedSettingsTone.Book,
-                title = stringResource(Res.string.purify_title),
-                supporting = stringResource(Res.string.purify_summary, purifyEnabledCount, purifyTotalCount),
-                showChevron = true,
-                onClick = onOpenPurify,
-            )
-            SharedSplicedSettingsRow(
-                shape = sharedSplicedItemShape(1, 2),
-                icon = SharedIcons.Outlined.RecordVoiceOver,
-                tone = SharedSettingsTone.Listen,
-                title = stringResource(Res.string.book_tts_manage_engines),
-                showChevron = true,
-                onClick = onOpenVoiceManager,
-            )
-        }
-
-        // Highlight accent color picker
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = palette.cardSurface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(Res.string.narration_highlight),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (settings.ttsHighlightColor != null) {
-                        SharedSettingsPillButton(
-                            label = stringResource(Res.string.appearance_color_default),
-                            neutral = true,
-                            onClick = { graph.books.updateReaderSettings { it.copy(ttsHighlightColor = null) } },
-                        )
-                    }
-                }
-                val accentChoices = listOf(
-                    0xFF00796BL, 0xFF1976D2L, 0xFF7442B9L, 0xFFBB355EL, 0xFFC25408L,
-                    0xFF2E7D32L, 0xFF00838FL, 0xFFAD1457L,
-                )
-                val activeAccent = settings.ttsHighlightColor
-                    ?: (MaterialTheme.colorScheme.primary.toArgb().toLong() and 0xFFFFFFFFL)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    accentChoices.forEach { colorLong ->
-                        val picked = activeAccent == colorLong
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(colorLong))
-                                .border(
-                                    width = if (picked) 2.dp else 1.dp,
-                                    color = if (picked) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.35f),
-                                    shape = CircleShape,
-                                )
-                                .sharedQuietClickable {
-                                    graph.books.updateReaderSettings { it.copy(ttsHighlightColor = colorLong) }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (picked) {
-                                Icon(
-                                    SharedIcons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = if (Color(colorLong).luminance() > 0.5f) Color.Black else Color.White,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

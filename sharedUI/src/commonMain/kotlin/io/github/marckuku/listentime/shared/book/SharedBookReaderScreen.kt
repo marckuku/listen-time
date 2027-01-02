@@ -3,8 +3,10 @@
 package io.github.marckuku.listentime.shared.book
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -100,6 +102,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -170,11 +175,15 @@ import io.github.marckuku.listentime.shared.generated.resources.book_reader_unpi
 import io.github.marckuku.listentime.shared.generated.resources.book_selection_copy
 import io.github.marckuku.listentime.shared.generated.resources.book_switch_source
 import io.github.marckuku.listentime.shared.generated.resources.book_toc_refresh
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_error
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_pause
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_paused
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_resume
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_stop
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_title
 import io.github.marckuku.listentime.shared.generated.resources.bookmark_add
+import io.github.marckuku.listentime.shared.generated.resources.narration_expand
+import io.github.marckuku.listentime.shared.generated.resources.player_open
 import io.github.marckuku.listentime.shared.generated.resources.purify_short
 import io.github.marckuku.listentime.shared.generated.resources.purify_title
 import io.github.marckuku.listentime.shared.ui.SharedMenu
@@ -629,6 +638,29 @@ fun SharedBookReaderScreen(
         narrationState.paragraphIndex
     } else null
 
+    fun triggerDirectReadAloud(openPlayerIfAlreadySpeaking: Boolean = false) {
+        narration.refreshVoices()
+        menusVisible = false
+        panelMode = ReaderPanelMode.None
+        if (isReadingThisBook) {
+            if (!narrationState.speaking || narrationState.paused) {
+                narration.resume()
+            } else if (openPlayerIfAlreadySpeaking) {
+                onOpenNarrationPlayer?.invoke()
+            }
+        } else {
+            val cur = displayedChapter ?: return
+            narration.start(
+                book = book,
+                chapters = chapters,
+                chapterIndex = cur.index,
+                paragraphs = cur.paragraphs,
+                chapterTitle = cur.title,
+                startParagraphIndex = visibleFirstParagraph,
+            )
+        }
+    }
+
     LaunchedEffect(isReadingThisBook, narrationState.chapterIndex, detachedFromNarration) {
         if (isReadingThisBook &&
             settings.ttsFollowPage &&
@@ -703,8 +735,11 @@ fun SharedBookReaderScreen(
                 panelMode = if (panelMode == ReaderPanelMode.Settings) ReaderPanelMode.None else ReaderPanelMode.Settings
             }
             SharedReaderCommand.ToggleReadAloud -> {
-                narration.refreshVoices()
-                panelMode = if (panelMode == ReaderPanelMode.ReadAloud) ReaderPanelMode.None else ReaderPanelMode.ReadAloud
+                if (isReadingThisBook) {
+                    narration.togglePlayPause()
+                } else {
+                    triggerDirectReadAloud()
+                }
             }
             SharedReaderCommand.ToggleDayNight -> toggleDayNightTheme()
             SharedReaderCommand.AddBookmark -> toggleOrAddCurrentBookmark()
@@ -769,7 +804,8 @@ fun SharedBookReaderScreen(
             .fillMaxSize()
             .background(paperBg),
     ) {
-        val isDesktopReader = maxWidth >= 900.dp
+        val readerWindowWidth = maxWidth
+        val isDesktopReader = readerWindowWidth >= 900.dp
         if (!isDesktopReader && tocPinned) {
             tocPinned = false
         }
@@ -1202,101 +1238,179 @@ fun SharedBookReaderScreen(
                     }
                 }
 
-                // Compact corner narration bubble with progress ring + cover thumbnail (1:1 with Android NarrationBubble)
+                // Compact corner narration bubble matching Android NarrationBubble.kt 1:1
+                // Auto-collapses after 3s into a circular 48dp cover + 46dp progress ring; tap expands to [Toggle][Cover->Player][Stop].
+                var bubbleExpanded by remember(isReadingThisBook) { mutableStateOf(true) }
+                var bubbleTouchNonce by remember(isReadingThisBook) { mutableIntStateOf(0) }
+                LaunchedEffect(isReadingThisBook, bubbleExpanded, bubbleTouchNonce) {
+                    if (isReadingThisBook && bubbleExpanded) {
+                        delay(3000L)
+                        bubbleExpanded = false
+                    }
+                }
+                val showNarrationBubble = isReadingThisBook && !chapterSwitching &&
+                    (isDesktopReader || (!showTopChrome && !showBottomScrubber))
+                val bubbleBottom by animateDpAsState(
+                    targetValue = when {
+                        isDesktopReader && showBottomScrubber && readerWindowWidth < 1040.dp -> 136.dp
+                        showDetachedCapsules -> 84.dp
+                        else -> 34.dp
+                    },
+                    animationSpec = if (animate) motion.fastSpatialSpec() else snap(),
+                    label = "readerBubbleBottom",
+                )
+                val bubbleEnd by animateDpAsState(
+                    targetValue = if (isDesktopReader && panelMode != ReaderPanelMode.None && showBottomScrubber && readerWindowWidth < 1040.dp) {
+                        388.dp
+                    } else {
+                        18.dp
+                    },
+                    animationSpec = if (animate) motion.fastSpatialSpec() else snap(),
+                    label = "readerBubbleEnd",
+                )
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = isReadingThisBook && !showTopChrome && !showBottomScrubber && !chapterSwitching,
+                    visible = showNarrationBubble,
                     enter = if (animate) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
                     exit = if (animate) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 18.dp, bottom = if (showDetachedCapsules) 84.dp else 34.dp),
+                        .zIndex(2f)
+                        .padding(end = bubbleEnd, bottom = bubbleBottom),
                 ) {
+                    val isNarrationPlaying = narrationState.speaking && !narrationState.paused
+                    val hasNarrationError = !narrationState.error.isNullOrBlank()
+                    val coverActionDesc = stringResource(
+                        if (bubbleExpanded) Res.string.player_open else Res.string.narration_expand,
+                    )
                     Surface(
                         shape = CircleShape,
                         color = overlayBg,
                         contentColor = overlayFg,
-                        border = BorderStroke(0.5.dp, overlayBorder),
+                        border = BorderStroke(0.6.dp, overlayBorder),
                         modifier = Modifier.xmShadow(XmShadowLevel.Floating, CircleShape, darkOverride = isDarkPaper),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = Modifier
+                                .then(
+                                    if (animate) {
+                                        Modifier.animateContentSize(
+                                            animationSpec = motion.fastSpatialSpec(),
+                                            alignment = Alignment.TopEnd,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            if (bubbleExpanded) {
+                                val toggleDesc = stringResource(
+                                    when {
+                                        hasNarrationError -> Res.string.action_retry
+                                        isNarrationPlaying -> Res.string.book_tts_pause
+                                        else -> Res.string.book_tts_resume
+                                    },
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .sharedPressable(
+                                            hoverShape = CircleShape,
+                                            role = Role.Button,
+                                            onClickLabel = toggleDesc,
+                                            onClick = {
+                                                bubbleTouchNonce++
+                                                if (hasNarrationError) narration.resume() else narration.togglePlayPause()
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            hasNarrationError -> SharedIcons.Outlined.Refresh
+                                            isNarrationPlaying -> SharedIcons.Filled.Pause
+                                            else -> SharedIcons.Filled.PlayArrow
+                                        },
+                                        contentDescription = toggleDesc,
+                                        tint = overlayFg,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .sharedQuietClickable {
-                                        if (onOpenNarrationPlayer != null) {
-                                            onOpenNarrationPlayer()
-                                        } else {
-                                            panelMode = ReaderPanelMode.ReadAloud
-                                        }
-                                    },
+                                    .sharedPressable(
+                                        hoverShape = CircleShape,
+                                        role = Role.Button,
+                                        onClickLabel = coverActionDesc,
+                                        onClick = {
+                                            if (bubbleExpanded) {
+                                                if (onOpenNarrationPlayer != null) {
+                                                    onOpenNarrationPlayer()
+                                                } else {
+                                                    panelMode = ReaderPanelMode.ReadAloud
+                                                }
+                                            } else {
+                                                bubbleExpanded = true
+                                                bubbleTouchNonce++
+                                            }
+                                        },
+                                    )
+                                    .semantics { contentDescription = coverActionDesc },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 SharedArtworkImage(
                                     url = narrationState.bookCoverUrl ?: book.displayCoverUrl,
                                     shape = CircleShape,
                                     fallbackIcon = SharedIcons.Outlined.MenuBook,
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(40.dp),
                                 )
                                 CircularProgressIndicator(
                                     progress = { narrationState.progress },
-                                    modifier = Modifier.size(36.dp),
+                                    modifier = Modifier.size(46.dp),
                                     color = narrationAccent,
                                     strokeWidth = 2.dp,
-                                    trackColor = overlayFg.copy(alpha = 0.14f),
+                                    trackColor = overlayFg.copy(alpha = 0.13f),
                                 )
+                                if (!bubbleExpanded && !isNarrationPlaying) {
+                                    Icon(
+                                        imageVector = if (hasNarrationError) SharedIcons.Outlined.Refresh else SharedIcons.Filled.PlayArrow,
+                                        contentDescription = stringResource(
+                                            if (hasNarrationError) Res.string.book_tts_error else Res.string.book_tts_paused,
+                                        ),
+                                        tint = Color.White,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .background(Color.Black.copy(alpha = 0.64f), CircleShape)
+                                            .padding(3.dp),
+                                    )
+                                }
                             }
-                            SharedPlayingBars(
-                                running = narrationState.speaking && !narrationState.paused,
-                                color = narrationAccent,
-                            )
-                            Text(
-                                text = stringResource(Res.string.book_tts_title),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .sharedQuietClickable {
-                                        if (onOpenNarrationPlayer != null) {
-                                            onOpenNarrationPlayer()
-                                        } else {
-                                            panelMode = ReaderPanelMode.ReadAloud
-                                        }
-                                    }
-                                    .padding(horizontal = 2.dp),
-                            )
-                            IconButton(
-                                onClick = narration::togglePlayPause,
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (narrationState.speaking && !narrationState.paused) {
-                                        SharedIcons.Filled.Pause
-                                    } else {
-                                        SharedIcons.Filled.PlayArrow
-                                    },
-                                    contentDescription = stringResource(
-                                        if (narrationState.speaking && !narrationState.paused) {
-                                            Res.string.book_tts_pause
-                                        } else {
-                                            Res.string.book_tts_resume
-                                        },
-                                    ),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = narration::stop,
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    imageVector = SharedIcons.Outlined.Close,
-                                    contentDescription = stringResource(Res.string.book_tts_stop),
-                                    tint = overlaySub,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                            if (bubbleExpanded) {
+                                val stopDesc = stringResource(Res.string.book_tts_stop)
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .sharedPressable(
+                                            hoverShape = CircleShape,
+                                            role = Role.Button,
+                                            onClickLabel = stopDesc,
+                                            onClick = narration::stop,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = SharedIcons.Outlined.Close,
+                                        contentDescription = stopDesc,
+                                        tint = overlaySub,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1916,15 +2030,8 @@ fun SharedBookReaderScreen(
                                         label = stringResource(Res.string.book_reader_read_aloud),
                                         fg = overlayFg,
                                         muted = overlaySub,
-                                        active = panelMode == ReaderPanelMode.ReadAloud || isReadingThisBook,
-                                        onClick = {
-                                            narration.refreshVoices()
-                                            panelMode = if (panelMode == ReaderPanelMode.ReadAloud) {
-                                                ReaderPanelMode.None
-                                            } else {
-                                                ReaderPanelMode.ReadAloud
-                                            }
-                                        },
+                                        active = isReadingThisBook,
+                                        onClick = { triggerDirectReadAloud(openPlayerIfAlreadySpeaking = true) },
                                     )
                                     ReaderActionSlot(
                                         icon = SharedIcons.Outlined.Tune,
@@ -2890,9 +2997,10 @@ private fun ReaderPageColumn(
             verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
         ) {
             if (page.showChapterTitle && chapterTitle.isNotBlank()) {
+                val titleSpeaking = activeNarrationParagraph == -1
                 Text(
                     text = chapterTitle,
-                    style = titleStyle,
+                    style = if (titleSpeaking) titleStyle.copy(color = narrationAccent) else titleStyle,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -2901,11 +3009,7 @@ private fun ReaderPageColumn(
             page.paragraphs.forEach { item ->
                 val isSpeaking = activeNarrationParagraph == item.paragraphIndex
                 val isFocused = focusAlpha > 0.01f && focusParaIndex == item.paragraphIndex
-                val bg = when {
-                    isSpeaking -> narrationAccent.copy(alpha = 0.12f)
-                    isFocused -> narrationAccent.copy(alpha = 0.14f * focusAlpha)
-                    else -> Color.Transparent
-                }
+                val bg = if (isFocused) narrationAccent.copy(alpha = 0.14f * focusAlpha) else Color.Transparent
                 Text(
                     text = if (item.isParagraphStart) indent + item.text else item.text,
                     style = if (isSpeaking) bodyStyle.copy(color = narrationAccent) else bodyStyle,
@@ -3186,6 +3290,8 @@ private fun ScrollReaderStage(
                                     if (idx > 0) {
                                         HorizontalDivider(color = paperFg.copy(alpha = 0.12f))
                                     }
+                                    val titleHighlighted = activeNarrationChapterIndex == item.chapterIndex &&
+                                        activeNarrationParagraph == -1
                                     Text(
                                         text = item.text,
                                         style = MaterialTheme.typography.headlineSmall.copy(
@@ -3193,7 +3299,7 @@ private fun ScrollReaderStage(
                                             lineHeight = ((settings.fontSizeSp + settings.titleSizeOffsetSp) * 1.35f).sp,
                                         ),
                                         fontWeight = FontWeight.SemiBold,
-                                        color = paperFg,
+                                        color = if (titleHighlighted) narrationAccent else paperFg,
                                         textAlign = if (settings.titleCenter) TextAlign.Center else TextAlign.Start,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -3211,12 +3317,7 @@ private fun ScrollReaderStage(
                                     ),
                                     textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
                                     color = if (highlighted) narrationAccent else paperFg,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (highlighted) narrationAccent.copy(alpha = 0.10f) else Color.Transparent,
-                                        ),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }

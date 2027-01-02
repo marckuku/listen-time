@@ -129,7 +129,10 @@ import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.action_pause
 import io.github.marckuku.listentime.shared.generated.resources.action_play
 import io.github.marckuku.listentime.shared.generated.resources.action_retry
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_sleep_chapter
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_speed
 import io.github.marckuku.listentime.shared.generated.resources.error_plugin_source
+import io.github.marckuku.listentime.shared.generated.resources.narration_chapter_end
 import io.github.marckuku.listentime.shared.generated.resources.music_add_to_sheet
 import io.github.marckuku.listentime.shared.generated.resources.music_cross_source_value
 import io.github.marckuku.listentime.shared.generated.resources.music_like
@@ -1851,7 +1854,7 @@ private fun AudiobookMoreMenu(
 
 /** Static Liquid Glass pill container for bottom player tool islands (`ui.md` §2.2 & §5). */
 @Composable
-private fun PlayerGlassToolIsland(
+internal fun PlayerGlassToolIsland(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
@@ -1886,25 +1889,34 @@ private fun PlayerGlassToolIsland(
 }
 
 @Composable
-private fun PlayerIslandSlot(
+internal fun PlayerIslandSlot(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     active: Boolean = false,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    accentOverride: Color? = null,
     tabular: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
-    val activeBg = scheme.primary
+    val accent = accentOverride ?: scheme.primary
+    val activeBg = accent
         .copy(alpha = if (isDark) 0.22f else 0.12f)
         .compositeOver(if (isDark) Color(0xFF1E2229) else Color.White)
     val bg = animateSharedColor(
-        if (active) activeBg else activeBg.copy(alpha = 0f),
+        if (active && enabled) activeBg else activeBg.copy(alpha = 0f),
         label = "playerIslandBg",
     )
     val fg = animateSharedColor(
-        if (active) scheme.primary else scheme.onSurfaceVariant,
+        when {
+            !enabled -> scheme.onSurface.copy(alpha = 0.36f)
+            danger -> scheme.error
+            active -> accent
+            else -> scheme.onSurfaceVariant
+        },
         label = "playerIslandFg",
     )
     Row(
@@ -1912,7 +1924,7 @@ private fun PlayerIslandSlot(
             .fillMaxHeight()
             .clip(CircleShape)
             .background(bg)
-            .sharedPressable(hoverShape = CircleShape, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .sharedPressable(enabled = enabled, hoverShape = CircleShape, role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
@@ -1985,7 +1997,7 @@ private fun PlayerGlassPillButton(
 }
 
 @Composable
-private fun PlayerStageIconAction(
+internal fun PlayerStageIconAction(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
@@ -2071,7 +2083,7 @@ private fun SharedSeekGlyph(
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PlayerCompanionTabBar(
+internal fun PlayerCompanionTabBar(
     labels: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
@@ -2169,13 +2181,14 @@ private fun PlayerCompanionTabBar(
     }
 }
 
-/** Floating speed tuner dialog (`ui.md` §6.2) shared by fullscreen player and wide playback dock. */
+/** Floating speed tuner dialog (`ui.md` §6.2) shared by fullscreen players and wide playback dock. */
 @Composable
 fun SharedSpeedDialog(
     speed: Float,
     isAlbumScoped: Boolean,
     onSetSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
+    narration: Boolean = false,
 ) {
     XmAlertDialog(
         onDismissRequest = onDismiss,
@@ -2183,7 +2196,8 @@ fun SharedSpeedDialog(
         text = {
             PlayerSpeedPanel(
                 speed = speed,
-                isAlbumScoped = isAlbumScoped,
+                isAlbumScoped = isAlbumScoped && !narration,
+                narration = narration,
                 onSetSpeed = onSetSpeed,
                 contentPadding = PaddingValues(0.dp),
                 modifier = Modifier.fillMaxWidth().wrapContentHeight(),
@@ -2199,7 +2213,7 @@ fun SharedSpeedDialog(
     )
 }
 
-/** Floating sleep timer dialog (`ui.md` §6.2) shared by fullscreen player and wide playback dock. */
+/** Floating sleep timer dialog (`ui.md` §6.2) shared by fullscreen players and wide playback dock. */
 @Composable
 fun SharedSleepDialog(
     sleepTimer: io.github.marckuku.listentime.core.media.SleepTimerState,
@@ -2210,6 +2224,7 @@ fun SharedSleepDialog(
     onStopAtItemEnd: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
+    isNarration: Boolean = false,
 ) {
     XmAlertDialog(
         onDismissRequest = onDismiss,
@@ -2218,6 +2233,7 @@ fun SharedSleepDialog(
             PlayerSleepPanel(
                 sleepTimer = sleepTimer,
                 isSong = isSong,
+                isNarration = isNarration,
                 initialCustomMinutes = initialCustomMinutes,
                 onStartMinutes = { mins ->
                     onStartMinutes(mins)
@@ -2250,10 +2266,14 @@ private fun PlayerSpeedPanel(
     isAlbumScoped: Boolean,
     onSetSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    narration: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(20.dp),
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val stepHundredths = if (narration) 10 else 5
+    val stepLabel = if (narration) "0.1" else "0.05"
+    val presets = if (narration) listOf(80, 100, 120, 150, 180, 200) else listOf(80, 100, 120, 125, 150, 200)
     val hundredths = (speed * 100f).roundToInt().coerceIn(50, 300)
     fun commitHundredths(next: Int) {
         onSetSpeed(next.coerceIn(50, 300) / 100f)
@@ -2271,11 +2291,11 @@ private fun PlayerSpeedPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = stringResource(Res.string.player_speed),
+                text = stringResource(if (narration) Res.string.book_tts_speed else Res.string.player_speed),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (isAlbumScoped) {
+            if (isAlbumScoped && !narration) {
                 Surface(
                     shape = CircleShape,
                     color = palette.softSurface,
@@ -2315,10 +2335,10 @@ private fun PlayerSpeedPanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TactileStepPill(
-                        label = stringResource(Res.string.player_speed_step_down, "0.05"),
+                        label = stringResource(Res.string.player_speed_step_down, stepLabel),
                         contentDescription = stringResource(Res.string.player_speed_decrease),
                         enabled = hundredths > 50,
-                        onClick = { commitHundredths(hundredths - 5) },
+                        onClick = { commitHundredths(hundredths - stepHundredths) },
                     )
                     Text(
                         text = stringResource(Res.string.player_speed_value, formatSpeedTag(hundredths / 100f)),
@@ -2329,22 +2349,23 @@ private fun PlayerSpeedPanel(
                         style = MaterialTheme.typography.headlineLarge.sharedTabular(),
                     )
                     TactileStepPill(
-                        label = stringResource(Res.string.player_speed_step_up, "0.05"),
+                        label = stringResource(Res.string.player_speed_step_up, stepLabel),
                         contentDescription = stringResource(Res.string.player_speed_increase),
                         enabled = hundredths < 300,
-                        onClick = { commitHundredths(hundredths + 5) },
+                        onClick = { commitHundredths(hundredths + stepHundredths) },
                     )
                 }
 
                 SharedThinSlider(
                     value = (hundredths.coerceIn(50, 200)) / 100f,
                     valueRange = 0.5f..2.0f,
-                    steps = 29,
+                    steps = if (narration) 14 else 29,
                     onValueChange = { raw ->
-                        val snapped = ((raw * 20f).roundToInt() * 5).coerceIn(50, 200)
+                        val div = if (narration) 10f else 20f
+                        val snapped = ((raw * div).roundToInt() * stepHundredths).coerceIn(50, 200)
                         commitHundredths(snapped)
                     },
-                    label = stringResource(Res.string.player_speed),
+                    label = stringResource(if (narration) Res.string.book_tts_speed else Res.string.player_speed),
                 )
 
                 Row(
@@ -2363,7 +2384,6 @@ private fun PlayerSpeedPanel(
         }
 
         // 2×3 preset grid (`ui.md` §6.2)
-        val presets = listOf(80, 100, 120, 125, 150, 200)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             presets.chunked(3).forEach { row ->
                 Row(
@@ -2418,6 +2438,7 @@ private fun PlayerSleepPanel(
     onStopAtItemEnd: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    isNarration: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(20.dp),
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2457,7 +2478,11 @@ private fun PlayerSleepPanel(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val statusLabel = if (sleepTimer.atEpisodeEnd) {
                             stringResource(
-                                if (isSong) Res.string.music_sleep_status_song_end else Res.string.player_sleep_status_episode_end,
+                                when {
+                                    isNarration -> Res.string.narration_chapter_end
+                                    isSong -> Res.string.music_sleep_status_song_end
+                                    else -> Res.string.player_sleep_status_episode_end
+                                },
                             )
                         } else {
                             stringResource(
@@ -2543,7 +2568,11 @@ private fun PlayerSleepPanel(
                     Icon(SharedIcons.Outlined.Bedtime, contentDescription = null, tint = endFg, modifier = Modifier.size(20.dp))
                     Text(
                         text = stringResource(
-                            if (isSong) Res.string.music_sleep_song_end else Res.string.player_sleep_preset_episode_end,
+                            when {
+                                isNarration -> Res.string.book_tts_sleep_chapter
+                                isSong -> Res.string.music_sleep_song_end
+                                else -> Res.string.player_sleep_preset_episode_end
+                            },
                         ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,

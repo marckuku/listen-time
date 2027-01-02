@@ -816,112 +816,55 @@ fun WindowScope.DesktopAppRoot(
                                                     )
                                                 },
                                                 trailingExtra = {
-                                                    Box {
-                                                        SharedSettingsPillButton(
-                                                            label = stringResource(
-                                                                Res.string.player_speed_value,
-                                                                formatSpeedTag(narrationState.speechRate),
-                                                            ),
-                                                            onClick = { showNarrationSpeedMenu = true },
-                                                        )
-                                                        SharedMenu(
-                                                            expanded = showNarrationSpeedMenu,
-                                                            onDismissRequest = { showNarrationSpeedMenu = false },
-                                                        ) {
-                                                            listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.8f, 2.0f, 2.5f).forEach { speed ->
-                                                                val isCurrentSpeed = kotlin.math.abs(narrationState.speechRate - speed) < 0.04f
-                                                                SharedMenuItem(
-                                                                    text = stringResource(Res.string.player_speed_value, formatSpeedTag(speed)),
-                                                                    icon = if (isCurrentSpeed) SharedIcons.Outlined.Check else null,
-                                                                    onClick = {
-                                                                        showNarrationSpeedMenu = false
-                                                                        bookNarration.setSpeechRate(speed)
-                                                                    },
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    Box {
-                                                        IconButton(
-                                                            onClick = { showNarrationSleepMenu = true },
-                                                            modifier = Modifier.size(34.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (hasSleep) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
-                                                                contentDescription = stringResource(Res.string.book_tts_sleep_timer),
-                                                                tint = if (hasSleep) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(19.dp),
-                                                            )
-                                                        }
-                                                        SharedMenu(
-                                                            expanded = showNarrationSleepMenu,
-                                                            onDismissRequest = { showNarrationSleepMenu = false },
-                                                        ) {
-                                                            SharedMenuItem(
-                                                                text = stringResource(Res.string.book_tts_sleep_off),
-                                                                icon = if (!hasSleep) SharedIcons.Outlined.Check else null,
-                                                                onClick = {
-                                                                    showNarrationSleepMenu = false
-                                                                    bookNarration.cancelSleepTimer()
-                                                                },
-                                                            )
-                                                            listOf(15, 30, 60).forEach { mins ->
-                                                                val isSelectedMin = narrationState.sleepTimer.active &&
-                                                                    !narrationState.stopAfterChapter &&
-                                                                    narrationState.sleepPresetMinutes == mins
-                                                                SharedMenuItem(
-                                                                    text = stringResource(Res.string.book_tts_sleep_minutes, mins),
-                                                                    icon = if (isSelectedMin) SharedIcons.Outlined.Check else null,
-                                                                    onClick = {
-                                                                        showNarrationSleepMenu = false
-                                                                        bookNarration.startSleepMinutes(mins)
-                                                                    },
-                                                                )
-                                                            }
-                                                            if (narrationState.sleepTimer.active && !narrationState.stopAfterChapter) {
-                                                                SharedMenuItem(
-                                                                    text = stringResource(Res.string.player_sleep_add_five),
-                                                                    icon = SharedIcons.Outlined.Add,
-                                                                    onClick = {
-                                                                        showNarrationSleepMenu = false
-                                                                        bookNarration.extendSleepMinutes(5)
-                                                                    },
-                                                                )
-                                                            }
-                                                            SharedMenuItem(
-                                                                text = stringResource(Res.string.book_tts_sleep_chapter),
-                                                                icon = if (narrationState.stopAfterChapter) SharedIcons.Outlined.Check else null,
-                                                                onClick = {
-                                                                    showNarrationSleepMenu = false
-                                                                    bookNarration.stopAfterCurrentChapter()
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                    IconButton(
+                                                    SharedSettingsPillButton(
+                                                        label = stringResource(
+                                                            Res.string.player_speed_value,
+                                                            formatSpeedTag(narrationState.speechRate),
+                                                        ),
+                                                        onClick = { showNarrationSpeedMenu = true },
+                                                    )
+                                                    DesktopDockIconAction(
+                                                        icon = if (hasSleep) SharedIcons.Filled.Timer else SharedIcons.Outlined.Timer,
+                                                        contentDescription = stringResource(Res.string.book_tts_sleep_timer),
+                                                        tint = if (hasSleep) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        onClick = { showNarrationSleepMenu = true },
+                                                    )
+                                                    DesktopDockIconAction(
+                                                        icon = SharedIcons.Outlined.Lyrics,
+                                                        contentDescription = stringResource(Res.string.desktop_lyrics_title),
+                                                        tint = if (lyricsState.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                         onClick = { windowStore.updateLyrics { it.copy(visible = !it.visible) } },
-                                                        modifier = Modifier.size(34.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = SharedIcons.Outlined.Lyrics,
-                                                            contentDescription = stringResource(Res.string.desktop_lyrics_title),
-                                                            tint = if (lyricsState.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(19.dp),
-                                                        )
-                                                    }
-                                                    IconButton(
+                                                    )
+                                                    DesktopDockIconAction(
+                                                        icon = SharedIcons.Outlined.Close,
+                                                        contentDescription = stringResource(Res.string.book_tts_stop),
+                                                        tint = MaterialTheme.colorScheme.error,
                                                         onClick = bookNarration::stop,
-                                                        modifier = Modifier.size(34.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = SharedIcons.Outlined.Close,
-                                                            contentDescription = stringResource(Res.string.book_tts_stop),
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                            modifier = Modifier.size(19.dp),
-                                                        )
-                                                    }
+                                                    )
                                                 },
                                             )
+                                            if (showNarrationSpeedMenu) {
+                                                SharedSpeedDialog(
+                                                    speed = narrationState.speechRate,
+                                                    isAlbumScoped = false,
+                                                    narration = true,
+                                                    onSetSpeed = bookNarration::setSpeechRate,
+                                                    onDismiss = { showNarrationSpeedMenu = false },
+                                                )
+                                            }
+                                            if (showNarrationSleepMenu) {
+                                                SharedSleepDialog(
+                                                    sleepTimer = narrationState.sleepTimer,
+                                                    isSong = false,
+                                                    isNarration = true,
+                                                    initialCustomMinutes = remember { bookNarration.lastSleepMinutes() },
+                                                    onStartMinutes = bookNarration::startSleepMinutes,
+                                                    onExtendFiveMin = { bookNarration.extendSleepMinutes(5) },
+                                                    onStopAtItemEnd = bookNarration::stopAfterCurrentChapter,
+                                                    onCancel = bookNarration::cancelSleepTimer,
+                                                    onDismiss = { showNarrationSleepMenu = false },
+                                                )
+                                            }
                                         }
                                     }
                                     dockState != null -> {

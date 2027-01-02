@@ -1,13 +1,25 @@
 package io.github.marckuku.listentime.shared.book
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -18,8 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,16 +39,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,17 +64,19 @@ import io.github.marckuku.listentime.core.book.narration.BookCharacter
 import io.github.marckuku.listentime.core.book.narration.ExtraVoiceMode
 import io.github.marckuku.listentime.core.book.narration.RoleGender
 import io.github.marckuku.listentime.core.book.narration.RoleTier
+import io.github.marckuku.listentime.core.book.narration.SegmentKind
 import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
 import io.github.marckuku.listentime.shared.generated.resources.Res
+import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_close
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
-import io.github.marckuku.listentime.shared.generated.resources.action_retry
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_chapter_section
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_empty
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_extra_section
@@ -64,6 +84,8 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_cast_filter_a
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_filter_chapter
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_filter_extra
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_filter_main
+import io.github.marckuku.listentime.shared.generated.resources.ai_cast_gender_female_short
+import io.github.marckuku.listentime.shared.generated.resources.ai_cast_gender_male_short
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_main_section
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_mark_extra
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_new_name_placeholder
@@ -74,11 +96,12 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_cast_search_p
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_tab_roles
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_cast_voice_locked
-import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_hint
+import io.github.marckuku.listentime.shared.generated.resources.ai_field_unset
 import io.github.marckuku.listentime.shared.generated.resources.ai_multi_role_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_required_go_configure
 import io.github.marckuku.listentime.shared.generated.resources.ai_required_msg_unconfigured
 import io.github.marckuku.listentime.shared.generated.resources.ai_required_title_unconfigured
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_http
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_http_other
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_selected_count
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_category_system
@@ -87,6 +110,7 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_voice_confirm
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_split_short
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_extra_unified_short
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_follow_default
+import io.github.marckuku.listentime.shared.generated.resources.ai_voice_follow_single_with_name
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_picker_empty
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_pool_short
 import io.github.marckuku.listentime.shared.generated.resources.ai_voice_slot_female_extra
@@ -105,31 +129,44 @@ import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_em
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_emotion_label
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_empty
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_pick_speaker
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_refresh_all
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_search_empty
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_speaker_all
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_http_speaker_summary
-import io.github.marckuku.listentime.shared.generated.resources.book_tts_manage_engines
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_mode_multi
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_mode_single
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_preview
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_preview_failed
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_preview_sample
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_search_voice
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_source_library
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_source_library_empty_summary
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_source_library_summary
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_stop
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_system_default
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_system_voice_default
 import io.github.marckuku.listentime.shared.generated.resources.book_tts_system_voice_empty
+import io.github.marckuku.listentime.shared.generated.resources.book_tts_title
 import io.github.marckuku.listentime.shared.generated.resources.purify_delete
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_manage
+import io.github.marckuku.listentime.shared.generated.resources.transcript_glossary_manage_all
 import io.github.marckuku.listentime.shared.ui.SharedBrowseChip
 import io.github.marckuku.listentime.shared.ui.SharedFieldSize
+import io.github.marckuku.listentime.shared.ui.SharedInlineActionButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsPillButton
 import io.github.marckuku.listentime.shared.ui.SharedSettingsTone
+import io.github.marckuku.listentime.shared.ui.SharedSettingsToneBadge
 import io.github.marckuku.listentime.shared.ui.SharedSlidingSegments
 import io.github.marckuku.listentime.shared.ui.SharedSplicedSettingsRow
 import io.github.marckuku.listentime.shared.ui.SharedXmSwitch
 import io.github.marckuku.listentime.shared.ui.SharedXmTextField
+import io.github.marckuku.listentime.shared.ui.animateSharedColor
 import io.github.marckuku.listentime.shared.ui.rememberSharedSettingsPalette
+import io.github.marckuku.listentime.shared.ui.sharedPressable
 import io.github.marckuku.listentime.shared.ui.sharedQuietClickable
+import io.github.marckuku.listentime.shared.ui.sharedQuietSelectable
 import io.github.marckuku.listentime.shared.ui.sharedSplicedItemShape
+import io.github.marckuku.listentime.shared.ui.sharedTabular
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -144,6 +181,10 @@ enum class SharedVoicePoolSlot {
 }
 
 private enum class SharedCastFilter { All, Chapter, Main, Extra }
+
+private enum class TtsManagerView { ModeHome, CastManager, SourceLibrary }
+
+private const val CastPreviewChipLimit = 6
 
 private sealed interface VoicePickerCategory {
     val id: String
@@ -165,8 +206,190 @@ private data class VoicePickerEntry(
     val ref: VoiceRef,
     val title: String,
     val subtitle: String? = null,
+    val groupName: String? = null,
+    val searchText: String = title,
     val previewKey: String,
 )
+
+private fun voiceRefLabel(
+    ref: VoiceRef,
+    systemDefaultLabel: String,
+    followDefaultLabel: String,
+): String = when {
+    ref.label.isNotBlank() -> ref.label
+    ref.engineType == TtsEngineType.System && ref.systemVoiceName.isBlank() -> systemDefaultLabel
+    ref.engineType == TtsEngineType.System -> ref.systemVoiceName
+    else -> followDefaultLabel
+}
+
+/** Zero-ripple circular icon button for TTS / Cast / Voice dialogs (matches Android `MultiRoleSheets.kt`). */
+@Composable
+private fun TtsCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    size: androidx.compose.ui.unit.Dp = 32.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 17.dp,
+    containerColor: Color = rememberSharedSettingsPalette().softSurface,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(containerColor)
+            .sharedPressable(
+                enabled = enabled && !busy,
+                hoverShape = CircleShape,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(15.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.36f),
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+/** M3E radio indicator matching Android `SettingsRadioDot`. */
+@Composable
+private fun TtsRadioDot(selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val ringColor = animateSharedColor(if (selected) scheme.primary else scheme.outline, "ttsRadioRing")
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .border(width = 2.dp, color = ringColor, shape = CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primary),
+            )
+        }
+    }
+}
+
+/** Rounded checkbox indicator matching Android `VoiceCheckDot`. */
+@Composable
+private fun TtsCheckDot(selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = animateSharedColor(if (selected) scheme.primary else scheme.outline, "ttsCheckBorder")
+    val fillColor = animateSharedColor(if (selected) scheme.primary else Color.Transparent, "ttsCheckFill")
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(fillColor)
+            .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = SharedIcons.Outlined.Check,
+                contentDescription = null,
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(12.dp),
+            )
+        }
+    }
+}
+
+/** Compact gender + extra tier pills matching Android `CastGenderTag`. */
+@Composable
+private fun CastGenderBadges(
+    gender: RoleGender,
+    isExtra: Boolean,
+) {
+    val palette = rememberSharedSettingsPalette()
+    if (isExtra) {
+        Text(
+            text = stringResource(Res.string.ai_cast_filter_extra),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+            fontWeight = FontWeight.Medium,
+            color = palette.neutralFg,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(palette.neutralBg)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+    }
+    when (gender) {
+        RoleGender.Male -> Text(
+            text = stringResource(Res.string.ai_cast_gender_male_short),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = palette.bookFg,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(palette.bookBg)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+        RoleGender.Female -> Text(
+            text = stringResource(Res.string.ai_cast_gender_female_short),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = palette.musicFg,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(palette.musicBg)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+        RoleGender.Unknown -> Unit
+    }
+}
+
+@Composable
+private fun TtsFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
+    val bg = animateSharedColor(if (selected) scheme.primary else palette.softSurface, "ttsChipBg")
+    val fg = animateSharedColor(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, "ttsChipFg")
+    Box(
+        modifier = Modifier
+            .height(28.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .sharedQuietSelectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.sharedTabular().copy(fontSize = 12.sp, lineHeight = 16.sp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
 
 /**
  * Legado-compatible HTTP TTS `loginUi` / `loginUrl` dynamic configuration dialog
@@ -327,7 +550,7 @@ fun SharedHttpTtsLoginUiDialog(
                                         visualTransformation = if (isSecret) {
                                             PasswordVisualTransformation()
                                         } else {
-                                            androidx.compose.ui.text.input.VisualTransformation.None
+                                            VisualTransformation.None
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -436,6 +659,7 @@ fun SharedHttpTtsLoginUiDialog(
         dismissButton = {
             SharedSettingsPillButton(
                 label = stringResource(Res.string.action_close),
+                neutral = true,
                 enabled = !busy,
                 onClick = onDismiss,
             )
@@ -468,10 +692,10 @@ fun SharedHttpTtsLoginUiDialog(
 }
 
 /**
- * Grouped, searchable voice picker with live audition and Clear/Follow Default support.
- * Used both for Global Multi-Role Voice Pool slots and per-character voice pinning.
+ * 1:1 Source-categorized voice picker dialog matching Android `VoicePickerDialog`:
+ * optional top `headerContent` (e.g. "Mark as extra" toggle), horizontal category chips with selection badges,
+ * sub-group filter chips, search, left radio/check indicators, and 32dp zero-ripple live audition buttons.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SharedVoiceSlotPickerDialog(
     title: String,
@@ -481,10 +705,13 @@ fun SharedVoiceSlotPickerDialog(
     voices: List<SystemTtsVoiceInfo>,
     httpSources: List<HttpTtsSource>,
     narration: SharedBookNarrationCoordinator?,
+    headerContent: (@Composable () -> Unit)? = null,
     onSaveSingle: (VoiceRef?) -> Unit = {},
     onSaveMulti: (List<VoiceRef>) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
     val narrationState = narration?.state?.collectAsState()?.value
     val sampleText = stringResource(Res.string.book_tts_preview_sample)
     val previewFailedPrefix = stringResource(Res.string.book_tts_preview_failed)
@@ -493,32 +720,36 @@ fun SharedVoiceSlotPickerDialog(
     val multiSpeakerSources = remember(httpSources) { httpSources.filter { it.speakers.isNotEmpty() } }
     val standaloneSources = remember(httpSources) { httpSources.filter { it.speakers.isEmpty() } }
     val categories = remember(multiSpeakerSources, standaloneSources) {
-        buildList {
+        buildList<VoicePickerCategory> {
+            add(VoicePickerCategory.System)
             multiSpeakerSources.forEach { add(VoicePickerCategory.MultiSpeakerSource(it)) }
             if (standaloneSources.isNotEmpty()) add(VoicePickerCategory.StandaloneSources(standaloneSources))
-            add(VoicePickerCategory.System)
         }
     }
-    var selectedCategoryId by remember(categories) {
-        mutableStateOf(
-            when {
-                initialSingle?.engineType == TtsEngineType.Http -> {
-                    val src = multiSpeakerSources.firstOrNull { it.id == initialSingle.httpSourceId }
-                    if (src != null) VoicePickerCategory.MultiSpeakerSource(src).id
-                    else categories.first().id
+    var selectedCategoryId by remember(categories, initialSingle, initialMulti) {
+        val firstSelected = initialSingle ?: initialMulti.firstOrNull()
+        val matched = when {
+            firstSelected == null -> categories.firstOrNull { it !is VoicePickerCategory.System }?.id ?: VoicePickerCategory.System.id
+            firstSelected.engineType == TtsEngineType.System -> VoicePickerCategory.System.id
+            else -> categories.firstOrNull { cat ->
+                when (cat) {
+                    is VoicePickerCategory.MultiSpeakerSource -> cat.source.id == firstSelected.httpSourceId
+                    is VoicePickerCategory.StandaloneSources -> cat.sources.any { it.id == firstSelected.httpSourceId }
+                    VoicePickerCategory.System -> false
                 }
-                else -> categories.first().id
-            },
-        )
+            }?.id ?: categories.first().id
+        }
+        mutableStateOf(matched)
     }
-    var query by remember { mutableStateOf("") }
+    var selectedSubGroup by remember(selectedCategoryId) { mutableStateOf<String?>(null) }
+    var query by remember(selectedCategoryId) { mutableStateOf("") }
     var selectedMulti by remember(initialMulti) {
         mutableStateOf(initialMulti.associateBy { it.storageKey })
     }
     val currentSingleKey = initialSingle?.storageKey
-    val systemDefaultLabel = stringResource(Res.string.book_tts_system_default)
+    val systemDefaultLabel = stringResource(Res.string.book_tts_system_voice_default)
 
-    val activeCategory = categories.firstOrNull { it.id == selectedCategoryId } ?: categories.first()
+    val activeCategory = categories.firstOrNull { it.id == selectedCategoryId } ?: VoicePickerCategory.System
     val categoryItems = remember(activeCategory, voices, systemDefaultLabel) {
         when (activeCategory) {
             is VoicePickerCategory.System -> buildList {
@@ -540,6 +771,7 @@ fun SharedVoiceSlotPickerDialog(
                             ),
                             title = v.displayName,
                             subtitle = v.localeTag.takeIf { it.isNotBlank() },
+                            searchText = "${v.displayName} ${v.localeTag} ${v.name}",
                             previewKey = "sys:${v.name}",
                         ),
                     )
@@ -548,6 +780,10 @@ fun SharedVoiceSlotPickerDialog(
             is VoicePickerCategory.MultiSpeakerSource -> {
                 val src = activeCategory.source
                 src.speakers.map { sp ->
+                    val meta = (listOfNotNull(sp.groupName?.takeIf { it.isNotBlank() }) + sp.tags)
+                        .distinct()
+                        .joinToString(" · ") // ui-text: data
+                        .takeIf { it.isNotBlank() }
                     VoicePickerEntry(
                         ref = VoiceRef(
                             engineType = TtsEngineType.Http,
@@ -556,7 +792,9 @@ fun SharedVoiceSlotPickerDialog(
                             label = "${src.name} · ${sp.speakerName}", // ui-text: data
                         ),
                         title = sp.speakerName,
-                        subtitle = (listOfNotNull(sp.groupName) + sp.tags).joinToString(" · ").takeIf { it.isNotBlank() }, // ui-text: data
+                        subtitle = meta,
+                        groupName = sp.groupName?.takeIf { it.isNotBlank() },
+                        searchText = "${sp.speakerName} ${sp.toneID} ${sp.groupName.orEmpty()} ${sp.tags.joinToString(" ")}",
                         previewKey = "http:${src.id}:${sp.toneID}",
                     )
                 }
@@ -569,18 +807,23 @@ fun SharedVoiceSlotPickerDialog(
                         label = src.name,
                     ),
                     title = src.name,
-                    subtitle = src.url.take(48),
+                    subtitle = src.url.substringAfter("://").substringBefore("/").takeIf { it.isNotBlank() },
+                    searchText = src.name,
                     previewKey = "http:${src.id}:",
                 )
             }
         }
     }
 
-    val filtered = remember(categoryItems, query) {
+    val subGroups = remember(categoryItems) {
+        categoryItems.mapNotNull { it.groupName }.distinct()
+    }
+
+    val filtered = remember(categoryItems, selectedSubGroup, query) {
         val q = query.trim()
-        if (q.isEmpty()) categoryItems else categoryItems.filter {
-            it.title.contains(q, ignoreCase = true) ||
-                it.subtitle?.contains(q, ignoreCase = true) == true
+        categoryItems.filter { item ->
+            (selectedSubGroup == null || item.groupName == selectedSubGroup) &&
+                (q.isEmpty() || item.searchText.contains(q, ignoreCase = true))
         }
     }
 
@@ -589,7 +832,7 @@ fun SharedVoiceSlotPickerDialog(
             narration?.stopPreview()
             onDismiss()
         },
-        title = { Text(title) },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(
                 modifier = Modifier
@@ -597,20 +840,28 @@ fun SharedVoiceSlotPickerDialog(
                     .heightIn(max = 460.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                headerContent?.invoke()
+
                 if (categories.size > 1) {
-                    FlowRow(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         categories.forEach { cat ->
                             val baseLabel = when (cat) {
-                                is VoicePickerCategory.System -> stringResource(Res.string.ai_voice_category_system)
+                                VoicePickerCategory.System -> stringResource(Res.string.ai_voice_category_system)
                                 is VoicePickerCategory.MultiSpeakerSource -> cat.source.name
-                                is VoicePickerCategory.StandaloneSources -> stringResource(Res.string.ai_voice_category_http_other)
+                                is VoicePickerCategory.StandaloneSources -> when {
+                                    cat.sources.size == 1 && multiSpeakerSources.isNotEmpty() -> cat.sources.first().name
+                                    multiSpeakerSources.isNotEmpty() -> stringResource(Res.string.ai_voice_category_http_other)
+                                    else -> stringResource(Res.string.ai_voice_category_http)
+                                }
                             }
                             val catCount = if (multiSelect) {
                                 when (cat) {
-                                    is VoicePickerCategory.System -> selectedMulti.values.count { it.engineType == TtsEngineType.System }
+                                    VoicePickerCategory.System -> selectedMulti.values.count { it.engineType == TtsEngineType.System }
                                     is VoicePickerCategory.MultiSpeakerSource -> selectedMulti.values.count {
                                         it.engineType == TtsEngineType.Http && it.httpSourceId == cat.source.id
                                     }
@@ -625,13 +876,10 @@ fun SharedVoiceSlotPickerDialog(
                             } else {
                                 baseLabel
                             }
-                            SharedBrowseChip(
+                            TtsFilterChip(
                                 label = chipLabel,
                                 selected = activeCategory.id == cat.id,
-                                onClick = {
-                                    selectedCategoryId = cat.id
-                                    query = ""
-                                },
+                                onClick = { selectedCategoryId = cat.id },
                             )
                         }
                     }
@@ -648,11 +896,33 @@ fun SharedVoiceSlotPickerDialog(
                     )
                 }
 
+                if (subGroups.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TtsFilterChip(
+                            label = stringResource(Res.string.book_tts_http_speaker_all),
+                            selected = selectedSubGroup == null,
+                            onClick = { selectedSubGroup = null },
+                        )
+                        subGroups.forEach { grp ->
+                            TtsFilterChip(
+                                label = grp,
+                                selected = selectedSubGroup == grp,
+                                onClick = { selectedSubGroup = grp },
+                            )
+                        }
+                    }
+                }
+
                 previewError?.let { err ->
                     Text(
                         text = err,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = scheme.error,
                     )
                 }
 
@@ -661,7 +931,7 @@ fun SharedVoiceSlotPickerDialog(
                         .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (filtered.isEmpty()) {
                         Text(
@@ -669,7 +939,7 @@ fun SharedVoiceSlotPickerDialog(
                                 if (categoryItems.isEmpty()) Res.string.ai_voice_picker_empty else Res.string.book_tts_http_search_empty,
                             ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
                     } else {
@@ -680,80 +950,75 @@ fun SharedVoiceSlotPickerDialog(
                                 currentSingleKey == entry.ref.storageKey
                             }
                             val previewing = narrationState?.previewing == true && narrationState.previewKey == entry.previewKey
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (checked) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
+                            val rowBg = animateSharedColor(
+                                if (checked) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
+                                "voiceRowBg",
+                            )
+                            val previewBg = animateSharedColor(
+                                if (checked) scheme.primaryContainer else palette.softSurface,
+                                "voicePrevBg",
+                            )
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .sharedQuietClickable {
-                                        if (multiSelect) {
-                                            selectedMulti = if (checked) {
-                                                selectedMulti - entry.ref.storageKey
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(rowBg)
+                                    .sharedQuietSelectable(
+                                        selected = checked,
+                                        role = if (multiSelect) Role.Checkbox else Role.RadioButton,
+                                        onClick = {
+                                            if (multiSelect) {
+                                                selectedMulti = if (checked) {
+                                                    selectedMulti - entry.ref.storageKey
+                                                } else {
+                                                    selectedMulti + (entry.ref.storageKey to entry.ref)
+                                                }
                                             } else {
-                                                selectedMulti + (entry.ref.storageKey to entry.ref)
+                                                narration?.stopPreview()
+                                                onSaveSingle(entry.ref)
                                             }
-                                        } else {
-                                            narration?.stopPreview()
-                                            onSaveSingle(entry.ref)
-                                        }
-                                    },
+                                        },
+                                    )
+                                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (multiSelect) TtsCheckDot(checked) else TtsRadioDot(checked)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = entry.title,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (checked) scheme.primary else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!entry.subtitle.isNullOrBlank()) {
                                         Text(
-                                            text = entry.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            text = entry.subtitle,
+                                            fontSize = 12.sp,
+                                            color = scheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (!entry.subtitle.isNullOrBlank()) {
-                                            Text(
-                                                text = entry.subtitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
                                     }
-                                    if (narration != null) {
-                                        IconButton(
-                                            onClick = {
-                                                previewError = null
-                                                narration.previewVoiceRef(entry.ref, sampleText) { err ->
-                                                    previewError = "$previewFailedPrefix · $err" // ui-text: data
-                                                }
-                                            },
-                                            modifier = Modifier.size(30.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                                contentDescription = stringResource(
-                                                    if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview,
-                                                ),
-                                                tint = if (previewing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                    }
-                                    if (checked) {
-                                        Icon(
-                                            SharedIcons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                }
+                                if (narration != null) {
+                                    TtsCircleIconButton(
+                                        icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                                        contentDescription = stringResource(
+                                            if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview,
+                                        ),
+                                        containerColor = previewBg,
+                                        contentColor = if (previewing || checked) scheme.primary else scheme.onSurfaceVariant,
+                                        onClick = {
+                                            previewError = null
+                                            narration.previewVoiceRef(entry.ref, sampleText) { err ->
+                                                previewError = "$previewFailedPrefix · $err" // ui-text: data
+                                            }
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -762,22 +1027,31 @@ fun SharedVoiceSlotPickerDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!multiSelect && initialSingle != null) {
+            if (multiSelect) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selectedMulti.isNotEmpty()) {
+                        SharedSettingsPillButton(
+                            label = stringResource(Res.string.ai_voice_clear_slot),
+                            neutral = true,
+                            onClick = { selectedMulti = emptyMap() },
+                        )
+                    }
                     SharedSettingsPillButton(
-                        label = stringResource(Res.string.ai_voice_clear_slot),
-                        danger = true,
+                        label = stringResource(Res.string.action_cancel),
+                        neutral = true,
                         onClick = {
                             narration?.stopPreview()
-                            onSaveSingle(null)
+                            onDismiss()
                         },
                     )
                 }
+            } else if (initialSingle != null) {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_cancel),
+                    label = stringResource(Res.string.ai_voice_clear_slot),
+                    neutral = true,
                     onClick = {
                         narration?.stopPreview()
-                        onDismiss()
+                        onSaveSingle(null)
                     },
                 )
             }
@@ -785,11 +1059,24 @@ fun SharedVoiceSlotPickerDialog(
         confirmButton = {
             if (multiSelect) {
                 SharedSettingsPillButton(
-                    label = stringResource(Res.string.ai_voice_confirm_count, selectedMulti.size),
+                    label = if (selectedMulti.isNotEmpty()) {
+                        stringResource(Res.string.ai_voice_confirm_count, selectedMulti.size)
+                    } else {
+                        stringResource(Res.string.action_confirm)
+                    },
                     primary = true,
                     onClick = {
                         narration?.stopPreview()
                         onSaveMulti(selectedMulti.values.toList())
+                    },
+                )
+            } else {
+                SharedSettingsPillButton(
+                    label = stringResource(Res.string.action_cancel),
+                    neutral = true,
+                    onClick = {
+                        narration?.stopPreview()
+                        onDismiss()
                     },
                 )
             }
@@ -798,10 +1085,8 @@ fun SharedVoiceSlotPickerDialog(
 }
 
 /**
- * Per-book AI Multi-Role Cast Manager dialog (1:1 parity with Android `BookCastManagerSheetView`):
- * search, filter (`All`/`Chapter`/`Main`/`Extras`), pin/audition character voices, toggle Main/Extra, add/remove roles.
+ * Standalone wrapper around [CastManagerContent] for callers opening Cast Manager directly.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SharedBookCastManagerDialog(
     graph: AppGraph,
@@ -810,30 +1095,87 @@ fun SharedBookCastManagerDialog(
     bookName: String,
     onDismiss: () -> Unit,
 ) {
+    XmAlertDialog(
+        onDismissRequest = {
+            narration.stopPreview()
+            onDismiss()
+        },
+        title = null,
+        text = {
+            CastManagerContent(
+                graph = graph,
+                narration = narration,
+                bookUrl = bookUrl,
+                bookName = bookName,
+                onBack = null,
+                onDismiss = {
+                    narration.stopPreview()
+                    onDismiss()
+                },
+            )
+        },
+        confirmButton = {},
+    )
+}
+
+/**
+ * 1:1 Per-book AI Multi-Role Cast Manager matching Android `BookCastManagerSheetView`:
+ * grouped sections (`本章角色` / `主要角色` / collapsible 2-column `龙套角色`), gender & extra badges,
+ * add character, search, filter pills, live audition, and voice pinning with in-dialog `设为龙套` switch.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CastManagerContent(
+    graph: AppGraph,
+    narration: SharedBookNarrationCoordinator,
+    bookUrl: String,
+    bookName: String,
+    onBack: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
     val casts by graph.books.casts.collectAsState()
     val voices by narration.availableVoices.collectAsState()
     val httpSources by graph.books.httpTtsSources.collectAsState()
     val readState by narration.state.collectAsState()
+    val voicePool by graph.books.voicePool.collectAsState()
     val bookKey = remember(bookUrl) { graph.books.bookKeyFor(bookUrl) }
     val cast = casts[bookKey] ?: casts[bookUrl]
     val characters = cast?.characters.orEmpty()
     val chapterSpeakers = remember(readState.paragraphSpeakers) {
-        readState.paragraphSpeakers.values.asSequence().flatten().map { it.speaker }.toSet()
+        readState.paragraphSpeakers.values.asSequence().flatten().map { it.speaker }.toCollection(LinkedHashSet())
     }
 
     var searchQuery by remember(bookUrl) { mutableStateOf("") }
     var filter by remember(bookUrl) { mutableStateOf(SharedCastFilter.All) }
+    var extrasExpanded by remember(bookUrl) { mutableStateOf(false) }
     var newCharName by remember(bookUrl) { mutableStateOf("") }
-    var pinningChar by remember { mutableStateOf<BookCharacter?>(null) }
+    var pinningCharName by remember { mutableStateOf<String?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
 
     val sampleText = stringResource(Res.string.book_tts_preview_sample)
     val previewFailedPrefix = stringResource(Res.string.book_tts_preview_failed)
+    val sysDefaultLabel = stringResource(Res.string.book_tts_system_default)
+    val followDefaultLabel = stringResource(Res.string.ai_voice_follow_default)
 
     LaunchedEffect(Unit) { narration.refreshVoices() }
+    LaunchedEffect(chapterSpeakers.isEmpty()) {
+        if (chapterSpeakers.isEmpty() && filter == SharedCastFilter.Chapter) filter = SharedCastFilter.All
+    }
 
-    val filtered = remember(characters, searchQuery, filter, chapterSpeakers) {
+    val isFiltered = filter != SharedCastFilter.All || searchQuery.isNotBlank()
+    val inChapterChars = remember(characters, chapterSpeakers) {
+        if (chapterSpeakers.isEmpty()) emptyList() else characters.filter { it.name in chapterSpeakers }
+    }
+    val otherMains = remember(characters, chapterSpeakers) {
+        characters.filter { it.tier == RoleTier.Main && it.name !in chapterSpeakers }
+    }
+    val otherExtras = remember(characters, chapterSpeakers) {
+        characters.filter { it.tier == RoleTier.Extra && it.name !in chapterSpeakers }
+    }
+
+    val filteredChars = remember(characters, searchQuery, filter, chapterSpeakers) {
         val q = searchQuery.trim()
         val base = when (filter) {
             SharedCastFilter.All -> characters
@@ -851,281 +1193,421 @@ fun SharedBookCastManagerDialog(
         )
     }
 
-    XmAlertDialog(
-        onDismissRequest = {
-            narration.stopPreview()
-            onDismiss()
-        },
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(Res.string.ai_cast_title), modifier = Modifier.weight(1f))
-                if (characters.isNotEmpty()) {
-                    Text(
-                        text = characters.size.toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        text = {
-            Column(
+    @Composable
+    fun CharacterRow(
+        character: BookCharacter,
+        index: Int,
+        count: Int,
+    ) {
+        val resolvedVoice = remember(character, httpSources, voicePool) {
+            character.pinnedVoice ?: graph.books.resolveVoiceForUtterance(
+                bookUrl = bookUrl,
+                kind = SegmentKind.Dialogue,
+                speaker = character.name,
+            )
+        }
+        val voiceLabel = resolvedVoice?.let { voiceRefLabel(it, sysDefaultLabel, followDefaultLabel) } ?: followDefaultLabel
+        val supporting = if (character.pinnedVoice != null) {
+            stringResource(Res.string.ai_cast_voice_locked, voiceLabel)
+        } else {
+            voiceLabel
+        }
+        Surface(
+            shape = sharedSplicedItemShape(index, count),
+            color = palette.cardSurface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 500.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .sharedQuietClickable { pinningCharName = character.name }
+                    .heightIn(min = 52.dp)
+                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SharedXmTextField(
-                        value = newCharName,
-                        onValueChange = { newCharName = it },
-                        placeholder = stringResource(Res.string.ai_cast_new_name_placeholder),
-                        size = SharedFieldSize.Compact,
-                        imeAction = ImeAction.Done,
-                        onImeAction = {
-                            val clean = newCharName.trim()
-                            if (clean.isNotEmpty()) {
-                                graph.books.upsertManualCharacter(bookUrl, bookName, clean)
-                                newCharName = ""
-                                narration.refreshMultiRoleBindings(requeue = true)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = character.name,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        CastGenderBadges(gender = character.gender, isExtra = character.tier == RoleTier.Extra)
+                    }
+                    Text(
+                        text = supporting,
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    SharedSettingsPillButton(
-                        label = stringResource(Res.string.action_confirm),
-                        primary = true,
-                        enabled = newCharName.isNotBlank(),
+                }
+                if (resolvedVoice != null) {
+                    TtsCircleIconButton(
+                        icon = SharedIcons.Filled.PlayArrow,
+                        contentDescription = stringResource(Res.string.book_tts_preview),
+                        size = 30.dp,
+                        iconSize = 16.dp,
                         onClick = {
-                            val clean = newCharName.trim()
-                            if (clean.isNotEmpty()) {
-                                graph.books.upsertManualCharacter(bookUrl, bookName, clean)
-                                newCharName = ""
-                                narration.refreshMultiRoleBindings(requeue = true)
+                            previewError = null
+                            narration.previewVoiceRef(resolvedVoice, sampleText) { err ->
+                                previewError = "$previewFailedPrefix · $err" // ui-text: data
                             }
                         },
                     )
                 }
+                TtsCircleIconButton(
+                    icon = SharedIcons.Outlined.Delete,
+                    contentDescription = stringResource(Res.string.purify_delete),
+                    size = 28.dp,
+                    iconSize = 15.dp,
+                    containerColor = Color.Transparent,
+                    onClick = {
+                        graph.books.removeCharacter(bookUrl, character.name)
+                        narration.refreshMultiRoleBindings(requeue = true)
+                    },
+                )
+                Icon(
+                    imageVector = SharedIcons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
 
-                if (characters.size >= 4) {
-                    SharedXmTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = stringResource(Res.string.ai_cast_search_placeholder),
-                        leadingIcon = SharedIcons.Outlined.Search,
-                        size = SharedFieldSize.Compact,
-                        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Header: optional back circle + title + count badge + close circle
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (onBack != null) {
+                TtsCircleIconButton(
+                    icon = SharedIcons.Outlined.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    size = 34.dp,
+                    iconSize = 18.dp,
+                    contentColor = scheme.onSurface,
+                    onClick = onBack,
+                )
+            }
+            Text(
+                text = stringResource(Res.string.ai_cast_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (characters.isNotEmpty()) {
+                Text(
+                    text = characters.size.toString(),
+                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.softSurface)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            TtsCircleIconButton(
+                icon = SharedIcons.Outlined.Close,
+                contentDescription = stringResource(Res.string.action_close),
+                onClick = onDismiss,
+            )
+        }
+
+        // Quick add character row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SharedXmTextField(
+                value = newCharName,
+                onValueChange = { newCharName = it },
+                placeholder = stringResource(Res.string.ai_cast_new_name_placeholder),
+                size = SharedFieldSize.Compact,
+                imeAction = ImeAction.Done,
+                onImeAction = {
+                    val clean = newCharName.trim()
+                    if (clean.isNotEmpty()) {
+                        graph.books.upsertManualCharacter(bookUrl, bookName, clean)
+                        newCharName = ""
+                        narration.refreshMultiRoleBindings(requeue = true)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            SharedInlineActionButton(
+                label = stringResource(Res.string.action_confirm),
+                primary = true,
+                enabled = newCharName.isNotBlank(),
+                size = SharedFieldSize.Compact,
+                onClick = {
+                    val clean = newCharName.trim()
+                    if (clean.isNotEmpty()) {
+                        graph.books.upsertManualCharacter(bookUrl, bookName, clean)
+                        newCharName = ""
+                        narration.refreshMultiRoleBindings(requeue = true)
+                    }
+                },
+            )
+        }
+
+        if (characters.size >= 4) {
+            SharedXmTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = stringResource(Res.string.ai_cast_search_placeholder),
+                leadingIcon = SharedIcons.Outlined.Search,
+                size = SharedFieldSize.Compact,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TtsFilterChip(
+                    label = stringResource(Res.string.ai_cast_filter_all),
+                    selected = filter == SharedCastFilter.All,
+                    onClick = { filter = SharedCastFilter.All },
+                )
+                if (chapterSpeakers.isNotEmpty()) {
+                    TtsFilterChip(
+                        label = stringResource(Res.string.ai_cast_filter_chapter),
+                        selected = filter == SharedCastFilter.Chapter,
+                        onClick = { filter = SharedCastFilter.Chapter },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SharedBrowseChip(
-                            label = stringResource(Res.string.ai_cast_filter_all),
-                            selected = filter == SharedCastFilter.All,
-                            onClick = { filter = SharedCastFilter.All },
-                        )
-                        if (chapterSpeakers.isNotEmpty()) {
-                            SharedBrowseChip(
-                                label = stringResource(Res.string.ai_cast_filter_chapter),
-                                selected = filter == SharedCastFilter.Chapter,
-                                onClick = { filter = SharedCastFilter.Chapter },
-                            )
+                }
+                TtsFilterChip(
+                    label = stringResource(Res.string.ai_cast_filter_main),
+                    selected = filter == SharedCastFilter.Main,
+                    onClick = { filter = SharedCastFilter.Main },
+                )
+                TtsFilterChip(
+                    label = stringResource(Res.string.ai_cast_filter_extra),
+                    selected = filter == SharedCastFilter.Extra,
+                    onClick = { filter = SharedCastFilter.Extra },
+                )
+            }
+        }
+
+        previewError?.let { err ->
+            Text(err, style = MaterialTheme.typography.labelSmall, color = scheme.error)
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (characters.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.ai_cast_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else if (isFiltered) {
+                if (filteredChars.isEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.ai_cast_search_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                        filteredChars.forEachIndexed { idx, ch ->
+                            CharacterRow(ch, idx, filteredChars.size)
                         }
-                        SharedBrowseChip(
-                            label = stringResource(Res.string.ai_cast_filter_main),
-                            selected = filter == SharedCastFilter.Main,
-                            onClick = { filter = SharedCastFilter.Main },
-                        )
-                        SharedBrowseChip(
-                            label = stringResource(Res.string.ai_cast_filter_extra),
-                            selected = filter == SharedCastFilter.Extra,
-                            onClick = { filter = SharedCastFilter.Extra },
-                        )
                     }
                 }
-
-                previewError?.let { err ->
-                    Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            } else {
+                // Grouped Android BookCastManagerSheetView layout: Chapter -> Main -> Collapsible 2-col Extras
+                if (inChapterChars.isNotEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.ai_cast_chapter_section, inChapterChars.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                        inChapterChars.forEachIndexed { idx, ch ->
+                            CharacterRow(ch, idx, inChapterChars.size)
+                        }
+                    }
                 }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (filtered.isEmpty()) {
-                        Text(
-                            text = stringResource(
-                                if (characters.isEmpty()) Res.string.ai_cast_empty else Res.string.ai_cast_search_empty,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    } else {
-                        filtered.forEach { character ->
-                            val resolvedVoice = remember(character, httpSources) {
-                                character.pinnedVoice ?: graph.books.resolveVoiceForUtterance(
-                                    bookUrl = bookUrl,
-                                    kind = io.github.marckuku.listentime.core.book.narration.SegmentKind.Dialogue,
-                                    speaker = character.name,
-                                )
-                            }
-                            val voiceSummary = when {
-                                character.pinnedVoice != null -> stringResource(
-                                    Res.string.ai_cast_voice_locked,
-                                    character.pinnedVoice!!.label.ifBlank { character.pinnedVoice!!.systemVoiceName },
-                                )
-                                resolvedVoice != null -> resolvedVoice.label.ifBlank { resolvedVoice.systemVoiceName }
-                                else -> stringResource(Res.string.ai_voice_follow_default)
-                            }
-                            val dotColor = when (character.gender) {
-                                RoleGender.Male -> palette.bookFg
-                                RoleGender.Female -> palette.musicFg
-                                RoleGender.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.cardSurface,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
+                if (otherMains.isNotEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.ai_cast_main_section, otherMains.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                        otherMains.forEachIndexed { idx, ch ->
+                            CharacterRow(ch, idx, otherMains.size)
+                        }
+                    }
+                }
+                if (otherExtras.isNotEmpty()) {
+                    val extraModeLabel = stringResource(
+                        if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                            Res.string.ai_voice_extra_unified_short
+                        } else {
+                            Res.string.ai_voice_extra_split_short
+                        },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.cardSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .sharedQuietClickable(role = Role.Button) { extrasExpanded = !extrasExpanded }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.ai_cast_extra_section, otherExtras.size, extraModeLabel),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (extrasExpanded) SharedIcons.Filled.KeyboardArrowUp else SharedIcons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    if (extrasExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            otherExtras.chunked(2).forEach { pair ->
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .sharedQuietClickable { pinningChar = character }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(dotColor),
-                                    )
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    pair.forEach { ch ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = palette.cardSurface,
+                                            modifier = Modifier.weight(1f).height(42.dp),
                                         ) {
-                                            Text(
-                                                text = character.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (character.name in chapterSpeakers) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(Res.string.ai_cast_filter_chapter),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                                    )
-                                                }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .sharedQuietClickable(role = Role.Button) { pinningCharName = ch.name }
+                                                    .padding(horizontal = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = ch.name,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                CastGenderBadges(gender = ch.gender, isExtra = false)
                                             }
                                         }
-                                        Text(
-                                            text = voiceSummary,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
-                                    if (resolvedVoice != null) {
-                                        IconButton(
-                                            onClick = {
-                                                previewError = null
-                                                narration.previewVoiceRef(resolvedVoice, sampleText) { err ->
-                                                    previewError = "$previewFailedPrefix · $err" // ui-text: data
-                                                }
-                                            },
-                                            modifier = Modifier.size(30.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = SharedIcons.Filled.PlayArrow,
-                                                contentDescription = stringResource(Res.string.book_tts_preview),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                    }
-                                    SharedSettingsPillButton(
-                                        label = stringResource(
-                                            if (character.tier == RoleTier.Main) Res.string.ai_cast_mark_extra else Res.string.ai_cast_filter_main,
-                                        ),
-                                        neutral = true,
-                                        onClick = {
-                                            val nextTier = if (character.tier == RoleTier.Main) RoleTier.Extra else RoleTier.Main
-                                            graph.books.setCharacterTier(bookUrl, bookName, character.name, nextTier)
-                                            narration.refreshMultiRoleBindings(requeue = true)
-                                        },
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            graph.books.removeCharacter(bookUrl, character.name)
-                                            narration.refreshMultiRoleBindings(requeue = true)
-                                        },
-                                        modifier = Modifier.size(28.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = SharedIcons.Outlined.Delete,
-                                            contentDescription = stringResource(Res.string.purify_delete),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_close),
-                primary = true,
-                onClick = {
-                    narration.stopPreview()
-                    onDismiss()
-                },
-            )
-        },
-    )
+        }
+    }
 
-    pinningChar?.let { target ->
-        SharedVoiceSlotPickerDialog(
-            title = target.name,
-            multiSelect = false,
-            initialSingle = target.pinnedVoice,
-            voices = voices,
-            httpSources = httpSources,
-            narration = narration,
-            onSaveSingle = { picked ->
-                graph.books.pinCharacterVoice(bookUrl, bookName, target.name, picked)
-                narration.refreshMultiRoleBindings(requeue = true)
-                pinningChar = null
-            },
-            onDismiss = { pinningChar = null },
-        )
+    pinningCharName?.let { targetName ->
+        val target = characters.firstOrNull { it.name == targetName }
+        if (target != null) {
+            val isExtra = target.tier == RoleTier.Extra
+            SharedVoiceSlotPickerDialog(
+                title = target.name,
+                multiSelect = false,
+                initialSingle = target.pinnedVoice,
+                voices = voices,
+                httpSources = httpSources,
+                narration = narration,
+                headerContent = {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.cardSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .sharedQuietClickable(role = Role.Switch) {
+                                    val nextTier = if (isExtra) RoleTier.Main else RoleTier.Extra
+                                    graph.books.setCharacterTier(bookUrl, bookName, target.name, nextTier)
+                                    narration.refreshMultiRoleBindings(requeue = true)
+                                    if (!isExtra) pinningCharName = null
+                                }
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.ai_cast_mark_extra),
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SharedXmSwitch(checked = isExtra, onCheckedChange = null)
+                        }
+                    }
+                },
+                onSaveSingle = { picked ->
+                    graph.books.pinCharacterVoice(bookUrl, bookName, target.name, picked)
+                    narration.refreshMultiRoleBindings(requeue = true)
+                    pinningCharName = null
+                },
+                onDismiss = { pinningCharName = null },
+            )
+        }
     }
 }
 
 /**
- * Click any dialogue speaker chip in narration text to reassign its speaker and save as manual override.
+ * 1:1 Click any dialogue speaker chip in narration text to reassign its speaker and save as manual override
+ * (matches Android `ReassignSpeakerSheet`).
  */
 @Composable
 fun SharedReassignSpeakerDialog(
@@ -1136,83 +1618,159 @@ fun SharedReassignSpeakerDialog(
     currentSpeaker: String,
     onDismiss: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
     val casts by graph.books.casts.collectAsState()
+    val readState by narration.state.collectAsState()
     val bookKey = remember(bookUrl) { graph.books.bookKeyFor(bookUrl) }
     val characters = (casts[bookKey] ?: casts[bookUrl])?.characters.orEmpty()
+    val chapterSpeakers = remember(readState.paragraphSpeakers) {
+        readState.paragraphSpeakers.values.asSequence().flatten().map { it.speaker }.toSet()
+    }
     var query by remember { mutableStateOf("") }
-    val filtered = remember(characters, query) {
+    val sysDefaultLabel = stringResource(Res.string.book_tts_system_default)
+    val followDefaultLabel = stringResource(Res.string.ai_voice_follow_default)
+
+    val filtered = remember(characters, query, currentSpeaker, chapterSpeakers) {
         val q = query.trim()
-        if (q.isEmpty()) characters else characters.filter { c ->
+        val matched = if (q.isEmpty()) characters else characters.filter { c ->
             c.name.contains(q, ignoreCase = true) || c.aliases.any { it.contains(q, ignoreCase = true) }
         }
+        matched.sortedWith(
+            compareByDescending<BookCharacter> { it.name == currentSpeaker }
+                .thenByDescending { it.name in chapterSpeakers }
+                .thenBy { if (it.tier == RoleTier.Main) 0 else 1 },
+        )
     }
 
     XmAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.ai_cast_reassign_title)) },
+        title = null,
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SharedXmTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = stringResource(Res.string.ai_cast_reassign_placeholder),
-                    leadingIcon = SharedIcons.Outlined.Search,
-                    size = SharedFieldSize.Compact,
-                    imeAction = ImeAction.Done,
-                    onImeAction = {
-                        val clean = query.trim()
-                        if (clean.isNotEmpty()) {
-                            narration.reassignUtteranceSpeaker(utteranceIndex, clean)
-                            onDismiss()
-                        }
-                    },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    filtered.forEach { ch ->
-                        val selected = ch.name == currentSpeaker
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .sharedQuietClickable {
-                                    narration.reassignUtteranceSpeaker(utteranceIndex, ch.name)
-                                    onDismiss()
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = ch.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
+                    Text(
+                        text = stringResource(Res.string.ai_cast_reassign_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TtsCircleIconButton(
+                        icon = SharedIcons.Outlined.Close,
+                        contentDescription = stringResource(Res.string.action_close),
+                        onClick = onDismiss,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SharedXmTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(Res.string.ai_cast_reassign_placeholder),
+                        leadingIcon = SharedIcons.Outlined.Search,
+                        size = SharedFieldSize.Compact,
+                        imeAction = ImeAction.Done,
+                        onImeAction = {
+                            val clean = query.trim()
+                            if (clean.isNotEmpty()) {
+                                narration.reassignUtteranceSpeaker(utteranceIndex, clean)
+                                onDismiss()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SharedInlineActionButton(
+                        label = stringResource(Res.string.action_confirm),
+                        primary = true,
+                        enabled = query.isNotBlank(),
+                        size = SharedFieldSize.Compact,
+                        onClick = {
+                            val clean = query.trim()
+                            if (clean.isNotEmpty()) {
+                                narration.reassignUtteranceSpeaker(utteranceIndex, clean)
+                                onDismiss()
+                            }
+                        },
+                    )
+                }
+
+                if (filtered.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                    ) {
+                        filtered.forEachIndexed { idx, ch ->
+                            val selected = ch.name == currentSpeaker
+                            val resolved = remember(ch) {
+                                ch.pinnedVoice ?: graph.books.resolveVoiceForUtterance(
+                                    bookUrl = bookUrl,
+                                    kind = SegmentKind.Dialogue,
+                                    speaker = ch.name,
                                 )
-                                if (selected) {
-                                    Icon(
-                                        SharedIcons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                            }
+                            val voiceLabel = resolved?.let { voiceRefLabel(it, sysDefaultLabel, followDefaultLabel) }
+                                ?: followDefaultLabel
+                            Surface(
+                                shape = sharedSplicedItemShape(idx, filtered.size),
+                                color = palette.cardSurface,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .sharedQuietClickable {
+                                            narration.reassignUtteranceSpeaker(utteranceIndex, ch.name)
+                                            onDismiss()
+                                        }
+                                        .heightIn(min = 52.dp)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = ch.name,
+                                                fontSize = 14.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) scheme.primary else scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            CastGenderBadges(gender = ch.gender, isExtra = ch.tier == RoleTier.Extra)
+                                        }
+                                        Text(
+                                            text = voiceLabel,
+                                            fontSize = 12.sp,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            SharedIcons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = scheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1220,32 +1778,17 @@ fun SharedReassignSpeakerDialog(
                 }
             }
         },
-        dismissButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_cancel),
-                onClick = onDismiss,
-            )
-        },
-        confirmButton = {
-            if (query.isNotBlank()) {
-                SharedSettingsPillButton(
-                    label = stringResource(Res.string.action_confirm),
-                    primary = true,
-                    onClick = {
-                        narration.reassignUtteranceSpeaker(utteranceIndex, query.trim())
-                        onDismiss()
-                    },
-                )
-            }
-        },
+        confirmButton = {},
     )
 }
 
 /**
- * Unified Voice & Multi-Role Manager dialog accessible directly from [SharedNarrationPlayerOverlay]
- * and [SharedBookReaderScreen] (1:1 parity with Android `BookTtsManagerSheet`).
+ * 1:1 Unified Voice & Multi-Role Manager dialog matching Android `BookTtsManagerSheet`:
+ * - Top mode switch (`单音色` / `多角色配音`) with AI unconfigured guard;
+ * - In-place horizontal sliding transitions (`AnimatedContent`) across `ModeHome` ↔ `CastManager` ↔ `SourceLibrary`;
+ * - Spliced M3E cards, `TtsRadioDot` selection indicators, compact cast preview chips, and source library access.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SharedBookTtsManagerDialog(
     graph: AppGraph,
@@ -1253,7 +1796,12 @@ fun SharedBookTtsManagerDialog(
     onOpenAiSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
+    val animate = rememberPlatformAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val scope = rememberCoroutineScope()
+
     val settings by graph.books.readerSettings.collectAsState()
     val httpSources by graph.books.httpTtsSources.collectAsState()
     val configVersion by graph.books.httpTtsConfigVersion.collectAsState()
@@ -1269,13 +1817,26 @@ fun SharedBookTtsManagerDialog(
     val castChars = remember(casts, bookKey, bookUrl) {
         (casts[bookKey] ?: casts[bookUrl])?.characters.orEmpty()
     }
+    val chapterSpeakerNames = remember(narrationState.paragraphSpeakers) {
+        narrationState.paragraphSpeakers.values.asSequence().flatten().map { it.speaker }.toCollection(LinkedHashSet())
+    }
+    val previewCharacters = remember(castChars, chapterSpeakerNames) {
+        castChars.sortedWith(
+            compareByDescending<BookCharacter> { it.name in chapterSpeakerNames }
+                .thenBy { if (it.tier == RoleTier.Main) 0 else 1 },
+        ).take(CastPreviewChipLimit)
+    }
 
-    var modeTab by remember { mutableStateOf(if (aiConfig.isConfigured && aiConfig.multiRoleEnabled) 1 else 0) }
-    var singleEngineTab by remember { mutableStateOf(if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1) }
+    val multiRoleActive = aiConfig.isConfigured && aiConfig.multiRoleEnabled
+    val hasLinkedSources = remember(httpSources) { httpSources.any { it.hasImportUrl() } }
+    var view by rememberSaveable { mutableStateOf(TtsManagerView.ModeHome) }
+    var singleEngineTab by rememberSaveable {
+        mutableIntStateOf(if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1)
+    }
     var voiceQuery by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var refreshingLinked by remember { mutableStateOf(false) }
 
-    var showCastManager by remember { mutableStateOf(false) }
     var showAiRequiredDialog by remember { mutableStateOf(false) }
     var editingPoolSlot by remember { mutableStateOf<SharedVoicePoolSlot?>(null) }
     var loginConfigSource by remember { mutableStateOf<HttpTtsSource?>(null) }
@@ -1283,220 +1844,153 @@ fun SharedBookTtsManagerDialog(
 
     val sampleText = stringResource(Res.string.book_tts_preview_sample)
     val previewFailedPrefix = stringResource(Res.string.book_tts_preview_failed)
+    val sysDefaultLabel = stringResource(Res.string.book_tts_system_default)
     val followDefaultLabel = stringResource(Res.string.ai_voice_follow_default)
+    val unsetLabel = stringResource(Res.string.ai_field_unset)
+
+    val singleVoiceDisplay = remember(settings, httpSources, configVersion, sysDefaultLabel) {
+        if (settings.ttsEngineType == TtsEngineType.Http) {
+            val src = settings.ttsHttpSourceId?.let { id -> httpSources.firstOrNull { it.id == id } }
+            if (src != null) {
+                val sp = src.activeSpeaker()
+                if (sp != null) "${src.name} · ${sp.speakerName}" else src.name
+            } else {
+                settings.ttsSystemVoiceName.ifBlank { sysDefaultLabel }
+            }
+        } else {
+            settings.ttsSystemVoiceName.ifBlank { sysDefaultLabel }
+        }
+    }
+    val narratorLabel = voicePool.narrator?.let { voiceRefLabel(it, sysDefaultLabel, followDefaultLabel) }
+        ?: stringResource(Res.string.ai_voice_follow_single_with_name, singleVoiceDisplay)
 
     LaunchedEffect(Unit) { narration.refreshVoices() }
 
-    XmAlertDialog(
-        onDismissRequest = {
-            narration.stopPreview()
-            onDismiss()
-        },
-        title = { Text(stringResource(Res.string.book_tts_manage_engines)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 500.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                SharedSlidingSegments(
-                    labels = listOf(
-                        stringResource(Res.string.book_tts_mode_single),
-                        stringResource(Res.string.book_tts_mode_multi),
-                    ),
-                    selected = modeTab,
-                    onSelect = { idx ->
-                        modeTab = idx
-                        if (idx == 0 && aiConfig.multiRoleEnabled) {
-                            graph.aiSettings.update { it.copy(multiRoleEnabled = false) }
-                            narration.refreshMultiRoleBindings(requeue = true)
-                        } else if (idx == 1) {
-                            if (!aiConfig.isConfigured) {
-                                showAiRequiredDialog = true
-                            } else if (!aiConfig.multiRoleEnabled) {
-                                graph.aiSettings.update { it.copy(multiRoleEnabled = true) }
-                                narration.refreshMultiRoleBindings(requeue = true)
-                            }
-                        }
-                    },
-                )
+    fun refreshLinkedSources() {
+        if (refreshingLinked || !hasLinkedSources) return
+        scope.launch {
+            refreshingLinked = true
+            statusMsg = null
+            graph.books.refreshAllHttpTtsUrls().onSuccess {
+                narration.onHttpTtsConfigChanged()
+            }.onFailure { err ->
+                statusMsg = err.message
+            }
+            refreshingLinked = false
+        }
+    }
 
-                statusMsg?.let { msg ->
-                    Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
+    @Composable
+    fun SingleVoiceCatalogBody(libraryOnly: Boolean) {
+        val allowSelect = !libraryOnly && !multiRoleActive
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SharedSlidingSegments(
+                labels = listOf(
+                    stringResource(Res.string.book_tts_engine_http),
+                    stringResource(Res.string.book_tts_engine_system),
+                ),
+                selected = singleEngineTab,
+                onSelect = { singleEngineTab = it },
+            )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (modeTab == 0) {
-                        // Single voice mode: HTTP TTS vs System voice
-                        SharedSlidingSegments(
-                            labels = listOf(
-                                stringResource(Res.string.book_tts_engine_http),
-                                stringResource(Res.string.book_tts_engine_system),
-                            ),
-                            selected = singleEngineTab,
-                            onSelect = { singleEngineTab = it },
-                        )
+            statusMsg?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.labelSmall, color = scheme.error)
+            }
 
-                        if (singleEngineTab == 0) {
-                            if (httpSources.isEmpty()) {
-                                Text(
-                                    text = stringResource(Res.string.book_tts_http_empty),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                )
-                            } else {
-                                httpSources.forEach { src ->
-                                    val selected = settings.ttsEngineType == TtsEngineType.Http && settings.ttsHttpSourceId == src.id
-                                    val activeSpeaker = remember(src, configVersion) { src.activeSpeaker() }
-                                    val activeEmotion = remember(src, configVersion) { src.activeEmotion() }
-                                    val previewKey = "http:${src.id}:"
-                                    val previewing = narrationState.previewing && narrationState.previewKey == previewKey
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else palette.cardSurface,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .sharedQuietClickable { narration.selectHttpTtsSource(src.id) },
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (selected) SharedIcons.Outlined.Check else SharedIcons.Outlined.RecordVoiceOver,
-                                                contentDescription = null,
-                                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp),
+            if (singleEngineTab == 0) {
+                if (httpSources.isEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.book_tts_http_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 10.dp),
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                        httpSources.forEachIndexed { idx, src ->
+                            val selected = allowSelect && settings.ttsEngineType == TtsEngineType.Http && settings.ttsHttpSourceId == src.id
+                            val activeSpeaker = remember(src, configVersion) { src.activeSpeaker() }
+                            val activeEmotion = remember(src, configVersion) { src.activeEmotion() }
+                            val previewKey = "http:${src.id}:"
+                            val previewing = narrationState.previewing && narrationState.previewKey == previewKey
+                            Surface(
+                                shape = sharedSplicedItemShape(idx, httpSources.size),
+                                color = palette.cardSurface,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (allowSelect) {
+                                                Modifier.sharedQuietClickable { narration.selectHttpTtsSource(src.id) }
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .heightIn(min = 56.dp)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (allowSelect) {
+                                        TtsRadioDot(selected)
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = src.name,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) scheme.primary else scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (activeSpeaker != null) {
+                                            val sub = buildString {
+                                                append(stringResource(Res.string.book_tts_http_speaker_summary, activeSpeaker.speakerName))
+                                                if (activeEmotion != null) {
+                                                    append(" · ") // ui-text: data
+                                                    append(activeEmotion.emotionName)
+                                                }
+                                            }
+                                            Text(
+                                                text = sub,
+                                                fontSize = 12.sp,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = src.name,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (activeSpeaker != null) {
-                                                    val sub = buildString {
-                                                        append(stringResource(Res.string.book_tts_http_speaker_summary, activeSpeaker.speakerName))
-                                                        if (activeEmotion != null) {
-                                                            append(" · ") // ui-text: data
-                                                            append(activeEmotion.emotionName)
-                                                        }
-                                                    }
-                                                    Text(
-                                                        text = sub,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                            }
-                                            if (src.hasSpeakers() || src.emotions.isNotEmpty()) {
-                                                SharedSettingsPillButton(
-                                                    label = stringResource(Res.string.book_tts_http_pick_speaker),
-                                                    neutral = true,
-                                                    onClick = { speakerPickerSource = src },
-                                                )
-                                            }
-                                            if (src.hasLoginConfig()) {
-                                                IconButton(
-                                                    onClick = { loginConfigSource = src },
-                                                    modifier = Modifier.size(30.dp),
-                                                ) {
-                                                    Icon(
-                                                        SharedIcons.Outlined.Tune,
-                                                        contentDescription = stringResource(Res.string.book_tts_http_config),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(17.dp),
-                                                    )
-                                                }
-                                            }
-                                            IconButton(
-                                                onClick = {
-                                                    statusMsg = null
-                                                    narration.previewHttpTts(src, sampleText) { err ->
-                                                        statusMsg = "$previewFailedPrefix · $err" // ui-text: data
-                                                    }
-                                                },
-                                                modifier = Modifier.size(30.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                                    contentDescription = stringResource(
-                                                        if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview,
-                                                    ),
-                                                    tint = if (previewing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(17.dp),
-                                                )
-                                            }
                                         }
                                     }
-                                }
-                            }
-                        } else {
-                            if (voices.size > 6) {
-                                SharedXmTextField(
-                                    value = voiceQuery,
-                                    onValueChange = { voiceQuery = it },
-                                    placeholder = stringResource(Res.string.book_tts_search_voice),
-                                    leadingIcon = SharedIcons.Outlined.Search,
-                                    size = SharedFieldSize.Compact,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            val filteredVoices = remember(voices, voiceQuery) {
-                                val q = voiceQuery.trim()
-                                if (q.isEmpty()) voices else voices.filter {
-                                    it.displayName.contains(q, ignoreCase = true) ||
-                                        it.localeTag.contains(q, ignoreCase = true)
-                                }
-                            }
-                            val defaultSelected = settings.ttsEngineType == TtsEngineType.System && settings.ttsSystemVoiceName.isBlank()
-                            QuickSystemVoiceRow(
-                                title = stringResource(Res.string.book_tts_system_default),
-                                subtitle = null,
-                                selected = defaultSelected,
-                                previewing = narrationState.previewing && narrationState.previewKey == "sys:",
-                                onSelect = { narration.selectSystemVoice("") },
-                                onPreview = {
-                                    statusMsg = null
-                                    narration.previewSystemVoice("", sampleText) { err ->
-                                        statusMsg = "$previewFailedPrefix · $err" // ui-text: data
+                                    if (src.hasSpeakers() || src.emotions.isNotEmpty()) {
+                                        SharedSettingsPillButton(
+                                            label = stringResource(Res.string.book_tts_http_pick_speaker),
+                                            neutral = true,
+                                            onClick = { speakerPickerSource = src },
+                                        )
                                     }
-                                },
-                            )
-                            if (filteredVoices.isEmpty()) {
-                                Text(
-                                    text = stringResource(
-                                        if (voices.isEmpty()) Res.string.book_tts_system_voice_empty else Res.string.book_tts_http_search_empty,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                filteredVoices.take(40).forEach { voice ->
-                                    val selected = settings.ttsEngineType == TtsEngineType.System && settings.ttsSystemVoiceName == voice.name
-                                    QuickSystemVoiceRow(
-                                        title = voice.displayName,
-                                        subtitle = voice.localeTag.takeIf { it.isNotBlank() },
-                                        selected = selected,
-                                        previewing = narrationState.previewing && narrationState.previewKey == "sys:${voice.name}",
-                                        onSelect = { narration.selectSystemVoice(voice.name) },
-                                        onPreview = {
+                                    if (src.hasLoginConfig()) {
+                                        TtsCircleIconButton(
+                                            icon = SharedIcons.Outlined.Tune,
+                                            contentDescription = stringResource(Res.string.book_tts_http_config),
+                                            onClick = { loginConfigSource = src },
+                                        )
+                                    }
+                                    TtsCircleIconButton(
+                                        icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                                        contentDescription = stringResource(
+                                            if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview,
+                                        ),
+                                        contentColor = if (previewing) scheme.primary else scheme.onSurfaceVariant,
+                                        onClick = {
                                             statusMsg = null
-                                            narration.previewSystemVoice(voice.name, sampleText) { err ->
+                                            narration.previewHttpTts(src, sampleText) { err ->
                                                 statusMsg = "$previewFailedPrefix · $err" // ui-text: data
                                             }
                                         },
@@ -1504,195 +1998,500 @@ fun SharedBookTtsManagerDialog(
                                 }
                             }
                         }
+                    }
+                }
+            } else {
+                if (voices.size > 6) {
+                    SharedXmTextField(
+                        value = voiceQuery,
+                        onValueChange = { voiceQuery = it },
+                        placeholder = stringResource(Res.string.book_tts_search_voice),
+                        leadingIcon = SharedIcons.Outlined.Search,
+                        size = SharedFieldSize.Compact,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val filteredVoices = remember(voices, voiceQuery) {
+                    val q = voiceQuery.trim()
+                    if (q.isEmpty()) voices else voices.filter {
+                        it.displayName.contains(q, ignoreCase = true) ||
+                            it.localeTag.contains(q, ignoreCase = true)
+                    }
+                }
+                val defaultSelected = allowSelect && settings.ttsEngineType == TtsEngineType.System && settings.ttsSystemVoiceName.isBlank()
+                val shownVoices = filteredVoices.take(40)
+                val totalSystemRows = 1 + shownVoices.size
+                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    QuickSystemVoiceRow(
+                        shape = sharedSplicedItemShape(0, totalSystemRows),
+                        title = stringResource(Res.string.book_tts_system_default),
+                        subtitle = null,
+                        showRadio = allowSelect,
+                        selected = defaultSelected,
+                        previewing = narrationState.previewing && narrationState.previewKey == "sys:",
+                        onSelect = { if (allowSelect) narration.selectSystemVoice("") },
+                        onPreview = {
+                            statusMsg = null
+                            narration.previewSystemVoice("", sampleText) { err ->
+                                statusMsg = "$previewFailedPrefix · $err" // ui-text: data
+                            }
+                        },
+                    )
+                    shownVoices.forEachIndexed { idx, voice ->
+                        val selected = allowSelect && settings.ttsEngineType == TtsEngineType.System && settings.ttsSystemVoiceName == voice.name
+                        QuickSystemVoiceRow(
+                            shape = sharedSplicedItemShape(idx + 1, totalSystemRows),
+                            title = voice.displayName,
+                            subtitle = voice.localeTag.takeIf { it.isNotBlank() },
+                            showRadio = allowSelect,
+                            selected = selected,
+                            previewing = narrationState.previewing && narrationState.previewKey == "sys:${voice.name}",
+                            onSelect = { if (allowSelect) narration.selectSystemVoice(voice.name) },
+                            onPreview = {
+                                statusMsg = null
+                                narration.previewSystemVoice(voice.name, sampleText) { err ->
+                                    statusMsg = "$previewFailedPrefix · $err" // ui-text: data
+                                }
+                            },
+                        )
+                    }
+                }
+                if (filteredVoices.isEmpty() && voices.isNotEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.book_tts_http_search_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                } else if (voices.isEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.book_tts_system_voice_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    XmAlertDialog(
+        onDismissRequest = {
+            narration.stopPreview()
+            onDismiss()
+        },
+        title = null,
+        text = {
+            AnimatedContent(
+                targetState = view,
+                modifier = Modifier.fillMaxWidth(),
+                transitionSpec = {
+                    if (!animate) {
+                        (EnterTransition.None togetherWith ExitTransition.None) using
+                            SizeTransform(clip = true) { _, _ -> snap() }
                     } else {
-                        // Multi-role mode: Cast summary + Global Voice Pool
-                        if (bookUrl.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = palette.cardSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .sharedQuietClickable { showCastManager = true },
+                        val forward = targetState != TtsManagerView.ModeHome
+                        val enter = slideInHorizontally(motion.defaultSpatialSpec()) { w ->
+                            if (forward) w / 3 else -w / 4
+                        } + fadeIn(motion.defaultEffectsSpec())
+                        val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { w ->
+                            if (forward) -w / 4 else w / 3
+                        } + fadeOut(motion.fastEffectsSpec())
+                        (enter togetherWith exit) using
+                            SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
+                    }
+                },
+                label = "sharedTtsManagerView",
+            ) { currentView ->
+                when (currentView) {
+                    TtsManagerView.CastManager -> {
+                        CastManagerContent(
+                            graph = graph,
+                            narration = narration,
+                            bookUrl = bookUrl,
+                            bookName = bookName,
+                            onBack = { view = TtsManagerView.ModeHome },
+                            onDismiss = {
+                                narration.stopPreview()
+                                onDismiss()
+                            },
+                        )
+                    }
+                    TtsManagerView.SourceLibrary -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.ai_cast_tab_roles),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (castChars.isNotEmpty()) {
-                                            Text(
-                                                text = castChars.size.toString(),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Icon(
-                                            SharedIcons.Outlined.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                TtsCircleIconButton(
+                                    icon = SharedIcons.Outlined.ArrowBack,
+                                    contentDescription = stringResource(Res.string.action_back),
+                                    size = 34.dp,
+                                    iconSize = 18.dp,
+                                    contentColor = scheme.onSurface,
+                                    onClick = { view = TtsManagerView.ModeHome },
+                                )
+                                Text(
+                                    text = stringResource(Res.string.book_tts_source_library),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (hasLinkedSources) {
+                                    TtsCircleIconButton(
+                                        icon = SharedIcons.Outlined.Refresh,
+                                        contentDescription = stringResource(Res.string.book_tts_http_refresh_all),
+                                        busy = refreshingLinked,
+                                        onClick = ::refreshLinkedSources,
+                                    )
+                                }
+                                TtsCircleIconButton(
+                                    icon = SharedIcons.Outlined.Close,
+                                    contentDescription = stringResource(Res.string.action_close),
+                                    onClick = {
+                                        narration.stopPreview()
+                                        onDismiss()
+                                    },
+                                )
+                            }
+                            SingleVoiceCatalogBody(libraryOnly = true)
+                        }
+                    }
+                    TtsManagerView.ModeHome -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // Header matching Android BookTtsManagerSheet
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.book_tts_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!multiRoleActive && singleEngineTab == 0 && hasLinkedSources) {
+                                    TtsCircleIconButton(
+                                        icon = SharedIcons.Outlined.Refresh,
+                                        contentDescription = stringResource(Res.string.book_tts_http_refresh_all),
+                                        busy = refreshingLinked,
+                                        onClick = ::refreshLinkedSources,
+                                    )
+                                } else if (multiRoleActive) {
+                                    TtsCircleIconButton(
+                                        icon = SharedIcons.Outlined.Tune,
+                                        contentDescription = stringResource(Res.string.book_tts_source_library),
+                                        onClick = { view = TtsManagerView.SourceLibrary },
+                                    )
+                                }
+                                TtsCircleIconButton(
+                                    icon = SharedIcons.Outlined.Close,
+                                    contentDescription = stringResource(Res.string.action_close),
+                                    onClick = {
+                                        narration.stopPreview()
+                                        onDismiss()
+                                    },
+                                )
+                            }
+
+                            SharedSlidingSegments(
+                                labels = listOf(
+                                    stringResource(Res.string.book_tts_mode_single),
+                                    stringResource(Res.string.book_tts_mode_multi),
+                                ),
+                                selected = if (multiRoleActive) 1 else 0,
+                                onSelect = { idx ->
+                                    val wantMulti = idx == 1
+                                    if (wantMulti && !aiConfig.isConfigured) {
+                                        showAiRequiredDialog = true
+                                    } else if (wantMulti != multiRoleActive) {
+                                        graph.aiSettings.update { it.copy(multiRoleEnabled = wantMulti) }
+                                        narration.refreshMultiRoleBindings(requeue = true)
                                     }
-                                    if (castChars.isEmpty()) {
-                                        Text(
-                                            text = stringResource(Res.string.ai_cast_empty),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    } else {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                },
+                            )
+
+                            if (!multiRoleActive) {
+                                SingleVoiceCatalogBody(libraryOnly = false)
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 440.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    // Compact cast summary card matching Android MultiRoleSheetTabContent
+                                    if (bookUrl.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = palette.cardSurface,
+                                            modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            castChars.take(8).forEach { c ->
-                                                Surface(
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = palette.softSurface,
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .sharedQuietClickable(role = Role.Button) {
+                                                        view = TtsManagerView.CastManager
+                                                    }
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    Text(
-                                                        text = c.name,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    SharedSettingsToneBadge(
+                                                        icon = SharedIcons.Outlined.Person,
+                                                        tone = SharedSettingsTone.Book,
                                                     )
+                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(Res.string.ai_cast_tab_roles),
+                                                                fontSize = 15.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = scheme.onSurface,
+                                                            )
+                                                            if (castChars.isNotEmpty()) {
+                                                                Text(
+                                                                    text = castChars.size.toString(),
+                                                                    style = MaterialTheme.typography.labelSmall.sharedTabular(),
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = scheme.onSurfaceVariant,
+                                                                    modifier = Modifier
+                                                                        .clip(CircleShape)
+                                                                        .background(palette.softSurface)
+                                                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (castChars.isEmpty()) {
+                                                            Text(
+                                                                text = stringResource(Res.string.ai_cast_empty),
+                                                                fontSize = 12.5.sp,
+                                                                color = scheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+                                                    }
+                                                    Icon(
+                                                        SharedIcons.Outlined.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = scheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
+                                                if (previewCharacters.isNotEmpty()) {
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        previewCharacters.forEach { c ->
+                                                            val dotColor = when (c.gender) {
+                                                                RoleGender.Male -> palette.bookFg
+                                                                RoleGender.Female -> palette.musicFg
+                                                                RoleGender.Unknown -> null
+                                                            }
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .height(28.dp)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(palette.softSurface)
+                                                                    .padding(horizontal = 9.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                            ) {
+                                                                if (dotColor != null) {
+                                                                    Box(
+                                                                        Modifier
+                                                                            .size(5.dp)
+                                                                            .clip(CircleShape)
+                                                                            .background(dotColor),
+                                                                    )
+                                                                }
+                                                                Text(
+                                                                    text = c.name,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = scheme.onSurface,
+                                                                    maxLines = 1,
+                                                                )
+                                                            }
+                                                        }
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .height(28.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(scheme.primaryContainer.copy(alpha = 0.72f))
+                                                                .padding(start = 9.dp, end = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = if (castChars.size > CastPreviewChipLimit) {
+                                                                    stringResource(Res.string.transcript_glossary_manage_all, castChars.size)
+                                                                } else {
+                                                                    stringResource(Res.string.transcript_glossary_manage)
+                                                                },
+                                                                style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = scheme.onPrimaryContainer,
+                                                            )
+                                                            Icon(
+                                                                SharedIcons.Outlined.ChevronRight,
+                                                                contentDescription = null,
+                                                                tint = scheme.onPrimaryContainer,
+                                                                modifier = Modifier.size(14.dp),
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.ai_voice_pool_short),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            SharedSettingsPillButton(
-                                label = stringResource(
-                                    if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                                        Res.string.ai_voice_extra_unified_short
-                                    } else {
-                                        Res.string.ai_voice_extra_split_short
-                                    },
-                                ),
-                                neutral = true,
-                                onClick = {
-                                    val next = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                                        ExtraVoiceMode.SplitByGender
-                                    } else {
-                                        ExtraVoiceMode.Unified
+                                    // Voice pool header + unified/split toggle
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = stringResource(Res.string.ai_voice_pool_short),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                        SharedSettingsPillButton(
+                                            label = stringResource(
+                                                if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                                                    Res.string.ai_voice_extra_unified_short
+                                                } else {
+                                                    Res.string.ai_voice_extra_split_short
+                                                },
+                                            ),
+                                            neutral = true,
+                                            onClick = {
+                                                val next = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                                                    ExtraVoiceMode.SplitByGender
+                                                } else {
+                                                    ExtraVoiceMode.Unified
+                                                }
+                                                graph.books.updateVoicePool { it.copy(extraVoiceMode = next) }
+                                                narration.refreshMultiRoleBindings(requeue = true)
+                                            },
+                                        )
                                     }
-                                    graph.books.updateVoicePool { it.copy(extraVoiceMode = next) }
-                                    narration.refreshMultiRoleBindings(requeue = true)
-                                },
-                            )
-                        }
 
-                        val totalRows = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) 4 else 5
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            SharedSplicedSettingsRow(
-                                shape = sharedSplicedItemShape(0, totalRows),
-                                icon = SharedIcons.Outlined.GraphicEq,
-                                tone = SharedSettingsTone.Listen,
-                                title = stringResource(Res.string.ai_voice_slot_narrator),
-                                endValue = voicePool.narrator?.label?.ifBlank { voicePool.narrator?.systemVoiceName.orEmpty() }
-                                    ?: followDefaultLabel,
-                                showChevron = true,
-                                onClick = { editingPoolSlot = SharedVoicePoolSlot.Narrator },
-                            )
-                            SharedSplicedSettingsRow(
-                                shape = sharedSplicedItemShape(1, totalRows),
-                                icon = SharedIcons.Outlined.Person,
-                                tone = SharedSettingsTone.Book,
-                                title = stringResource(Res.string.ai_voice_slot_male_main),
-                                supporting = voicePool.maleMainVoices.joinToString(" / ") { it.label.ifBlank { it.systemVoiceName } }
-                                    .ifBlank { followDefaultLabel },
-                                showChevron = true,
-                                onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleMain },
-                            )
-                            SharedSplicedSettingsRow(
-                                shape = sharedSplicedItemShape(2, totalRows),
-                                icon = SharedIcons.Outlined.Person,
-                                tone = SharedSettingsTone.Music,
-                                title = stringResource(Res.string.ai_voice_slot_female_main),
-                                supporting = voicePool.femaleMainVoices.joinToString(" / ") { it.label.ifBlank { it.systemVoiceName } }
-                                    .ifBlank { followDefaultLabel },
-                                showChevron = true,
-                                onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleMain },
-                            )
-                            if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                                SharedSplicedSettingsRow(
-                                    shape = sharedSplicedItemShape(3, totalRows),
-                                    icon = SharedIcons.Outlined.RecordVoiceOver,
-                                    tone = SharedSettingsTone.Neutral,
-                                    title = stringResource(Res.string.ai_voice_slot_unified_extra),
-                                    endValue = voicePool.unifiedExtraVoice?.label?.ifBlank { voicePool.unifiedExtraVoice?.systemVoiceName.orEmpty() }
-                                        ?: followDefaultLabel,
-                                    showChevron = true,
-                                    onClick = { editingPoolSlot = SharedVoicePoolSlot.UnifiedExtra },
-                                )
-                            } else {
-                                SharedSplicedSettingsRow(
-                                    shape = sharedSplicedItemShape(3, totalRows),
-                                    icon = SharedIcons.Outlined.Person,
-                                    tone = SharedSettingsTone.Neutral,
-                                    title = stringResource(Res.string.ai_voice_slot_male_extra),
-                                    endValue = voicePool.maleExtraVoice?.label?.ifBlank { voicePool.maleExtraVoice?.systemVoiceName.orEmpty() }
-                                        ?: followDefaultLabel,
-                                    showChevron = true,
-                                    onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleExtra },
-                                )
-                                SharedSplicedSettingsRow(
-                                    shape = sharedSplicedItemShape(4, totalRows),
-                                    icon = SharedIcons.Outlined.Person,
-                                    tone = SharedSettingsTone.Neutral,
-                                    title = stringResource(Res.string.ai_voice_slot_female_extra),
-                                    endValue = voicePool.femaleExtraVoice?.label?.ifBlank { voicePool.femaleExtraVoice?.systemVoiceName.orEmpty() }
-                                        ?: followDefaultLabel,
-                                    showChevron = true,
-                                    onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleExtra },
-                                )
+                                    val totalRows = if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) 4 else 5
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                        SharedSplicedSettingsRow(
+                                            shape = sharedSplicedItemShape(0, totalRows),
+                                            icon = SharedIcons.Outlined.GraphicEq,
+                                            tone = SharedSettingsTone.Listen,
+                                            title = stringResource(Res.string.ai_voice_slot_narrator),
+                                            supporting = narratorLabel,
+                                            showChevron = true,
+                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.Narrator },
+                                        )
+                                        SharedSplicedSettingsRow(
+                                            shape = sharedSplicedItemShape(1, totalRows),
+                                            icon = SharedIcons.Outlined.Person,
+                                            tone = SharedSettingsTone.Book,
+                                            title = stringResource(Res.string.ai_voice_slot_male_main),
+                                            supporting = if (voicePool.maleMainVoices.isEmpty()) unsetLabel
+                                            else voicePool.maleMainVoices.joinToString(" · ") { // ui-text: data
+                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                            },
+                                            showChevron = true,
+                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleMain },
+                                        )
+                                        SharedSplicedSettingsRow(
+                                            shape = sharedSplicedItemShape(2, totalRows),
+                                            icon = SharedIcons.Outlined.Person,
+                                            tone = SharedSettingsTone.Amber,
+                                            title = stringResource(Res.string.ai_voice_slot_female_main),
+                                            supporting = if (voicePool.femaleMainVoices.isEmpty()) unsetLabel
+                                            else voicePool.femaleMainVoices.joinToString(" · ") { // ui-text: data
+                                                voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                            },
+                                            showChevron = true,
+                                            onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleMain },
+                                        )
+                                        if (voicePool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                                            SharedSplicedSettingsRow(
+                                                shape = sharedSplicedItemShape(3, totalRows),
+                                                icon = SharedIcons.Outlined.RecordVoiceOver,
+                                                tone = SharedSettingsTone.Neutral,
+                                                title = stringResource(Res.string.ai_voice_slot_unified_extra),
+                                                supporting = voicePool.unifiedExtraVoice?.let {
+                                                    voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                                } ?: narratorLabel,
+                                                showChevron = true,
+                                                onClick = { editingPoolSlot = SharedVoicePoolSlot.UnifiedExtra },
+                                            )
+                                        } else {
+                                            SharedSplicedSettingsRow(
+                                                shape = sharedSplicedItemShape(3, totalRows),
+                                                icon = SharedIcons.Outlined.Person,
+                                                tone = SharedSettingsTone.Neutral,
+                                                title = stringResource(Res.string.ai_voice_slot_male_extra),
+                                                supporting = voicePool.maleExtraVoice?.let {
+                                                    voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                                } ?: narratorLabel,
+                                                showChevron = true,
+                                                onClick = { editingPoolSlot = SharedVoicePoolSlot.MaleExtra },
+                                            )
+                                            SharedSplicedSettingsRow(
+                                                shape = sharedSplicedItemShape(4, totalRows),
+                                                icon = SharedIcons.Outlined.Person,
+                                                tone = SharedSettingsTone.Neutral,
+                                                title = stringResource(Res.string.ai_voice_slot_female_extra),
+                                                supporting = voicePool.femaleExtraVoice?.let {
+                                                    voiceRefLabel(it, sysDefaultLabel, followDefaultLabel)
+                                                } ?: narratorLabel,
+                                                showChevron = true,
+                                                onClick = { editingPoolSlot = SharedVoicePoolSlot.FemaleExtra },
+                                            )
+                                        }
+                                    }
+
+                                    // Voice source library entry matching Android MultiRoleSheetTabContent
+                                    SharedSplicedSettingsRow(
+                                        shape = sharedSplicedItemShape(0, 1),
+                                        icon = SharedIcons.Outlined.Tune,
+                                        tone = SharedSettingsTone.Neutral,
+                                        title = stringResource(Res.string.book_tts_source_library),
+                                        supporting = if (httpSources.isEmpty()) {
+                                            stringResource(Res.string.book_tts_source_library_empty_summary)
+                                        } else {
+                                            stringResource(Res.string.book_tts_source_library_summary, httpSources.size)
+                                        },
+                                        showChevron = true,
+                                        onClick = { view = TtsManagerView.SourceLibrary },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = {
-            SharedSettingsPillButton(
-                label = stringResource(Res.string.action_close),
-                primary = true,
-                onClick = {
-                    narration.stopPreview()
-                    onDismiss()
-                },
-            )
-        },
+        confirmButton = {},
     )
-
-    if (showCastManager && bookUrl.isNotBlank()) {
-        SharedBookCastManagerDialog(
-            graph = graph,
-            narration = narration,
-            bookUrl = bookUrl,
-            bookName = bookName,
-            onDismiss = { showCastManager = false },
-        )
-    }
 
     if (showAiRequiredDialog) {
         XmAlertDialog(
@@ -1709,6 +2508,7 @@ fun SharedBookTtsManagerDialog(
             dismissButton = {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.action_cancel),
+                    neutral = true,
                     onClick = { showAiRequiredDialog = false },
                 )
             },
@@ -1824,6 +2624,8 @@ private fun SharedQuickSpeakerEmotionDialog(
     onSelectEmotion: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSharedSettingsPalette()
     val activeSpeaker = remember(source, configVersion) { source.activeSpeaker() }
     val activeEmotion = remember(source, configVersion) { source.activeEmotion() }
     val narrationState by narration.state.collectAsState()
@@ -1846,7 +2648,7 @@ private fun SharedQuickSpeakerEmotionDialog(
             narration.stopPreview()
             onDismiss()
         },
-        title = { Text(source.name) },
+        title = { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(
                 modifier = Modifier
@@ -1859,19 +2661,19 @@ private fun SharedQuickSpeakerEmotionDialog(
                     Text(
                         text = stringResource(Res.string.book_tts_http_emotion_label),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SharedBrowseChip(
+                        TtsFilterChip(
                             label = stringResource(Res.string.book_tts_http_emotion_default),
                             selected = activeEmotion == null,
                             onClick = { onSelectEmotion(null) },
                         )
                         source.emotions.forEach { emo ->
-                            SharedBrowseChip(
+                            TtsFilterChip(
                                 label = emo.emotionName,
                                 selected = activeEmotion?.emotionTag == emo.emotionTag,
                                 onClick = { onSelectEmotion(emo.emotionTag) },
@@ -1890,17 +2692,17 @@ private fun SharedQuickSpeakerEmotionDialog(
                     )
                 }
                 if (groups.size > 1) {
-                    FlowRow(
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SharedBrowseChip(
+                        TtsFilterChip(
                             label = stringResource(Res.string.book_tts_http_speaker_all),
                             selected = selectedGroup == null,
                             onClick = { selectedGroup = null },
                         )
                         groups.forEach { grp ->
-                            SharedBrowseChip(
+                            TtsFilterChip(
                                 label = grp,
                                 selected = selectedGroup == grp,
                                 onClick = { selectedGroup = grp },
@@ -1912,44 +2714,42 @@ private fun SharedQuickSpeakerEmotionDialog(
                     val selected = activeSpeaker?.toneID == sp.toneID
                     val key = "http:${source.id}:${sp.toneID}"
                     val previewing = narrationState.previewing && narrationState.previewKey == key
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        else MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth().sharedQuietClickable { onSelectSpeaker(sp.toneID) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = sp.speakerName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
+                    val rowBg = animateSharedColor(
+                        if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
+                        "speakerRowBg",
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(rowBg)
+                            .sharedQuietSelectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelectSpeaker(sp.toneID) },
                             )
-                            IconButton(
-                                onClick = { narration.previewHttpTts(source, sampleText, speaker = sp, emotion = activeEmotion) },
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                                    contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
-                                    tint = if (previewing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    SharedIcons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TtsRadioDot(selected)
+                        Text(
+                            text = sp.speakerName,
+                            fontSize = 14.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) scheme.primary else scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TtsCircleIconButton(
+                            icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                            contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
+                            containerColor = if (selected) scheme.primaryContainer else palette.softSurface,
+                            contentColor = if (previewing || selected) scheme.primary else scheme.onSurfaceVariant,
+                            onClick = { narration.previewHttpTts(source, sampleText, speaker = sp, emotion = activeEmotion) },
+                        )
                     }
                 }
             }
@@ -1957,7 +2757,7 @@ private fun SharedQuickSpeakerEmotionDialog(
         confirmButton = {
             SharedSettingsPillButton(
                 label = stringResource(Res.string.action_close),
-                primary = true,
+                neutral = true,
                 onClick = {
                     narration.stopPreview()
                     onDismiss()
@@ -1969,55 +2769,59 @@ private fun SharedQuickSpeakerEmotionDialog(
 
 @Composable
 private fun QuickSystemVoiceRow(
+    shape: RoundedCornerShape,
     title: String,
     subtitle: String?,
+    showRadio: Boolean,
     selected: Boolean,
     previewing: Boolean,
     onSelect: () -> Unit,
     onPreview: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val palette = rememberSharedSettingsPalette()
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else palette.cardSurface,
-        modifier = Modifier.fillMaxWidth().sharedQuietClickable(onClick = onSelect),
+        shape = shape,
+        color = palette.cardSurface,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (showRadio) Modifier.sharedQuietClickable(onClick = onSelect) else Modifier)
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = if (selected) SharedIcons.Outlined.Check else SharedIcons.Outlined.VolumeUp,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
+            if (showRadio) {
+                TtsRadioDot(selected)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) scheme.primary else scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            IconButton(onClick = onPreview, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    imageVector = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
-                    contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
-                    tint = if (previewing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
+            TtsCircleIconButton(
+                icon = if (previewing) SharedIcons.Filled.Pause else SharedIcons.Filled.PlayArrow,
+                contentDescription = stringResource(if (previewing) Res.string.book_tts_stop else Res.string.book_tts_preview),
+                contentColor = if (previewing) scheme.primary else scheme.onSurfaceVariant,
+                onClick = onPreview,
+            )
         }
     }
 }
