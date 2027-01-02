@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,8 @@ import io.github.marckuku.listentime.core.ai.AiConfig
 import io.github.marckuku.listentime.core.ai.AiProviderType
 import io.github.marckuku.listentime.core.ai.AiThinkingOffMode
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -47,6 +50,8 @@ import io.github.marckuku.listentime.shared.generated.resources.ai_action_test
 import io.github.marckuku.listentime.shared.generated.resources.ai_api_key_optional
 import io.github.marckuku.listentime.shared.generated.resources.ai_api_key_placeholder
 import io.github.marckuku.listentime.shared.generated.resources.ai_api_key_title
+import io.github.marckuku.listentime.shared.generated.resources.ai_asr_auto_hint
+import io.github.marckuku.listentime.shared.generated.resources.ai_asr_auto_title
 import io.github.marckuku.listentime.shared.generated.resources.ai_base_url_label
 import io.github.marckuku.listentime.shared.generated.resources.ai_field_unset
 import io.github.marckuku.listentime.shared.generated.resources.ai_master_enable_hint
@@ -230,7 +235,7 @@ fun SharedAiSettingsPanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
             .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -349,6 +354,23 @@ fun SharedAiSettingsPanel(
             item { shape ->
                 SharedSplicedSettingsRow(
                     shape = shape,
+                    icon = SharedIcons.Outlined.Lyrics,
+                    tone = SharedSettingsTone.Listen,
+                    title = stringResource(Res.string.ai_asr_auto_title),
+                    supporting = stringResource(Res.string.ai_asr_auto_hint),
+                    checked = config.asrRefineAutoEnabled,
+                    onClick = { graph.aiSettings.update { it.copy(asrRefineAutoEnabled = !it.asrRefineAutoEnabled) } },
+                    trailing = {
+                        SharedXmSwitch(
+                            checked = config.asrRefineAutoEnabled,
+                            onCheckedChange = null,
+                        )
+                    },
+                )
+            }
+            item { shape ->
+                SharedSplicedSettingsRow(
+                    shape = shape,
                     icon = SharedIcons.Outlined.AutoAwesome,
                     tone = SharedSettingsTone.Book,
                     title = stringResource(Res.string.ai_purify_feature_title),
@@ -421,7 +443,7 @@ fun SharedAiSettingsPanel(
                 SharedXmTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    placeholder = "https://api.openai.com/v1", // ui-text: data
+                    placeholder = config.provider.exampleBaseUrl, // ui-text: data
                     imeAction = ImeAction.Done,
                     onImeAction = ::saveUrl,
                     modifier = Modifier.fillMaxWidth(),
@@ -568,8 +590,10 @@ fun SharedAiSettingsPanel(
                         )
                     }
                     if (filtered.isNotEmpty()) {
+                        val modelsListState = rememberLazyListState()
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                            state = modelsListState,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).xmVerticalScrollbar(modelsListState),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             items(filtered, key = { it }) { modelId ->

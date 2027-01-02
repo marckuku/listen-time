@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 
 /** Fade only the edges with more content. Keep artwork visible behind the player's text. */
 @Composable
@@ -26,11 +27,16 @@ internal fun Modifier.softScrollEdges(
 ): Modifier {
     val surface = MaterialTheme.colorScheme.surface
     val dock = if (overArtwork) 0.dp else LocalDockHeight.current
-    val layer = if (overArtwork) graphicsLayer {
+    val decorated = this.xmVerticalScrollbar(
+        state = state,
+        topPadding = 8.dp,
+        bottomPadding = if (overArtwork) 8.dp else dock + 8.dp,
+    )
+    val layer = if (overArtwork) decorated.graphicsLayer {
         compositingStrategy = if (state.canScrollBackward || state.canScrollForward) {
             CompositingStrategy.Offscreen
         } else CompositingStrategy.Auto
-    } else this
+    } else decorated
     return layer.drawWithCache {
         val depth = minOf(edge.toPx(), size.height * 0.12f)
         val bottomDepth = depth + minOf(dock.toPx(), size.height * 0.24f)

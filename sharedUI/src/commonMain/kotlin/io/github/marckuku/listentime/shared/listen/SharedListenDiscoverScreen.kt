@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AlbumSection
 import io.github.marckuku.listentime.core.model.AlbumStats
@@ -671,8 +673,10 @@ fun SharedListenDiscoverScreen(
                         }
                         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                             val sec = fullRankingSection
+                            val rankListState = rememberLazyListState()
                             LazyColumn(
-                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+                                state = rankListState,
+                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize().xmVerticalScrollbar(rankListState, bottomPadding = 108.dp),
                                 contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, bottom = 108.dp),
                             ) {
                                 itemsIndexed(sec?.albums.orEmpty(), key = { _, a -> a.id }) { idx, album ->
@@ -718,7 +722,10 @@ fun SharedListenDiscoverScreen(
                         }
                         else -> {
                             val columns = if (spec.widthDp >= 1160.dp) 5 else if (spec.isDualPane) 4 else 3
+                            val allAlbumsListState = rememberLazyListState()
                             LazyColumn(
+                                state = allAlbumsListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(allAlbumsListState, bottomPadding = 108.dp),
                                 contentPadding = PaddingValues(start = spec.pagePadding, end = spec.pagePadding, top = 8.dp, bottom = 108.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -887,7 +894,10 @@ fun SharedListenDiscoverScreen(
                                 emptyList()
                             }
 
+                            val discoverListState = rememberLazyListState()
                             LazyColumn(
+                                state = discoverListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(discoverListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
                                     end = spec.pagePadding,
@@ -895,7 +905,6 @@ fun SharedListenDiscoverScreen(
                                     bottom = 112.dp,
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(24.dp),
-                                modifier = Modifier.fillMaxSize(),
                             ) {
                                 if (featured != null) {
                                     item(key = "featured-${activePageId}-${channelState.tabId}") {
@@ -1088,7 +1097,10 @@ fun SharedListenDiscoverScreen(
                         }
                         else -> {
                             val columns = if (spec.widthDp >= 1160.dp) 5 else if (spec.isDualPane) 4 else 3
+                            val discoverListState = rememberLazyListState()
                             LazyColumn(
+                                state = discoverListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(discoverListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
                                     end = spec.pagePadding,
@@ -1192,8 +1204,10 @@ fun SharedListenDiscoverScreen(
                         else -> {
                             val cols = if (spec.widthDp >= 1120.dp) 4 else if (spec.isDualPane) 3 else 2
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                val catsListState = rememberLazyListState()
                                 LazyColumn(
-                                    modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
+                                    state = catsListState,
+                                    modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize().xmVerticalScrollbar(catsListState, bottomPadding = 112.dp),
                                     contentPadding = PaddingValues(
                                         start = spec.pagePadding,
                                         end = spec.pagePadding,
@@ -1391,8 +1405,10 @@ fun SharedListenDiscoverScreen(
                     else -> {
                         val activeTab = activeCat?.tabs?.firstOrNull { it.rankingId == selectedRankingId }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            val rankingsListState = rememberLazyListState()
                             LazyColumn(
-                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+                                state = rankingsListState,
+                                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize().xmVerticalScrollbar(rankingsListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
                                     end = spec.pagePadding,
@@ -1531,7 +1547,10 @@ fun SharedListenDiscoverScreen(
                                 )
                             }
                         } else {
+                            val listenSearchListState = rememberLazyListState()
                             LazyColumn(
+                                state = listenSearchListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listenSearchListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(bottom = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {

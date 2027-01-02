@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.download.DownloadTask
 import io.github.marckuku.listentime.core.download.song
@@ -747,9 +749,11 @@ private fun DownloadsDoneTab(
         }
 
         if (filter == DoneKindFilter.Song) {
+            val doneSongsState = rememberLazyListState()
             LazyColumn(
+                state = doneSongsState,
                 contentPadding = PaddingValues(bottom = bottomPadding),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(doneSongsState, bottomPadding = bottomPadding),
             ) {
                 if (!selecting && songs.isNotEmpty()) {
                     item(key = "play-all-songs") {
@@ -812,9 +816,11 @@ private fun DownloadsDoneTab(
                     (albums + songs.map(::DownloadedSongEntry)).sortedByDescending { it.createdAt }
                 }
             }
+            val doneAllState = rememberLazyListState()
             LazyColumn(
+                state = doneAllState,
                 contentPadding = PaddingValues(bottom = bottomPadding),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(doneAllState, bottomPadding = bottomPadding),
             ) {
                 for (entry in entries) {
                     when (entry) {
@@ -1208,9 +1214,11 @@ private fun DownloadsActiveTab(
         )
         return
     }
+    val activeListState = rememberLazyListState()
     LazyColumn(
+        state = activeListState,
         contentPadding = PaddingValues(bottom = bottomPadding),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(activeListState, bottomPadding = bottomPadding),
     ) {
         items(active, key = { it.taskId }) { task ->
             ActiveDownloadRow(

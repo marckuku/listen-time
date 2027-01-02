@@ -48,6 +48,7 @@ import io.github.marckuku.listentime.core.book.narration.RoleGender
 import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
@@ -248,7 +249,7 @@ internal fun SharedBookTtsSubPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
             .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1351,7 +1352,7 @@ private fun HttpTtsSpeakerPickerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (source.emotions.isNotEmpty()) {

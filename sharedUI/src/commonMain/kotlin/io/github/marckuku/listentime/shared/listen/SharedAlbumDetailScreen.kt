@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
@@ -578,7 +580,7 @@ fun SharedAlbumDetailScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
+                                .xmVerticalScroll(rememberScrollState())
                                 .padding(horizontal = spec.pagePadding, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -657,7 +659,7 @@ fun SharedAlbumDetailScreen(
                                         val blocks = remember(introHtml) { introHtml?.let(::parseSharedIntroBlocks).orEmpty() }
                                         LazyColumn(
                                             state = introListState,
-                                            modifier = Modifier.fillMaxSize(),
+                                            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(introListState, bottomPadding = 96.dp),
                                             contentPadding = PaddingValues(top = 10.dp, bottom = 112.dp),
                                         ) {
                                             if (loaded.tags.isNotEmpty()) {
@@ -826,7 +828,7 @@ fun SharedAlbumDetailScreen(
 
                                                 LazyColumn(
                                                     state = searchListState,
-                                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                    modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(searchListState, bottomPadding = 96.dp),
                                                     contentPadding = PaddingValues(bottom = 112.dp),
                                                 ) {
                                                     when {
@@ -897,7 +899,7 @@ fun SharedAlbumDetailScreen(
 
                                                 LazyColumn(
                                                     state = episodesListState,
-                                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                    modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(episodesListState, bottomPadding = 96.dp),
                                                     contentPadding = PaddingValues(bottom = 112.dp),
                                                 ) {
                                                     when {
@@ -982,7 +984,7 @@ fun SharedAlbumDetailScreen(
 
                                         LazyColumn(
                                             state = reviewsListState,
-                                            modifier = Modifier.fillMaxSize(),
+                                            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(reviewsListState, bottomPadding = 96.dp),
                                             contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp),
                                         ) {
                                             item(key = "score-summary") {

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.media.BookmarkDraft
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
 import io.github.marckuku.listentime.core.media.BookmarkNoteLimit
@@ -1369,7 +1370,7 @@ fun SharedEpisodeCommentsPanel(
             }
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
@@ -1990,7 +1991,7 @@ fun SharedMusicCommentsPanel(
             }
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(comments, key = { idx, c -> "${c.id ?: idx}-${c.nickName}" }) { idx, c ->

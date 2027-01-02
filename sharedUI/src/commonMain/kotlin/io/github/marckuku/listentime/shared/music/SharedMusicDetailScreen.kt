@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +45,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.media.SheetImportSource
 import io.github.marckuku.listentime.core.model.MusicAlbum
@@ -261,7 +264,7 @@ fun SharedMusicDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .xmVerticalScroll(rememberScrollState())
                         .padding(horizontal = spec.pagePadding, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -375,7 +378,12 @@ fun SharedMusicDetailScreen(
                                     Text(stringResource(Res.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
-                                LazyColumn(contentPadding = PaddingValues(bottom = 112.dp)) {
+                                val albumsListState = rememberLazyListState()
+                                LazyColumn(
+                                    state = albumsListState,
+                                    modifier = Modifier.fillMaxSize().xmVerticalScrollbar(albumsListState, bottomPadding = 112.dp),
+                                    contentPadding = PaddingValues(bottom = 112.dp),
+                                ) {
                                     items(albums, key = { "${it.platform}:${it.id}" }) { album ->
                                         Row(
                                             modifier = Modifier
@@ -424,7 +432,13 @@ fun SharedMusicDetailScreen(
                         songs.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(stringResource(Res.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        else -> LazyColumn(contentPadding = PaddingValues(bottom = 112.dp)) {
+                        else -> {
+                            val songsListState = rememberLazyListState()
+                            LazyColumn(
+                                state = songsListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(songsListState, bottomPadding = 112.dp),
+                                contentPadding = PaddingValues(bottom = 112.dp),
+                            ) {
                             itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->
                                 SharedSongRow(
                                     song = song,
@@ -450,6 +464,7 @@ fun SharedMusicDetailScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }

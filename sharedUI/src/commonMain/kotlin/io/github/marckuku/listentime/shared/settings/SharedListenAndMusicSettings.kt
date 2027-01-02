@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.media.HistoryUploadFeedback
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.shared.AppGraph
@@ -215,8 +216,9 @@ fun SharedListenSettingsPanel(
                     primary.expired -> stringResource(Res.string.settings_ximalaya_expired_summary, primary.uid)
                     else -> {
                         val quotaText = primary.quota?.let { q ->
-                            val totalMinutes = (q.remainingSeconds.coerceAtLeast(0L)) / 60L
-                            if (totalMinutes <= 0L) {
+                            val remainingSec = q.remainingSeconds.coerceAtLeast(0L)
+                            val totalMinutes = remainingSec / 60L
+                            if (remainingSec in 1L..59L) {
                                 stringResource(Res.string.account_quota_less_minute)
                             } else {
                                 stringResource(
@@ -235,7 +237,7 @@ fun SharedListenSettingsPanel(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                     .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -471,7 +473,7 @@ fun SharedMusicSettingsPanel(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                     .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {

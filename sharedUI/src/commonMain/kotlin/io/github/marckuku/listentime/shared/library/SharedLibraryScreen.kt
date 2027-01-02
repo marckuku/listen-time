@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.media.BookmarkEntry
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
 import io.github.marckuku.listentime.core.media.ListenRecord
@@ -997,8 +999,10 @@ private fun LibraryIndexPane(
         compactContinueCards.map { it.kind }.distinct().size >= 2
     }
 
+    val indexListState = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = indexListState,
+        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(indexListState, bottomPadding = bottomInset),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1780,9 +1784,11 @@ private fun RecentStagePane(
             }
         }
 
+        val recentListState = rememberLazyListState()
         LazyColumn(
+            state = recentListState,
             contentPadding = PaddingValues(bottom = bottomInset),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(recentListState, bottomPadding = bottomInset),
         ) {
             items(filtered, key = { sharedListenRecordKey(it) }) { record ->
                 Column(Modifier.fillMaxWidth()) {
@@ -2213,9 +2219,11 @@ private fun BookmarksStagePane(
         if (bookmarks.isEmpty()) {
             LibraryEmptyCard(stringResource(Res.string.library_bookmarks_empty))
         } else {
+            val bmListState = rememberLazyListState()
             LazyColumn(
+                state = bmListState,
                 contentPadding = PaddingValues(bottom = bottomInset),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(bmListState, bottomPadding = bottomInset),
             ) {
                 items(bookmarks, key = { "${it.albumId}:${it.trackId}:${it.createdAtMs}:${it.positionMs}" }) { bm ->
                     Column(Modifier.fillMaxWidth()) {
@@ -2626,9 +2634,12 @@ private fun MusicSongCollectionPane(
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val showAlbumColumn = maxWidth >= 560.dp
+                val songsListState = rememberLazyListState()
+                val songsBottomInset = LocalSharedBottomInset.current
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                    modifier = Modifier.fillMaxSize(),
+                    state = songsListState,
+                    contentPadding = PaddingValues(bottom = songsBottomInset),
+                    modifier = Modifier.fillMaxSize().xmVerticalScrollbar(songsListState, bottomPadding = songsBottomInset),
                 ) {
                     itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->
                         val playing = currentSongKey != null && song.key == currentSongKey
@@ -2979,9 +2990,12 @@ private fun LibrarySearchResultsPane(
         return
     }
 
+    val libSearchState = rememberLazyListState()
+    val libSearchBottom = LocalSharedBottomInset.current
     LazyColumn(
-        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-        modifier = Modifier.fillMaxSize(),
+        state = libSearchState,
+        contentPadding = PaddingValues(bottom = libSearchBottom),
+        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(libSearchState, bottomPadding = libSearchBottom),
     ) {
         if (matchedEpisodes.isNotEmpty()) {
             item(key = "sr_ep_h") {

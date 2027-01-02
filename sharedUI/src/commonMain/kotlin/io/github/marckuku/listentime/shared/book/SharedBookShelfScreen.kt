@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
@@ -393,12 +396,15 @@ fun SharedBookShelfScreen(
                 spec.isDualPane -> GridCells.Adaptive(minSize = 128.dp)
                 else -> GridCells.Fixed(3)
             }
+            val gridState = rememberLazyGridState()
+            val bottomInset = LocalSharedBottomInset.current
             LazyVerticalGrid(
+                state = gridState,
                 columns = columns,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = bottomInset),
+                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(gridState, bottomPadding = bottomInset),
             ) {
                 items(visibleBooks, key = { it.bookUrl }) { book ->
                     val isPinned = book.bookUrl in pinnedUrls
@@ -429,9 +435,12 @@ fun SharedBookShelfScreen(
                 }
             }
         } else {
+            val listState = rememberLazyListState()
+            val bottomInset = LocalSharedBottomInset.current
             LazyColumn(
-                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(bottom = bottomInset),
+                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, bottomPadding = bottomInset),
             ) {
                 items(visibleBooks, key = { it.bookUrl }) { book ->
                     val isPinned = book.bookUrl in pinnedUrls

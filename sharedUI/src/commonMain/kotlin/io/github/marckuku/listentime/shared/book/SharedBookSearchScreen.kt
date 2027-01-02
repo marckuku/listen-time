@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.book.model.AggregatedSearchBook
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.ui.SharedMediaHairlineDivider
 import io.github.marckuku.listentime.shared.ui.SharedSearchFieldRow
@@ -191,9 +193,11 @@ fun SharedBookSearchScreen(
                     modifier = Modifier.padding(top = 18.dp),
                 )
             } else {
+                val resultsListState = rememberLazyListState()
                 LazyColumn(
+                    state = resultsListState,
                     contentPadding = PaddingValues(bottom = 84.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().xmVerticalScrollbar(resultsListState, bottomPadding = 84.dp),
                 ) {
                     items(results, key = { "${it.primary.origin}:${it.primary.bookUrl}" }) { item ->
                         BookSearchResultRow(

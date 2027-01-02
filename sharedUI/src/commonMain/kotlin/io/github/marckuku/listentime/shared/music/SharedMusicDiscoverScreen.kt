@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.data.KeyValueStore
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
@@ -838,7 +840,10 @@ fun SharedMusicDiscoverScreen(
                         }
                         else -> {
                             val cols = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                            val musicListState = rememberLazyListState()
                             LazyColumn(
+                                state = musicListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(musicListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
                                     end = spec.pagePadding,
@@ -915,7 +920,10 @@ fun SharedMusicDiscoverScreen(
                         }
                         else -> {
                             val cols = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                            val musicListState = rememberLazyListState()
                             LazyColumn(
+                                state = musicListState,
+                                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(musicListState, bottomPadding = 112.dp),
                                 contentPadding = PaddingValues(
                                     start = spec.pagePadding,
                                     end = spec.pagePadding,
@@ -1126,7 +1134,12 @@ fun SharedMusicDiscoverScreen(
                                 }
                                 else -> {
                                     val songsInResults = paged.items.filterIsInstance<MusicItem>()
-                                    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                                    val searchListState = rememberLazyListState()
+                                    LazyColumn(
+                                        state = searchListState,
+                                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(searchListState, bottomPadding = 96.dp),
+                                        contentPadding = PaddingValues(bottom = 96.dp),
+                                    ) {
                                         itemsIndexed(
                                             paged.items,
                                             key = { idx, item -> "${item.platform}:${item.id}:$idx" },

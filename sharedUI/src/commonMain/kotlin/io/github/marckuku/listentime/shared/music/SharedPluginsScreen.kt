@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.platform.monotonicMillis
 import io.github.marckuku.listentime.core.plugin.InstallFailure
 import io.github.marckuku.listentime.core.plugin.InstallProgress
@@ -411,7 +412,7 @@ fun SharedPluginsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
             .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

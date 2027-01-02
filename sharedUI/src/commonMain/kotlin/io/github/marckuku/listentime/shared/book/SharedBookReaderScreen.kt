@@ -128,6 +128,7 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.platform.currentTimeMillis
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
@@ -328,8 +329,6 @@ fun SharedBookReaderScreen(
     // Chrome & workspace panels
     var menusVisible by remember { mutableStateOf(false) }
     var topBarPinned by remember { mutableStateOf(false) }
-    var hoverTopEdge by remember { mutableStateOf(false) }
-    var hoverBottomEdge by remember { mutableStateOf(false) }
     var showTocDrawer by remember { mutableStateOf(false) }
     var tocPinned by remember { mutableStateOf(false) }
     var tocRequestedTab by remember { mutableIntStateOf(0) }
@@ -810,9 +809,8 @@ fun SharedBookReaderScreen(
             tocPinned = false
         }
         val showPinnedToc = isDesktopReader && showTocDrawer && tocPinned
-        val showTopChrome = menusVisible || topBarPinned || (isDesktopReader && hoverTopEdge) || panelMode != ReaderPanelMode.None
-        val showBottomScrubber = menusVisible || topBarPinned || panelMode != ReaderPanelMode.None ||
-            (isDesktopReader && hoverBottomEdge)
+        val showTopChrome = menusVisible || topBarPinned || panelMode != ReaderPanelMode.None
+        val showBottomScrubber = menusVisible || topBarPinned || panelMode != ReaderPanelMode.None
 
         // Main horizontal split: optional pinned left TOC sidebar + reading stage
         Row(modifier = Modifier.fillMaxSize()) {
@@ -868,27 +866,7 @@ fun SharedBookReaderScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .pointerInput(isDesktopReader) {
-                        if (!isDesktopReader) return@pointerInput
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                when (event.type) {
-                                    PointerEventType.Move -> {
-                                        val pos = event.changes.firstOrNull()?.position ?: continue
-                                        val h = size.height.toFloat().coerceAtLeast(1f)
-                                        hoverTopEdge = pos.y <= 46.dp.toPx()
-                                        hoverBottomEdge = pos.y >= h - 54.dp.toPx()
-                                    }
-                                    PointerEventType.Exit -> {
-                                        hoverTopEdge = false
-                                        hoverBottomEdge = false
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    .fillMaxHeight(),
             ) {
                 CompositionLocalProvider(LocalTextToolbar provides customTextToolbar) {
                     val stageTopSafe = topSafeInset + if (topLeadingInset > 0.dp && !showPinnedToc) 26.dp else 0.dp
@@ -1186,6 +1164,7 @@ fun SharedBookReaderScreen(
                             border = overlayBorder,
                             isDark = isDarkPaper,
                             onClick = {
+                                menusVisible = false
                                 detachedFromNarration = false
                                 if (narrationState.chapterIndex != chapterIndex && narrationState.chapterIndex in chapters.indices) {
                                     jumpToChapter(narrationState.chapterIndex, endOfChapter = false)
@@ -1212,6 +1191,7 @@ fun SharedBookReaderScreen(
                             isDark = isDarkPaper,
                             onClick = {
                                 val cur = displayedChapter ?: return@ReaderGlassPill
+                                menusVisible = false
                                 detachedFromNarration = false
                                 narration.start(
                                     book = book,
@@ -3254,7 +3234,10 @@ private fun ScrollReaderStage(
                             bottom = settings.bottomPaddingDp.dp + 40.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
-                        modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxSize()
+                            .xmVerticalScrollbar(listState),
                     ) {
                         if (hasPrevChapter) {
                             item(key = "load_prev_chapter") {

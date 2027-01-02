@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.XmColors
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
@@ -205,7 +206,7 @@ fun SharedAppearancePanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
             .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -944,7 +945,7 @@ fun SharedAboutPanel(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                     .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {

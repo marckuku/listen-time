@@ -101,6 +101,7 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.download.DownloadRequest
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.media.MusicPlayMode
@@ -2912,7 +2913,7 @@ private fun PlayerQueuePanel(
             is SharedPlaybackContent.Episode -> LazyColumn(
                 state = queueListState,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(queueListState),
             ) {
                 itemsIndexed(content.queue, key = { _, t -> t.id }) { idx, track ->
                     SharedEpisodeRow(
@@ -2982,7 +2983,7 @@ private fun PlayerQueuePanel(
             is SharedPlaybackContent.Song -> LazyColumn(
                 state = queueListState,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(queueListState),
             ) {
                 itemsIndexed(content.queue, key = { idx, s -> "${s.key}-$idx" }) { idx, song ->
                     SharedMusicQueueRow(
@@ -3488,7 +3489,7 @@ private fun PlayerLyricsList(
             state = listState,
             contentPadding = PaddingValues(horizontal = 22.dp, vertical = 96.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, topPadding = 16.dp, bottomPadding = 56.dp),
         ) {
             itemsIndexed(state.lyrics, key = { idx, line -> "${line.timeMs}-$idx" }) { idx, line ->
                 val isCurrentLine = state.hasTimedLyrics && idx == activeIndex

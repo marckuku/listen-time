@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -77,6 +78,8 @@ import io.github.marckuku.listentime.core.designsystem.ProvideWindowAdaptiveSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmTheme
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.media.MusicPlayMode
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.media.PlaybackPhase
@@ -1724,8 +1727,10 @@ private fun DesktopMePane(
 
     val listPane: @Composable () -> Unit = {
         val bottomInset = LocalSharedBottomInset.current
+        val meListState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = meListState,
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(meListState, bottomPadding = bottomInset),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -2044,7 +2049,7 @@ private fun DesktopMePane(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                             .padding(bottom = LocalSharedBottomInset.current),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {

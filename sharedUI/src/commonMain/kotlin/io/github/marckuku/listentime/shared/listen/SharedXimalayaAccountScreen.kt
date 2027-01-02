@@ -879,8 +879,9 @@ private fun AccountSummaryCard(
     onRemove: () -> Unit,
 ) {
     val palette = rememberSharedSettingsPalette()
-    val totalMinutes = (account.quota.remainingSeconds / 60L).coerceAtLeast(0L)
-    val quotaText = if (totalMinutes == 0L) {
+    val remainingSec = account.quota.remainingSeconds.coerceAtLeast(0L)
+    val totalMinutes = remainingSec / 60L
+    val quotaText = if (remainingSec in 1L..59L) {
         stringResource(Res.string.account_quota_less_minute)
     } else {
         stringResource(Res.string.account_quota_duration, (totalMinutes / 60L).toString(), (totalMinutes % 60L).toString())

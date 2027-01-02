@@ -162,6 +162,7 @@ import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmFieldSize
 import io.github.marckuku.listentime.ui.components.XmMenu
@@ -2505,6 +2506,7 @@ private fun ScrollChapterSurface(
             userScrollEnabled = selectedParaIdx == null,
             modifier = Modifier
                 .fillMaxSize()
+                .xmVerticalScrollbar(listState)
                 .pointerInput(scrollStepPx) {
                     detectTapGestures { offset ->
                         if (selectedParaIdx != null) {
@@ -3363,7 +3365,7 @@ private fun ReaderTocDrawer(
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState, bottomPadding = navBottom + 12.dp),
                         contentPadding = PaddingValues(top = 6.dp, bottom = navBottom + 76.dp),
                     ) {
                         items(displayList, key = { "${it.index}:${it.url}" }) { ch ->

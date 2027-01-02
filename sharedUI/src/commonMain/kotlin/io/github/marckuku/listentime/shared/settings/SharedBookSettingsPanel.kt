@@ -57,6 +57,7 @@ import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedBackHandler
@@ -309,7 +310,7 @@ fun SharedBookSettingsPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                         .padding(bottom = LocalSharedBottomInset.current),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -880,7 +881,7 @@ private fun SharedBookPurifySubPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
             .padding(bottom = LocalSharedBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

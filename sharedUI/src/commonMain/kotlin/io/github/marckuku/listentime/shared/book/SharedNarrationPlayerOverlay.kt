@@ -89,6 +89,7 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedArtworkImage
 import io.github.marckuku.listentime.shared.SharedBackHandler
@@ -1173,7 +1174,7 @@ private fun NarrationTextStream(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp, start = 4.dp, end = 4.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, bottomPadding = 52.dp),
         ) {
             item(key = "header") {
                 Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1406,7 +1407,7 @@ private fun NarrationChaptersList(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = 52.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, bottomPadding = 52.dp),
         ) {
             itemsIndexed(chapters, key = { idx, c -> "${c.url}:$idx" }) { index, chapter ->
                 val current = index == state.chapterIndex

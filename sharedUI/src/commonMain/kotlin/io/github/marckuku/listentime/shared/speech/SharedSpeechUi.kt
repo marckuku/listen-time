@@ -59,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.speech.AlbumGlossary
@@ -1403,7 +1405,7 @@ private fun SyncedTranscriptCueList(
             state = listState,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 40.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, topPadding = 16.dp, bottomPadding = 56.dp),
         ) {
             itemsIndexed(cues, key = { idx, cue -> "${cue.startMs}-${cue.endMs}-$idx" }) { idx, cue ->
                 val isCurrent = idx == activeIndex

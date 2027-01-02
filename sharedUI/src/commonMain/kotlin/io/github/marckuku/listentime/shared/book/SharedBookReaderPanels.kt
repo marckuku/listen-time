@@ -75,6 +75,8 @@ import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.platform.currentTimeMillis
@@ -418,7 +420,11 @@ internal fun ReaderTocSidebarContent(
                         )
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    val bmListState = rememberLazyListState()
+                    LazyColumn(
+                        state = bmListState,
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(bmListState),
+                    ) {
                         items(bookmarks, key = { it.id }) { bm ->
                             Row(
                                 modifier = Modifier
@@ -500,7 +506,7 @@ internal fun ReaderTocSidebarContent(
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
                         contentPadding = PaddingValues(bottom = if (displayed.size > 15) 56.dp else 12.dp),
                     ) {
                         items(displayed, key = { "${it.index}:${it.url}" }) { chapter ->
@@ -656,7 +662,7 @@ internal fun ReaderSettingsInspectorContent(
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().xmVerticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (activeTab) {

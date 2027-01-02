@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -431,9 +433,12 @@ fun SharedBookSourcesScreen(
                 modifier = Modifier.padding(vertical = 12.dp),
             )
         } else {
+            val sourcesListState = rememberLazyListState()
+            val bottomInset = LocalSharedBottomInset.current
             LazyColumn(
-                contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                modifier = Modifier.fillMaxSize(),
+                state = sourcesListState,
+                contentPadding = PaddingValues(bottom = bottomInset),
+                modifier = Modifier.fillMaxSize().xmVerticalScrollbar(sourcesListState, bottomPadding = bottomInset),
             ) {
                 items(filtered, key = { it.bookSourceUrl }) { source ->
                     val testing = testingUrls[source.bookSourceUrl] == true

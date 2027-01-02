@@ -57,6 +57,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
@@ -581,10 +582,11 @@ fun SharedBookDetailScreen(
                     )
                 }
                 else -> {
+                    val bottomInset = LocalSharedBottomInset.current
                     LazyColumn(
                         state = tocListState,
-                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomInset),
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(tocListState, bottomPadding = bottomInset),
                     ) {
                         items(displayedChapters, key = { "${it.index}:${it.url}" }) { chapter ->
                             val isCurrent = chapter.index == displayBook.durChapterIndex
