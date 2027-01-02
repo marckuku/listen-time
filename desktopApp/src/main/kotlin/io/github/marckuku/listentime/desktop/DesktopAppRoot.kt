@@ -360,6 +360,7 @@ fun WindowScope.DesktopAppRoot(
     onPickBackupExportPath: suspend () -> String?,
     onPickBackupImportPath: suspend () -> String?,
     onBeforeBackupRestore: suspend () -> Unit,
+    onAfterBackupRestore: () -> Unit = {},
     onShowSnackbar: (String) -> Unit,
     searchTriggerNonce: Int,
     musicSearchTriggerNonce: Int,
@@ -378,6 +379,7 @@ fun WindowScope.DesktopAppRoot(
     onCheckUpdates: (() -> Unit)? = null,
     onSetAutoCheck: ((Boolean) -> Unit)? = null,
     onRestoreIgnoredUpdate: (() -> Unit)? = null,
+    onDownloadUpdate: (() -> Unit)? = null,
 ) {
     val localeOption by graph.localeController.option.collectAsState()
     val appScope = rememberCoroutineScope()
@@ -1560,6 +1562,7 @@ fun WindowScope.DesktopAppRoot(
                                         onPickBackupExportPath = onPickBackupExportPath,
                                         onPickBackupImportPath = onPickBackupImportPath,
                                         onBeforeBackupRestore = onBeforeBackupRestore,
+                                        onAfterBackupRestore = onAfterBackupRestore,
                                         onShowSnackbar = onShowSnackbar,
                                         audioBackendKind = audioEngine.backendKind,
                                         audioBackendReady = audioEngine.isBackendReady,
@@ -1582,6 +1585,7 @@ fun WindowScope.DesktopAppRoot(
                                         onCheckUpdates = onCheckUpdates,
                                         onSetAutoCheck = onSetAutoCheck,
                                         onRestoreIgnoredUpdate = onRestoreIgnoredUpdate,
+                                        onDownloadUpdate = onDownloadUpdate,
                                     )
                                 }
                                 }
@@ -1717,6 +1721,7 @@ private fun DesktopMePane(
     onPickBackupExportPath: suspend () -> String?,
     onPickBackupImportPath: suspend () -> String?,
     onBeforeBackupRestore: suspend () -> Unit,
+    onAfterBackupRestore: () -> Unit = {},
     onShowSnackbar: (String) -> Unit,
     audioBackendKind: DesktopAudioBackendKind,
     audioBackendReady: Boolean,
@@ -1739,6 +1744,7 @@ private fun DesktopMePane(
     onCheckUpdates: (() -> Unit)? = null,
     onSetAutoCheck: ((Boolean) -> Unit)? = null,
     onRestoreIgnoredUpdate: (() -> Unit)? = null,
+    onDownloadUpdate: (() -> Unit)? = null,
 ) {
     val spec = LocalWindowSpec.current
     var compactShowingDetail by remember { mutableStateOf(false) }
@@ -2302,6 +2308,7 @@ private fun DesktopMePane(
                         onPickExportPath = onPickBackupExportPath,
                         onPickImportPath = onPickBackupImportPath,
                         onBeforeRestore = onBeforeBackupRestore,
+                        onAfterRestore = onAfterBackupRestore,
                         onShowMessage = onShowSnackbar,
                     )
                 }
@@ -2313,6 +2320,7 @@ private fun DesktopMePane(
                         onCheckUpdates = onCheckUpdates,
                         onSetAutoCheck = onSetAutoCheck,
                         onRestoreIgnoredUpdate = onRestoreIgnoredUpdate,
+                        onDownloadUpdate = onDownloadUpdate,
                     )
                 }
             }

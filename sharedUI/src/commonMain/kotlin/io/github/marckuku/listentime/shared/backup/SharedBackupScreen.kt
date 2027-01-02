@@ -102,6 +102,7 @@ fun SharedBackupScreen(
     onPickExportPath: suspend () -> String?,
     onPickImportPath: suspend () -> String?,
     onBeforeRestore: suspend () -> Unit,
+    onAfterRestore: () -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -332,6 +333,7 @@ fun SharedBackupScreen(
                     busy = false
                     previewDraft = null
                     result.onSuccess {
+                        onAfterRestore()
                         onShowMessage(getString(Res.string.backup_restore_done))
                     }.onFailure { err ->
                         onShowMessage(resolveBackupErrorMessage(err))

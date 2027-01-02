@@ -91,6 +91,9 @@ import io.github.marckuku.listentime.shared.generated.resources.about_update_lat
 import io.github.marckuku.listentime.shared.generated.resources.about_update_restore
 import io.github.marckuku.listentime.shared.generated.resources.settings_updates
 import io.github.marckuku.listentime.shared.generated.resources.update_open_page
+import io.github.marckuku.listentime.shared.generated.resources.update_download
+import io.github.marckuku.listentime.shared.generated.resources.update_downloading
+import io.github.marckuku.listentime.shared.generated.resources.update_failed
 import io.github.marckuku.listentime.shared.generated.resources.action_back
 import io.github.marckuku.listentime.shared.generated.resources.action_cancel
 import io.github.marckuku.listentime.shared.generated.resources.action_confirm
@@ -930,6 +933,7 @@ fun SharedAboutPanel(
     onOpenUrl: ((String) -> Unit)? = null,
     updateState: SharedUpdateState? = null,
     onCheckUpdates: (() -> Unit)? = null,
+    onDownloadUpdate: (() -> Unit)? = null,
     onSetAutoCheck: ((Boolean) -> Unit)? = null,
     onRestoreIgnoredUpdate: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -1067,6 +1071,28 @@ fun SharedAboutPanel(
                                 )
                             }
                         }
+                        if (updateState.releaseTag != null && onDownloadUpdate != null) {
+                            item { shape ->
+                                SharedSplicedSettingsRow(
+                                    shape = shape,
+                                    icon = SharedIcons.Outlined.Download,
+                                    tone = SharedSettingsTone.Listen,
+                                    title = stringResource(Res.string.update_download),
+                                    supporting = when {
+                                        updateState.downloading && updateState.downloadProgress != null ->
+                                            stringResource(Res.string.update_downloading, (updateState.downloadProgress * 100).toInt())
+                                        updateState.downloading -> stringResource(Res.string.update_downloading, 0)
+                                        updateState.downloadFailed -> stringResource(Res.string.update_failed)
+                                        else -> updateState.assetName
+                                    },
+                                    enabled = !updateState.downloading,
+                                    onClick = onDownloadUpdate,
+                                    trailing = if (updateState.downloading) {
+                                        { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                                    } else null,
+                                )
+                            }
+                        }
                         if (updateState.result == SharedUpdateResult.Failed || updateState.releaseTag != null) {
                             item { shape ->
                                 SharedSplicedSettingsRow(
@@ -1095,6 +1121,11 @@ data class SharedUpdateState(
     val result: SharedUpdateResult?,
     val releaseTag: String?,
     val releaseVersion: String?,
+    val assetUrl: String? = null,
+    val assetName: String? = null,
+    val downloading: Boolean = false,
+    val downloadProgress: Float? = null,
+    val downloadFailed: Boolean = false,
 )
 
 @Composable

@@ -209,6 +209,17 @@ class DesktopWindowStore(private val store: KeyValueStore) {
         store.edit { putString(KeyTextScale, safe.toString()) }
     }
 
+    /** Re-reads appearance values after a backup restore without requiring an application restart. */
+    fun reloadAppearance() {
+        mutableThemeMode.value = DesktopThemeMode.fromId(store.getString(KeyThemeMode, null))
+        mutableSeedColor.value = if (store.contains(KeySeedColor)) {
+            store.getLong(KeySeedColor, -1L).takeIf { it >= 0L }
+        } else null
+        mutableOledBlack.value = store.getBoolean(KeyOledBlack, false)
+        mutableTextScale.value = store.getString(KeyTextScale, null)?.toFloatOrNull()?.coerceIn(0.8f, 1.5f) ?: 1f
+        mutableLyrics.value = loadLyricsState()
+    }
+
     fun updateLyrics(transform: (DesktopLyricsState) -> DesktopLyricsState) {
         val next = transform(mutableLyrics.value).let {
             it.copy(fontSizeSp = it.fontSizeSp.coerceIn(14, 34))

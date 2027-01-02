@@ -179,6 +179,7 @@ fun main(args: Array<String>) {
         store = kvFactory.open("updates"),
         scope = graph.processScope,
         versionName = DesktopAppVersionName,
+        cacheDir = directories.cacheDir,
     )
     val mediaBridge = createDesktopSystemMediaBridge()
     val audioEngine = createDesktopAudioEngine(
@@ -875,6 +876,7 @@ fun main(args: Array<String>) {
                     if (playback.state.value.isPlaying) playback.togglePlayPause()
                     bookNarration.stop()
                 },
+                onAfterBackupRestore = windowStore::reloadAppearance,
                 onShowSnackbar = { msg ->
                     uiScope.launch { snackbarHostState.showSnackbar(msg) }
                 },
@@ -916,10 +918,16 @@ fun main(args: Array<String>) {
                     },
                     releaseTag = updateState.releaseTag,
                     releaseVersion = updateState.releaseVersion,
+                    assetUrl = updateState.assetUrl,
+                    assetName = updateState.assetName,
+                    downloading = updateState.downloading,
+                    downloadProgress = updateState.downloadProgress,
+                    downloadFailed = updateState.downloadFailed,
                 ),
                 onCheckUpdates = { updateService.check(manual = true) },
                 onSetAutoCheck = updateService::setAutoCheck,
                 onRestoreIgnoredUpdate = updateService::restoreIgnored,
+                onDownloadUpdate = updateService::downloadAndOpen,
             )
 
             droppedBackupDraft?.let { draft ->
@@ -943,7 +951,10 @@ fun main(args: Array<String>) {
                             restoringDroppedBackup = false
                             droppedBackupDraft = null
                             val msg = result.fold(
-                                onSuccess = { getString(Res.string.backup_restore_done) },
+                                onSuccess = {
+                                    windowStore.reloadAppearance()
+                                    getString(Res.string.backup_restore_done)
+                                },
                                 onFailure = { err -> resolveBackupErrorMessage(err) },
                             )
                             snackbarHostState.showSnackbar(msg)

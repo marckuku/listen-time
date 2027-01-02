@@ -4,6 +4,10 @@ import io.github.marckuku.listentime.core.data.KeyValueStore
 import io.github.marckuku.listentime.desktop.native.DesktopOs
 import java.net.HttpURLConnection
 import java.net.URL
+import java.awt.Desktop
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +23,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 enum class DesktopUpdateResult { Available, Latest, Failed }
 
@@ -29,13 +34,30 @@ data class DesktopUpdateState(
     val result: DesktopUpdateResult? = null,
     val releaseTag: String? = null,
     val releaseVersion: String? = null,
+    val assetUrl: String? = null,
+    val assetName: String? = null,
+    val assetSize: Long = 0L,
+    val assetDigest: String? = null,
+    val downloading: Boolean = false,
+    val downloadProgress: Float? = null,
+    val downloadFailed: Boolean = false,
 )
 
-/** Checks the latest stable desktop release without downloading or replacing the running app. */
+private data class DesktopRelease(
+    val tag: String,
+    val version: String,
+    val assetName: String,
+    val assetUrl: String,
+    val size: Long,
+    val digest: String?,
+)
+
+/** Checks and downloads the latest stable desktop release, then delegates installation to the system. */
 class DesktopUpdateService(
     private val store: KeyValueStore,
     private val scope: CoroutineScope,
     private val versionName: String,
+    private val cacheDir: String,
 ) {
     private val mutableState = MutableStateFlow(
         DesktopUpdateState(
@@ -45,6 +67,7 @@ class DesktopUpdateService(
     )
     val state: StateFlow<DesktopUpdateState> = mutableState.asStateFlow()
     private var job: Job? = null
+    private var downloadJob: Job? = null
 
     fun checkIfDue() {
         if (!mutableState.value.autoCheck) return
@@ -61,7 +84,7 @@ class DesktopUpdateService(
             val release = runCatching { fetchLatest() }.getOrNull()
             store.edit { putLong(KeyLastCheck, System.currentTimeMillis()) }
             val ignored = mutableState.value.ignored
-            val offered = release?.takeIf { manual || it.first != ignored }
+            val offered = release?.takeIf { manual || it.tag != ignored }
             mutableState.value = mutableState.value.copy(
                 checking = false,
                 result = when {
@@ -69,8 +92,76 @@ class DesktopUpdateService(
                     release == null -> DesktopUpdateResult.Failed
                     else -> DesktopUpdateResult.Latest
                 },
-                releaseTag = offered?.first,
-                releaseVersion = offered?.second,
+                releaseTag = offered?.tag,
+                releaseVersion = offered?.version,
+                assetUrl = offered?.assetUrl,
+                assetName = offered?.assetName,
+                assetSize = offered?.size ?: 0L,
+                assetDigest = offered?.digest,
+                downloadFailed = false,
+            )
+        }
+    }
+
+    fun downloadAndOpen() {
+        val current = mutableState.value
+        val tag = current.releaseTag ?: return
+        val url = current.assetUrl ?: return
+        if (current.downloading || downloadJob?.isActive == true) return
+        val name = current.assetName?.takeIf { it.isNotBlank() } ?: "ListenTime-$tag"
+        downloadJob = scope.launch(Dispatchers.IO) {
+            mutableState.value = mutableState.value.copy(downloading = true, downloadProgress = null, downloadFailed = false)
+            val targetDir = File(cacheDir, "updates").apply { mkdirs() }
+            val target = File(targetDir, name)
+            val part = File(targetDir, "$name.part")
+            val success = runCatching {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    setRequestProperty("User-Agent", "ListenTime/$versionName")
+                }
+                try {
+                    if (connection.responseCode !in 200..299) throw IOException("download failed: ${connection.responseCode}")
+                    val expectedSize = currentAssetSize(current, connection.contentLengthLong)
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    connection.inputStream.use { input ->
+                        part.outputStream().use { output ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                digest.update(buffer, 0, count)
+                                total += count
+                                val progress = if (expectedSize > 0L) (total.toFloat() / expectedSize).coerceIn(0f, 1f) else null
+                                mutableState.value = mutableState.value.copy(downloadProgress = progress)
+                            }
+                            output.flush()
+                            if (expectedSize > 0L && total != expectedSize) throw IOException("size mismatch")
+                        }
+                    }
+                    val expectedDigest = current.assetDigest
+                    if (expectedDigest != null && !expectedDigest.equals(digest.digest().toHex(), ignoreCase = true)) {
+                        throw IOException("checksum mismatch")
+                    }
+                    if (target.exists()) target.delete()
+                    if (!part.renameTo(target)) throw IOException("rename failed")
+                    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                        Desktop.getDesktop().open(target)
+                    } else {
+                        throw IOException("installer unavailable")
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            }.isSuccess
+            part.delete()
+            mutableState.value = mutableState.value.copy(
+                downloading = false,
+                downloadProgress = if (success) 1f else null,
+                downloadFailed = !success,
             )
         }
     }
@@ -83,7 +174,16 @@ class DesktopUpdateService(
     fun ignoreCurrent() {
         val tag = mutableState.value.releaseTag ?: return
         store.edit { putString(KeyIgnored, tag) }
-        mutableState.value = mutableState.value.copy(ignored = tag, releaseTag = null, releaseVersion = null, result = null)
+        mutableState.value = mutableState.value.copy(
+            ignored = tag,
+            releaseTag = null,
+            releaseVersion = null,
+            assetUrl = null,
+            assetName = null,
+            assetSize = 0L,
+            assetDigest = null,
+            result = null,
+        )
     }
 
     fun restoreIgnored() {
@@ -91,7 +191,7 @@ class DesktopUpdateService(
         mutableState.value = mutableState.value.copy(ignored = null)
     }
 
-    private suspend fun fetchLatest(): Pair<String, String>? = withContext(Dispatchers.IO) {
+    private suspend fun fetchLatest(): DesktopRelease? = withContext(Dispatchers.IO) {
         val connection = (URL(ApiUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -115,14 +215,39 @@ class DesktopUpdateService(
                 DesktopOs.Windows -> ".msi"
                 DesktopOs.Linux -> ".deb"
             }
-            if (assets.none { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.endsWith(suffix, true) == true }) {
-                return@withContext null
+            val architecture = System.getProperty("os.arch").orEmpty().lowercase()
+            val architectureTokens = when {
+                architecture.contains("aarch64") || architecture.contains("arm64") -> setOf("arm64", "aarch64")
+                architecture.contains("86") || architecture.contains("amd64") -> setOf("x64", "amd64", "x86_64")
+                else -> emptySet()
             }
-            tag to version
+            val asset = assets.mapNotNull { it as? JsonObject }
+                .filter { it["name"]?.jsonPrimitive?.contentOrNull?.endsWith(suffix, true) == true }
+                .sortedByDescending { assetObject ->
+                    val name = assetObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+                    architectureTokens.count { token -> Regex("(^|[-_.])${Regex.escape(token)}([-. _]|$)").containsMatchIn(name) }
+                }
+                .firstOrNull()
+                ?: return@withContext null
+            val assetName = asset["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@withContext null
+            val assetUrl = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@withContext null
+            DesktopRelease(
+                tag = tag,
+                version = version,
+                assetName = assetName,
+                assetUrl = assetUrl,
+                size = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+                digest = asset["digest"]?.jsonPrimitive?.contentOrNull?.removePrefix("sha256:")?.takeIf { it.isNotBlank() },
+            )
         } finally {
             connection.disconnect()
         }
     }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun currentAssetSize(state: DesktopUpdateState, responseSize: Long): Long =
+        state.assetSize.takeIf { it > 0L } ?: responseSize
 
     private fun isNewer(candidate: String, current: String): Boolean {
         if (candidate.startsWith("$current-hotfix-")) return true

@@ -71,22 +71,34 @@ class DesktopSystemTts : PlatformSystemTts {
             onDone()
             return@withContext
         }
-        val cmd = buildSpeakCommand(text, rate, pitch, voiceName)
-        if (cmd.isEmpty()) {
+        val commands = buildSpeakCommands(text, rate, pitch, voiceName)
+        if (commands.isEmpty()) {
             onError("tts_unavailable")
             return@withContext
         }
-        try {
-            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-            activeProcess.set(proc)
-            onStart()
-            val exitCode = proc.waitFor()
-            if (activeProcess.compareAndSet(proc, null)) {
-                if (exitCode == 0) onDone() else onError("tts_exit_$exitCode")
+        var lastError: String? = null
+        var started = false
+        for ((index, command) in commands.withIndex()) {
+            try {
+                val proc = ProcessBuilder(command).redirectErrorStream(true).start()
+                activeProcess.set(proc)
+                if (!started) {
+                    started = true
+                    onStart()
+                }
+                val exitCode = proc.waitFor()
+                if (!activeProcess.compareAndSet(proc, null)) return@withContext
+                if (exitCode == 0) {
+                    onDone()
+                    return@withContext
+                }
+                lastError = "tts_exit_$exitCode"
+                if (index == commands.lastIndex) onError(lastError)
+            } catch (t: Throwable) {
+                activeProcess.set(null)
+                lastError = t.message
+                if (index == commands.lastIndex) onError(lastError)
             }
-        } catch (t: Throwable) {
-            activeProcess.set(null)
-            onError(t.message)
         }
     }
 
@@ -100,11 +112,11 @@ class DesktopSystemTts : PlatformSystemTts {
         stop()
     }
 
-    private fun buildSpeakCommand(text: String, rate: Float, pitch: Float, voiceName: String): List<String> {
+    private fun buildSpeakCommands(text: String, rate: Float, pitch: Float, voiceName: String): List<List<String>> {
         val clampedRate = rate.coerceIn(0.5f, 3.0f)
         val clampedPitch = pitch.coerceIn(0.5f, 2.0f)
         return when (DesktopOs.current) {
-            DesktopOs.Mac -> buildList {
+            DesktopOs.Mac -> listOf(buildList {
                 add("/usr/bin/say")
                 add("-r")
                 add((clampedRate * 185f).toInt().coerceIn(80, 500).toString())
@@ -120,32 +132,48 @@ class DesktopSystemTts : PlatformSystemTts {
                     text
                 }
                 add(spokenText)
-            }
-            DesktopOs.Windows -> {
+            })
+            DesktopOs.Windows -> listOf(buildList {
                 val sapiRate = ((clampedRate - 1f) * 5f).toInt().coerceIn(-10, 10)
                 val safeText = text.replace("'", "''")
                 val voiceSelect = if (voiceName.isNotBlank()) {
                     "\$s.SelectVoice('${voiceName.replace("'", "''")}');"
                 } else ""
-                listOf(
-                    "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                    "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voiceSelect \$s.Rate = $sapiRate; \$s.Speak('$safeText')",
-                )
-            }
-            DesktopOs.Linux -> buildList {
-                add("spd-say")
-                add("--wait")
+                add("powershell.exe")
+                add("-NoProfile")
+                add("-NonInteractive")
+                add("-Command")
+                add("Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voiceSelect \$s.Rate = $sapiRate; \$s.Speak('$safeText')")
+            })
+            DesktopOs.Linux -> {
                 val spdRate = ((clampedRate - 1f) * 50f).toInt().coerceIn(-100, 100)
-                add("-r")
-                add(spdRate.toString())
                 val spdPitch = ((clampedPitch - 1f) * 100f).toInt().coerceIn(-100, 100)
-                add("-p")
-                add(spdPitch.toString())
-                if (voiceName.isNotBlank()) {
-                    add("-y")
-                    add(voiceName)
+                val speechDispatcher = buildList {
+                    add("spd-say")
+                    add("--wait")
+                    add("-r")
+                    add(spdRate.toString())
+                    add("-p")
+                    add(spdPitch.toString())
+                    if (voiceName.isNotBlank()) {
+                        add("-y")
+                        add(voiceName)
+                    }
+                    add(text)
                 }
-                add(text)
+                val espeak = buildList {
+                    add("espeak-ng")
+                    add("-s")
+                    add((185f * clampedRate).toInt().coerceIn(80, 500).toString())
+                    add("-p")
+                    add(((clampedPitch - 1f) * 50f + 50f).toInt().coerceIn(0, 100).toString())
+                    if (voiceName.isNotBlank()) {
+                        add("-v")
+                        add(voiceName)
+                    }
+                    add(text)
+                }
+                listOf(speechDispatcher, espeak, espeak.map { if (it == "espeak-ng") "espeak" else it })
             }
         }
     }
