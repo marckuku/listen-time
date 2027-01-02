@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +52,8 @@ import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.RssArticle
 import io.github.marckuku.listentime.core.book.model.RssSource
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.platform.PlatformFiles
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.LocalSharedBottomInset
@@ -277,7 +280,7 @@ fun SharedRssSubscriptionsPanel(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .xmVerticalScroll(rememberScrollState(), bottomPadding = bottomInset, contentEndPadding = 10.dp)
                         .padding(bottom = bottomInset),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -397,9 +400,11 @@ fun SharedRssSubscriptionsPanel(
                     Text(stringResource(Res.string.rss_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
+                val favListState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = bottomInset),
+                    state = favListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(favListState, bottomPadding = bottomInset),
+                    contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(favorites, key = { it.id }) { article ->
@@ -465,9 +470,11 @@ fun SharedRssSubscriptionsPanel(
                     Text(stringResource(Res.string.rss_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
+                val feedsListState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = bottomInset),
+                    state = feedsListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(feedsListState, bottomPadding = bottomInset),
+                    contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
                 ) {
                     itemsIndexed(filteredFeeds, key = { _, feed -> feed.sourceUrl }) { index, feed ->
                         if (index > 0) SharedMediaHairlineDivider(startIndent = 56.dp)
@@ -735,7 +742,7 @@ private fun SharedRssWebSourceDetail(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .xmVerticalScroll(rememberScrollState(), bottomPadding = bottomInset, contentEndPadding = 10.dp)
                 .padding(bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -991,11 +998,14 @@ private fun SharedRssFeedArticlesDetail(
             visibleArticles.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(stringResource(Res.string.rss_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = bottomInset),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            else -> {
+                val articlesListState = rememberLazyListState()
+                LazyColumn(
+                    state = articlesListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(articlesListState, bottomPadding = bottomInset),
+                    contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                 items(visibleArticles, key = { it.id }) { article ->
                     SharedRssArticleRow(
                         article = article,
@@ -1017,6 +1027,7 @@ private fun SharedRssFeedArticlesDetail(
                             }
                         }
                     }
+                }
                 }
             }
         }

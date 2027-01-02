@@ -1161,6 +1161,7 @@ class SharedBookNarrationCoordinator(
             if (units.isEmpty()) {
                 handleChapterFinished()
             } else if (autoPlay) {
+                onPauseExternalAudio()
                 runSpeakLoop()
             }
         }.onFailure { err ->
@@ -1174,6 +1175,7 @@ class SharedBookNarrationCoordinator(
     }
 
     private fun launchSpeakLoop() {
+        onPauseExternalAudio()
         cancelSpeakAndPrefetch()
         stopAudioOutputs()
         speakJob = scope.launch {

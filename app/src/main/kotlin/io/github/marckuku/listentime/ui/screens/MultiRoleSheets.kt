@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.book.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.core.book.BookManager
@@ -369,7 +370,7 @@ internal fun MultiRoleSheetTabContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (showModeSwitchRow) {

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
@@ -348,7 +349,7 @@ private fun BookmarkEditorDialog(
             Text(stringResource(if (target is BookmarkEditor.Add) R.string.bookmark_add else R.string.bookmark_edit_note))
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+            Column(Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp), verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
                 Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(
                         formatDuration(target.positionMs / 1_000.0), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

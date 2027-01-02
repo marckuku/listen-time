@@ -126,11 +126,16 @@ fun main() {
         sessionStore = kvFactory.open("narration"),
         timerStore = kvFactory.open("narration-timer"),
         onPauseExternalAudio = {
-            if (playback.state.value.isPlaying) {
-                playback.togglePlayPause()
-            }
+            playback.stopForNarration()
         },
     )
+    // Single-owner 3-way arbitration (1:1 with Android PlaybackArbiter):
+    // starting Listen or Music stops active narration and takes exclusive player ownership.
+    playback.onBeforeClaimPlayback = {
+        if (bookNarration.state.value.active) {
+            bookNarration.stop()
+        }
+    }
     val shuttingDown = AtomicBoolean(false)
 
     fun performGracefulShutdown() {
@@ -359,21 +364,21 @@ fun main() {
                     mainWindowMinimized = false
                 },
                 onPlayPause = {
-                    if (bookNarration.state.value.active && !playback.state.value.isPlaying) {
+                    if (bookNarration.state.value.active) {
                         bookNarration.togglePlayPause()
                     } else {
                         playback.togglePlayPause()
                     }
                 },
                 onPrevious = {
-                    if (bookNarration.state.value.active && !playback.state.value.isPlaying) {
+                    if (bookNarration.state.value.active) {
                         bookNarration.previousParagraph()
                     } else {
                         playback.previous()
                     }
                 },
                 onNext = {
-                    if (bookNarration.state.value.active && !playback.state.value.isPlaying) {
+                    if (bookNarration.state.value.active) {
                         bookNarration.nextParagraph()
                     } else {
                         playback.next()
@@ -383,16 +388,6 @@ fun main() {
                 onToggleLyricsLock = { windowStore.updateLyrics { it.copy(locked = !it.locked) } },
                 onQuit = ::quitApplication,
             )
-        }
-
-        // Mutual audio focus: starting audiobook/music playback pauses active novel narration.
-        LaunchedEffect(nowPlaying.isPlaying) {
-            if (nowPlaying.isPlaying) {
-                val n = bookNarration.state.value
-                if (n.active && n.speaking && !n.paused) {
-                    bookNarration.pause()
-                }
-            }
         }
 
         LaunchedEffect(Unit) {
@@ -410,7 +405,7 @@ fun main() {
             }
         }
 
-        val narrationTakingDock = narrationState.active && !nowPlaying.isPlaying
+        val narrationTakingDock = narrationState.active
         val trayNowPlaying = if (narrationTakingDock) {
             narrationState.bookName.takeIf { it.isNotBlank() }
         } else {
@@ -476,21 +471,21 @@ fun main() {
                 } else {
                     when (action) {
                         DesktopShortcutAction.TogglePlayPause -> {
-                            if (narrationState.active && !nowPlaying.isPlaying) {
+                            if (narrationState.active) {
                                 bookNarration.togglePlayPause()
                             } else {
                                 playback.togglePlayPause()
                             }
                         }
                         DesktopShortcutAction.PreviousItem -> {
-                            if (narrationState.active && !nowPlaying.isPlaying) {
+                            if (narrationState.active) {
                                 bookNarration.previousParagraph()
                             } else {
                                 playback.previous()
                             }
                         }
                         DesktopShortcutAction.NextItem -> {
-                            if (narrationState.active && !nowPlaying.isPlaying) {
+                            if (narrationState.active) {
                                 bookNarration.nextParagraph()
                             } else {
                                 playback.next()
@@ -781,7 +776,7 @@ fun main() {
                 darkTheme = lyricsDarkTheme,
                 oledBlack = oledBlack,
             ) {
-                val narrationActiveForLyrics = narrationState.active && !nowPlaying.isPlaying
+                val narrationActiveForLyrics = narrationState.active
                 DesktopLyricOverlayWindow(
                     state = lyricsState,
                     nowPlaying = nowPlaying,

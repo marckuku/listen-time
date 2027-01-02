@@ -819,7 +819,7 @@ private fun DownloadsDoneTab(
             val doneAllState = rememberLazyListState()
             LazyColumn(
                 state = doneAllState,
-                contentPadding = PaddingValues(bottom = bottomPadding),
+                contentPadding = PaddingValues(end = 10.dp, bottom = bottomPadding),
                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(doneAllState, bottomPadding = bottomPadding),
             ) {
                 for (entry in entries) {
@@ -1217,7 +1217,7 @@ private fun DownloadsActiveTab(
     val activeListState = rememberLazyListState()
     LazyColumn(
         state = activeListState,
-        contentPadding = PaddingValues(bottom = bottomPadding),
+        contentPadding = PaddingValues(end = 10.dp, bottom = bottomPadding),
         modifier = Modifier.fillMaxSize().xmVerticalScrollbar(activeListState, bottomPadding = bottomPadding),
     ) {
         items(active, key = { it.taskId }) { task ->

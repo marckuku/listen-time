@@ -660,7 +660,7 @@ fun SharedAlbumDetailScreen(
                                         LazyColumn(
                                             state = introListState,
                                             modifier = Modifier.fillMaxSize().xmVerticalScrollbar(introListState, bottomPadding = 96.dp),
-                                            contentPadding = PaddingValues(top = 10.dp, bottom = 112.dp),
+                                            contentPadding = PaddingValues(top = 10.dp, end = 10.dp, bottom = 112.dp),
                                         ) {
                                             if (loaded.tags.isNotEmpty()) {
                                                 item(key = "album-tags") {

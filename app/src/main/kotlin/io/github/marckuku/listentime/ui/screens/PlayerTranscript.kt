@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.frostedDock
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import android.text.format.Formatter
@@ -965,7 +966,7 @@ private fun SyncedCueList(
     BoxWithConstraints(modifier) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().transcriptFade(),
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState).transcriptFade(),
             contentPadding = PaddingValues(
                 top = maxHeight * TranscriptFadeEdge,
                 bottom = maxHeight * 0.45f,

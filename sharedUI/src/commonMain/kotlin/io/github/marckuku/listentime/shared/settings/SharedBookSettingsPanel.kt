@@ -564,7 +564,7 @@ fun SharedBookSettingsPanel(
             title = { Text(stringResource(Res.string.book_settings_section_layout)) },
             text = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val fontSizeLabel = stringResource(Res.string.book_reader_font_size)
@@ -1012,7 +1012,7 @@ private fun SharedBookPurifySubPage(
             },
             text = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     SharedXmTextField(

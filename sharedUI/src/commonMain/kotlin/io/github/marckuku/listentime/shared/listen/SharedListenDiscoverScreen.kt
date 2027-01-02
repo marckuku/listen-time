@@ -1551,7 +1551,7 @@ fun SharedListenDiscoverScreen(
                             LazyColumn(
                                 state = listenSearchListState,
                                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listenSearchListState, bottomPadding = 112.dp),
-                                contentPadding = PaddingValues(bottom = 112.dp),
+                                contentPadding = PaddingValues(end = 10.dp, bottom = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (page.albums.isNotEmpty()) {

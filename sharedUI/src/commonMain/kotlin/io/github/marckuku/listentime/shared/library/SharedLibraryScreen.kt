@@ -1787,7 +1787,7 @@ private fun RecentStagePane(
         val recentListState = rememberLazyListState()
         LazyColumn(
             state = recentListState,
-            contentPadding = PaddingValues(bottom = bottomInset),
+            contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
             modifier = Modifier.fillMaxSize().xmVerticalScrollbar(recentListState, bottomPadding = bottomInset),
         ) {
             items(filtered, key = { sharedListenRecordKey(it) }) { record ->
@@ -2222,7 +2222,7 @@ private fun BookmarksStagePane(
             val bmListState = rememberLazyListState()
             LazyColumn(
                 state = bmListState,
-                contentPadding = PaddingValues(bottom = bottomInset),
+                contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(bmListState, bottomPadding = bottomInset),
             ) {
                 items(bookmarks, key = { "${it.albumId}:${it.trackId}:${it.createdAtMs}:${it.positionMs}" }) { bm ->
@@ -2638,7 +2638,7 @@ private fun MusicSongCollectionPane(
                 val songsBottomInset = LocalSharedBottomInset.current
                 LazyColumn(
                     state = songsListState,
-                    contentPadding = PaddingValues(bottom = songsBottomInset),
+                    contentPadding = PaddingValues(end = 10.dp, bottom = songsBottomInset),
                     modifier = Modifier.fillMaxSize().xmVerticalScrollbar(songsListState, bottomPadding = songsBottomInset),
                 ) {
                     itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->
@@ -2994,7 +2994,7 @@ private fun LibrarySearchResultsPane(
     val libSearchBottom = LocalSharedBottomInset.current
     LazyColumn(
         state = libSearchState,
-        contentPadding = PaddingValues(bottom = libSearchBottom),
+        contentPadding = PaddingValues(end = 10.dp, bottom = libSearchBottom),
         modifier = Modifier.fillMaxSize().xmVerticalScrollbar(libSearchState, bottomPadding = libSearchBottom),
     ) {
         if (matchedEpisodes.isNotEmpty()) {

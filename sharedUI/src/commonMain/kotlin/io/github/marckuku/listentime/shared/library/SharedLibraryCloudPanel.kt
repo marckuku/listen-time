@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AnchorProfile
 import io.github.marckuku.listentime.core.model.Track
@@ -469,9 +471,12 @@ private fun SignedInCloudContent(
                 } else if (subscriptions.isEmpty()) {
                     CloudEmptyCard(stringResource(Res.string.listen_empty_subscriptions))
                 } else {
+                    val cloudListState = rememberLazyListState()
+                    val cloudBottom = LocalSharedBottomInset.current
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                        modifier = Modifier.fillMaxSize(),
+                        state = cloudListState,
+                        contentPadding = PaddingValues(end = 10.dp, bottom = cloudBottom),
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(cloudListState, bottomPadding = cloudBottom),
                     ) {
                         items(subscriptions, key = { it.album.id }) { item ->
                             var menuOpen by remember { mutableStateOf(false) }
@@ -598,9 +603,12 @@ private fun SignedInCloudContent(
                 } else if (favorites.isEmpty()) {
                     CloudEmptyCard(stringResource(Res.string.listen_empty_favorites))
                 } else {
+                    val cloudListState = rememberLazyListState()
+                    val cloudBottom = LocalSharedBottomInset.current
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                        modifier = Modifier.fillMaxSize(),
+                        state = cloudListState,
+                        contentPadding = PaddingValues(end = 10.dp, bottom = cloudBottom),
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(cloudListState, bottomPadding = cloudBottom),
                     ) {
                         items(favorites, key = { it.id }) { track ->
                             Column(Modifier.fillMaxWidth()) {
@@ -642,9 +650,12 @@ private fun SignedInCloudContent(
                 } else if (updates.isEmpty()) {
                     CloudEmptyCard(stringResource(Res.string.listen_empty_updates))
                 } else {
+                    val cloudListState = rememberLazyListState()
+                    val cloudBottom = LocalSharedBottomInset.current
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                        modifier = Modifier.fillMaxSize(),
+                        state = cloudListState,
+                        contentPadding = PaddingValues(end = 10.dp, bottom = cloudBottom),
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(cloudListState, bottomPadding = cloudBottom),
                     ) {
                         items(updates, key = { it.track.id }) { item ->
                             Column(Modifier.fillMaxWidth()) {
@@ -684,9 +695,12 @@ private fun SignedInCloudContent(
                 } else if (anchors.isEmpty()) {
                     CloudEmptyCard(stringResource(Res.string.listen_empty_anchors))
                 } else {
+                    val cloudListState = rememberLazyListState()
+                    val cloudBottom = LocalSharedBottomInset.current
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                        modifier = Modifier.fillMaxSize(),
+                        state = cloudListState,
+                        contentPadding = PaddingValues(end = 10.dp, bottom = cloudBottom),
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(cloudListState, bottomPadding = cloudBottom),
                     ) {
                         items(anchors, key = { it.uid }) { anchor ->
                             Column(Modifier.fillMaxWidth()) {
@@ -751,9 +765,12 @@ private fun SignedInCloudContent(
                 } else if (cloudHistory.isEmpty()) {
                     CloudEmptyCard(stringResource(Res.string.listen_empty_cloud))
                 } else {
+                    val cloudListState = rememberLazyListState()
+                    val cloudBottom = LocalSharedBottomInset.current
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = LocalSharedBottomInset.current),
-                        modifier = Modifier.fillMaxSize(),
+                        state = cloudListState,
+                        contentPadding = PaddingValues(end = 10.dp, bottom = cloudBottom),
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(cloudListState, bottomPadding = cloudBottom),
                     ) {
                         items(cloudHistory, key = { "${it.albumId}:${it.trackId}" }) { item ->
                             val track = remember(item) {

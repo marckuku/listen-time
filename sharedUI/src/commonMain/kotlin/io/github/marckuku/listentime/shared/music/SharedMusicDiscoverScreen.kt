@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.data.KeyValueStore
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.model.MusicAlbum
@@ -1138,7 +1139,7 @@ fun SharedMusicDiscoverScreen(
                                     LazyColumn(
                                         state = searchListState,
                                         modifier = Modifier.fillMaxSize().xmVerticalScrollbar(searchListState, bottomPadding = 96.dp),
-                                        contentPadding = PaddingValues(bottom = 96.dp),
+                                        contentPadding = PaddingValues(end = 10.dp, bottom = 96.dp),
                                     ) {
                                         itemsIndexed(
                                             paged.items,
@@ -1226,7 +1227,7 @@ fun SharedMusicDiscoverScreen(
             title = { Text(stringResource(Res.string.music_tag_all)) },
             text = {
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     groups.forEach { group ->
@@ -1567,8 +1568,11 @@ private fun SharedAggregateScopeDialog(
             }
         },
         text = {
+            val sourcePickerState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                state = sourcePickerState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).xmVerticalScrollbar(sourcePickerState, endPadding = 1.dp),
+                contentPadding = PaddingValues(end = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.5.dp),
             ) {
                 itemsIndexed(sources, key = { _, plugin -> plugin.platform }) { index, plugin ->

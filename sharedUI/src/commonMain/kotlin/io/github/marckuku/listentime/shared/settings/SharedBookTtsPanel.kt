@@ -1238,7 +1238,7 @@ private fun HttpTtsEditDialog(
         title = { Text(stringResource(if (isNew) Res.string.book_tts_http_new else Res.string.book_tts_http_edit)) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SharedXmTextField(
@@ -1352,7 +1352,7 @@ private fun HttpTtsSpeakerPickerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current),
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (source.emotions.isNotEmpty()) {

@@ -57,6 +57,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.shared.AppGraph
@@ -476,7 +477,7 @@ fun SharedBookDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                     .padding(horizontal = spec.pagePadding, vertical = 14.dp)
                     .padding(bottom = LocalSharedBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -585,7 +586,7 @@ fun SharedBookDetailScreen(
                     val bottomInset = LocalSharedBottomInset.current
                     LazyColumn(
                         state = tocListState,
-                        contentPadding = PaddingValues(bottom = bottomInset),
+                        contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
                         modifier = Modifier.fillMaxSize().xmVerticalScrollbar(tocListState, bottomPadding = bottomInset),
                     ) {
                         items(displayedChapters, key = { "${it.index}:${it.url}" }) { chapter ->
@@ -671,7 +672,7 @@ fun SharedBookDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .xmVerticalScroll(rememberScrollState(), bottomPadding = LocalSharedBottomInset.current)
                             .padding(horizontal = spec.pagePadding)
                             .padding(bottom = LocalSharedBottomInset.current),
                     ) {

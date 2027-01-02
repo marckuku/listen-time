@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.update.ReleasesPage
 import io.github.marckuku.listentime.update.UpdateDownload
 import io.github.marckuku.listentime.update.UpdateService
@@ -83,7 +84,7 @@ fun UpdateDialogs(updates: UpdateService) {
             onDismissRequest = leave,
             title = { Text(stringResource(R.string.update_available_title, release.version)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+                Column(Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp), verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
                     Text(
                         stringResource(R.string.update_available_body, updates.versionLabel),
                         fontSize = 13.sp,
@@ -99,7 +100,7 @@ fun UpdateDialogs(updates: UpdateService) {
                             Text(
                                 release.notes,
                                 Modifier.heightIn(max = NotesMaxHeight)
-                                    .verticalScroll(rememberScrollState())
+                                    .xmVerticalScroll(rememberScrollState())
                                     .padding(NotesPadding),
                                 style = MaterialTheme.typography.bodyMedium,
                                 lineHeight = 20.sp,
@@ -214,7 +215,7 @@ fun UpdateDialogs(updates: UpdateService) {
             onDismissRequest = updates::dismiss,
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp)) {
                     Text(stringResource(if (download.mismatch) R.string.update_failed_verify else R.string.update_failed))
                     if (download.release.digest != null) {
                         UpdateOption(stringResource(R.string.update_accelerate), accelerated) { accelerated = it }

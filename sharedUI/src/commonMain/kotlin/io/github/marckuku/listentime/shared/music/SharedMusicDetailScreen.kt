@@ -437,7 +437,7 @@ fun SharedMusicDetailScreen(
                             LazyColumn(
                                 state = songsListState,
                                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(songsListState, bottomPadding = 112.dp),
-                                contentPadding = PaddingValues(bottom = 112.dp),
+                                contentPadding = PaddingValues(end = 10.dp, bottom = 112.dp),
                             ) {
                             itemsIndexed(songs, key = { _, s -> s.key }) { idx, song ->
                                 SharedSongRow(

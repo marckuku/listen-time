@@ -538,7 +538,7 @@ private fun SharedColorEditorDialog(
         title = { Text(stringResource(Res.string.appearance_custom_title)) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SharedSaturationValuePlane(hue, saturation, value) { s, v ->
@@ -1008,11 +1008,12 @@ fun SharedAboutPanel(
 
 @Composable
 private fun SharedLicensesSubPage(onBack: () -> Unit) {
+    val bottomInset = LocalSharedBottomInset.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = LocalSharedBottomInset.current),
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = bottomInset, contentEndPadding = 10.dp)
+            .padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(

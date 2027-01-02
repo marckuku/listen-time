@@ -25,6 +25,7 @@ import io.github.marckuku.listentime.core.book.*
 import io.github.marckuku.listentime.core.book.model.*
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.*
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.*
@@ -142,10 +143,17 @@ internal fun Subscriptions(
                 }
                 val rows = if (view == FeedView.FAVORITES) records.favorites else records.history
                 if (rows.isEmpty()) FeedMessage(R.string.rss_empty)
-                else LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
-                    itemsIndexed(rows, key = { _, item -> item.id }) { index, item ->
-                        if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding)
-                        ArticleRow(item, false, ::read)
+                else {
+                    val recListState = rememberLazyListState()
+                    LazyColumn(
+                        state = recListState,
+                        modifier = Modifier.fillMaxSize().xmVerticalScrollbar(recListState, bottomPadding = bottom),
+                        contentPadding = PaddingValues(bottom = bottom),
+                    ) {
+                        itemsIndexed(rows, key = { _, item -> item.id }) { index, item ->
+                            if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding)
+                            ArticleRow(item, false, ::read)
+                        }
                     }
                 }
             } else if (feeds.isEmpty()) {
@@ -391,7 +399,12 @@ private fun FeedArticles(
         }
         val shown = if (remote || query.isBlank()) rows else rows.filter { it.title.contains(query.trim(), true) }
         val readIds = remember(history) { history.mapTo(hashSetOf()) { it.id } }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+        val articlesListState = rememberLazyListState()
+        LazyColumn(
+            state = articlesListState,
+            modifier = Modifier.fillMaxSize().xmVerticalScrollbar(articlesListState, bottomPadding = bottom),
+            contentPadding = PaddingValues(bottom = bottom),
+        ) {
             itemsIndexed(shown, key = { _, item -> item.id }) { index, item ->
                 if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding)
                 ArticleRow(item, item.id in readIds, read)

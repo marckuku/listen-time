@@ -63,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -122,7 +123,7 @@ internal fun DetailPage(
                                 strokeWidth = 1.dp.toPx(),
                             )
                         }
-                        .verticalScroll(rememberScrollState())
+                        .xmVerticalScroll(rememberScrollState(), bottomPadding = rememberBottomBarClearance(24.dp))
                         .padding(bottom = rememberBottomBarClearance(24.dp)),
                 ) {
                     header()

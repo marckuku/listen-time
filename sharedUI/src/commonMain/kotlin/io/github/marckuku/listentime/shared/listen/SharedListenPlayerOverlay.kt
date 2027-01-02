@@ -101,6 +101,7 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.download.DownloadRequest
 import io.github.marckuku.listentime.core.download.DownloadState
@@ -801,7 +802,7 @@ fun SharedListenPlayerOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(scrollState)
+                    .xmVerticalScroll(scrollState)
                     .padding(horizontal = 24.dp, vertical = if (tightVertical) 6.dp else 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -2282,7 +2283,7 @@ private fun PlayerSpeedPanel(
 
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 8.dp)
             .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -2448,7 +2449,7 @@ private fun PlayerSleepPanel(
 
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 8.dp)
             .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -3283,7 +3284,7 @@ private fun SharedMusicSourceResolverDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (trace.isNotEmpty()) {

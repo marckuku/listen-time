@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.*
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.*
 import kotlinx.coroutines.*
 
@@ -112,7 +114,12 @@ internal fun SourceImportSheet(manager: BookManager, request: ImportRequest, dis
                             }
                         })
                 }
-                LazyColumn(Modifier.weight(1f, fill = false)) {
+                val importListState = rememberLazyListState()
+                LazyColumn(
+                    state = importListState,
+                    modifier = Modifier.weight(1f, fill = false).xmVerticalScrollbar(importListState),
+                    contentPadding = PaddingValues(end = 10.dp),
+                ) {
                     items(rows, key = { it.key }) { row ->
                         val checked = selected.containsKey(row.key)
                         Row(Modifier.fillMaxWidth().toggleable(checked, enabled = !saving, role = Role.Checkbox) {

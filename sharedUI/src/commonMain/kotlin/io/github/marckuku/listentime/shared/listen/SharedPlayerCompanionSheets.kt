@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.media.BookmarkDraft
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
@@ -364,7 +365,7 @@ fun SharedSkipDialog(
         title = { Text(stringResource(Res.string.player_skip_title)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -794,11 +795,11 @@ fun SharedBookmarksPanel(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(18.dp),
+        modifier = modifier.fillMaxSize().padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -845,53 +846,58 @@ fun SharedBookmarksPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            else -> LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(rows.orEmpty(), key = { it.id }) { bm ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp)) { onJumpToMs(bm.positionMs) }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+            else -> {
+                val bmListState = rememberLazyListState()
+                LazyColumn(
+                    state = bmListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(bmListState, endPadding = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(rows.orEmpty(), key = { it.id }) { bm ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .sharedQuietClickable(hoverShape = RoundedCornerShape(12.dp)) { onJumpToMs(bm.positionMs) }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = formatDockTime(bm.positionMs),
+                                    style = MaterialTheme.typography.labelMedium.sharedTabular(),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
                             Text(
-                                text = formatDockTime(bm.positionMs),
-                                style = MaterialTheme.typography.labelMedium.sharedTabular(),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                text = bm.note.ifBlank { stringResource(Res.string.bookmark_no_note) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (bm.note.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompanionQuietIconButton(
+                                icon = SharedIcons.Outlined.Edit,
+                                contentDescription = stringResource(Res.string.bookmark_edit_note),
+                                enabled = !busy,
+                                onClick = { editingBookmark = bm; actionFailed = false },
+                            )
+                            CompanionQuietIconButton(
+                                icon = SharedIcons.Outlined.Delete,
+                                contentDescription = stringResource(Res.string.bookmark_delete_action),
+                                enabled = !busy,
+                                onClick = { deletingBookmark = bm; actionFailed = false },
                             )
                         }
-                        Text(
-                            text = bm.note.ifBlank { stringResource(Res.string.bookmark_no_note) },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (bm.note.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompanionQuietIconButton(
-                            icon = SharedIcons.Outlined.Edit,
-                            contentDescription = stringResource(Res.string.bookmark_edit_note),
-                            enabled = !busy,
-                            onClick = { editingBookmark = bm; actionFailed = false },
-                        )
-                        CompanionQuietIconButton(
-                            icon = SharedIcons.Outlined.Delete,
-                            contentDescription = stringResource(Res.string.bookmark_delete_action),
-                            enabled = !busy,
-                            onClick = { deletingBookmark = bm; actionFailed = false },
-                        )
+                        SharedMediaHairlineDivider(startIndent = 10.dp)
                     }
-                    SharedMediaHairlineDivider(startIndent = 10.dp)
                 }
             }
         }
@@ -1116,11 +1122,11 @@ fun SharedTranscriptPanel(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(18.dp),
+        modifier = modifier.fillMaxSize().padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -1160,7 +1166,7 @@ fun SharedTranscriptPanel(
             }
             else -> SelectionContainer(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxSize().xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     val paragraphs = remember(text) {
@@ -1303,11 +1309,11 @@ fun SharedEpisodeCommentsPanel(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(18.dp),
+        modifier = modifier.fillMaxSize().padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1346,6 +1352,7 @@ fun SharedEpisodeCommentsPanel(
                 text = stringResource(Res.string.comment_failed),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 18.dp),
             )
         }
 
@@ -1370,9 +1377,9 @@ fun SharedEpisodeCommentsPanel(
             }
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState, endPadding = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
             ) {
                 items(items, key = { it.id }) { comment ->
                     var menuOpen by remember { mutableStateOf(false) }
@@ -1590,7 +1597,7 @@ fun SharedEpisodeCommentsPanel(
         }
 
         if (currentUid.isNullOrBlank()) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                 SharedSettingsPillButton(
                     label = stringResource(Res.string.comment_sign_in),
                     primary = true,
@@ -1600,7 +1607,7 @@ fun SharedEpisodeCommentsPanel(
         } else {
             val sendHint = stringResource(Res.string.comment_hint)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1814,10 +1821,14 @@ private fun SharedEpisodeCommentRepliesDialog(
                     replies.isEmpty() -> Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
                         Text(stringResource(Res.string.comment_replies_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    else -> {
+                        val repliesState = rememberLazyListState()
+                        LazyColumn(
+                            state = repliesState,
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).xmVerticalScrollbar(repliesState, endPadding = 1.dp),
+                            contentPadding = PaddingValues(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                         items(replies, key = { it.id }) { reply ->
                             val date = reply.createdAtText.ifBlank {
                                 reply.createdAtMillis?.let(::formatSharedDate).orEmpty()
@@ -1861,6 +1872,7 @@ private fun SharedEpisodeCommentRepliesDialog(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1950,11 +1962,11 @@ fun SharedMusicCommentsPanel(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(18.dp),
+        modifier = modifier.fillMaxSize().padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -1991,7 +2003,8 @@ fun SharedMusicCommentsPanel(
             }
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
+                modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState, endPadding = 2.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(comments, key = { idx, c -> "${c.id ?: idx}-${c.nickName}" }) { idx, c ->
@@ -2218,8 +2231,11 @@ fun SharedAddToSheetDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.music_add_to_sheet)) },
         text = {
+            val addSheetListState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                state = addSheetListState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).xmVerticalScrollbar(addSheetListState, endPadding = 1.dp),
+                contentPadding = PaddingValues(end = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 item(key = "new-sheet") {
@@ -2490,10 +2506,14 @@ fun SharedLyricSearchDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    else -> {
+                        val lyricSearchListState = rememberLazyListState()
+                        LazyColumn(
+                            state = lyricSearchListState,
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).xmVerticalScrollbar(lyricSearchListState, endPadding = 1.dp),
+                            contentPadding = PaddingValues(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                         itemsIndexed(results, key = { idx, item -> "${item.key}-$idx" }) { _, match ->
                             val isApplying = applyingKey == match.key
                             Row(
@@ -2542,6 +2562,7 @@ fun SharedLyricSearchDialog(
                                 }
                             }
                             SharedMediaHairlineDivider(startIndent = 10.dp)
+                        }
                         }
                     }
                 }

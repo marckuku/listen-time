@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +47,7 @@ import io.github.marckuku.listentime.core.book.store.CoverScope
 import io.github.marckuku.listentime.core.book.store.addImage
 import io.github.marckuku.listentime.core.book.store.pin
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.*
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.*
@@ -169,9 +172,12 @@ internal fun BookCoverSheet(
         if (busy || search != null) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
 
+        val coverGridState = rememberLazyGridState()
         LazyVerticalGrid(
+            state = coverGridState,
             columns = GridCells.Adaptive(88.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(max = 490.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 490.dp).xmVerticalScrollbar(coverGridState),
+            contentPadding = PaddingValues(end = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -399,7 +405,12 @@ private fun CoverScopeDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.book_cover_scope)) },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            val scopeListState = rememberLazyListState()
+            LazyColumn(
+                state = scopeListState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).xmVerticalScrollbar(scopeListState),
+                contentPadding = PaddingValues(end = 10.dp),
+            ) {
                 if (groups.isNotEmpty()) item {
                     SlidingSegments(
                         labels = listOf(stringResource(R.string.book_sources_title), stringResource(R.string.book_sources_edit_group)),

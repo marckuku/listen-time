@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.shared.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -594,6 +595,7 @@ fun SharedAiSettingsPanel(
                         LazyColumn(
                             state = modelsListState,
                             modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).xmVerticalScrollbar(modelsListState),
+                            contentPadding = PaddingValues(end = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             items(filtered, key = { it }) { modelId ->
@@ -644,7 +646,7 @@ fun SharedAiSettingsPanel(
             title = { Text(stringResource(Res.string.ai_thinking_title)) },
             text = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(

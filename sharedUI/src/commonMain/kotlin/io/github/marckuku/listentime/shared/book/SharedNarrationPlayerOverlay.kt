@@ -88,6 +88,7 @@ import io.github.marckuku.listentime.core.book.narration.RoleGender
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.designsystem.xmShadow
 import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.shared.AppGraph
@@ -663,7 +664,7 @@ private fun NarrationPrimaryStage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .xmVerticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = if (tightVertical) 6.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -1068,7 +1069,7 @@ private fun SharedNarrationOptionsDialog(
         title = null,
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -1173,7 +1174,7 @@ private fun NarrationTextStream(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp, start = 4.dp, end = 4.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp, start = 4.dp, end = 12.dp),
             modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, bottomPadding = 52.dp),
         ) {
             item(key = "header") {
@@ -1406,7 +1407,7 @@ private fun NarrationChaptersList(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 52.dp),
+            contentPadding = PaddingValues(end = 10.dp, bottom = 52.dp),
             modifier = Modifier.fillMaxSize().xmVerticalScrollbar(listState, bottomPadding = 52.dp),
         ) {
             itemsIndexed(chapters, key = { idx, c -> "${c.url}:$idx" }) { index, chapter ->

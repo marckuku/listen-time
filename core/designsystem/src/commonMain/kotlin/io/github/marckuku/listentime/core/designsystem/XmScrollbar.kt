@@ -11,6 +11,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.verticalScroll
@@ -187,6 +188,8 @@ fun Modifier.xmVerticalScrollbar(
 
 /**
  * Combines [xmVerticalScrollbar] (in viewport space) with [verticalScroll] for concise, bug-free usage.
+ * Set [contentEndPadding] (e.g. `10.dp` in dialogs/cards without outer horizontal gutter) so the thumb never overlaps
+ * right-aligned text, switches, or icon actions.
  */
 fun Modifier.xmVerticalScroll(
     state: ScrollState,
@@ -194,7 +197,8 @@ fun Modifier.xmVerticalScroll(
     scrollbar: Boolean = true,
     topPadding: Dp = 6.dp,
     bottomPadding: Dp = 6.dp,
-    endPadding: Dp = 3.dp,
+    endPadding: Dp = 2.dp,
+    contentEndPadding: Dp = 0.dp,
 ): Modifier = this
     .xmVerticalScrollbar(
         state = state,
@@ -204,6 +208,7 @@ fun Modifier.xmVerticalScroll(
         endPadding = endPadding,
     )
     .verticalScroll(state = state, enabled = enabled)
+    .then(if (contentEndPadding > 0.dp) Modifier.padding(end = contentEndPadding) else Modifier)
 
 /**
  * Convenience overload accepting any [ScrollableState] (`LazyListState`, `LazyGridState`, or `ScrollState`).

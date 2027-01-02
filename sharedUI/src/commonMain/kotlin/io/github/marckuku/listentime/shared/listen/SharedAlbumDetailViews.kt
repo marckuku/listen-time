@@ -63,6 +63,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.designsystem.XmSideSheet
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.model.AlbumReply
 import io.github.marckuku.listentime.core.model.AlbumReview
 import io.github.marckuku.listentime.core.model.AlbumReviewBadge
@@ -926,7 +927,8 @@ internal fun SharedRepliesSheet(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (spec.isDualPane) Modifier.weight(1f) else Modifier.heightIn(max = 560.dp)),
+                    .then(if (spec.isDualPane) Modifier.weight(1f) else Modifier.heightIn(max = 560.dp))
+                    .xmVerticalScrollbar(listState, bottomPadding = 18.dp),
                 contentPadding = PaddingValues(bottom = 18.dp),
             ) {
                 item(key = "root-review") {

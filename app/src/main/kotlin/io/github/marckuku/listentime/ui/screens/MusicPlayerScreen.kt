@@ -3,6 +3,7 @@
 package io.github.marckuku.listentime.ui.screens
 
 
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.softPanelEdges
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.background
@@ -1277,7 +1278,7 @@ private fun LyricLines(
         val topSpace = (maxHeight * LyricAnchor - 24.dp).coerceAtLeast(16.dp)
         val bottomSpace = (maxHeight * (1f - LyricAnchor) - 24.dp).coerceAtLeast(16.dp)
         LazyColumn(
-            Modifier.fillMaxSize().lyricFade(),
+            Modifier.fillMaxSize().xmVerticalScrollbar(list).lyricFade(),
             state = list,
             contentPadding = PaddingValues(top = topSpace, bottom = bottomSpace),
         ) {

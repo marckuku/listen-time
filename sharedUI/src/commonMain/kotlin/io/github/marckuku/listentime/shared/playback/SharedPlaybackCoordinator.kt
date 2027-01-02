@@ -210,6 +210,12 @@ class SharedPlaybackCoordinator(
     private val mutableProgress = MutableStateFlow(SharedPlaybackProgress())
     val progress: StateFlow<SharedPlaybackProgress> = mutableProgress.asStateFlow()
 
+    /**
+     * Wired by the host arbiter (mirroring Android `PlaybackArbiter`): stops active novel narration
+     * before audiobook or music claims the shared audio player.
+     */
+    var onBeforeClaimPlayback: () -> Unit = {}
+
     val sleepTimer = SleepTimerController(
         readMinutes = { graph.sleepTimerStore.minutes() },
         saveMinutes = { graph.sleepTimerStore.setMinutes(it) },
@@ -468,6 +474,7 @@ class SharedPlaybackCoordinator(
         startPositionMs: Long = 0L,
         resumeIfLoaded: Boolean = false,
     ) {
+        onBeforeClaimPlayback()
         if (resumeIfLoaded) {
             val active = mutableState.value.content as? SharedPlaybackContent.Episode
             if (active != null && active.track.id == track.id && active.album.id == album.id && mutableState.value.phase != PlaybackPhase.Failed) {
@@ -636,6 +643,7 @@ class SharedPlaybackCoordinator(
         preferredQuality: MusicQuality? = null,
         startPositionMs: Long = 0L,
     ) {
+        onBeforeClaimPlayback()
         val normalizedQueue = if (queue.any { it.isSame(song) }) queue else listOf(song) + queue
         val idx = normalizedQueue.indexOfFirst { it.isSame(song) }.coerceAtLeast(0)
         val rev = ++playbackRevision
@@ -1000,7 +1008,58 @@ class SharedPlaybackCoordinator(
         when {
             current.phase == PlaybackPhase.Playing -> pause()
             current.content != null && current.phase == PlaybackPhase.Failed -> retryCurrent()
-            current.content != null -> engine.play()
+            current.content != null -> {
+                onBeforeClaimPlayback()
+                engine.play()
+            }
+        }
+    }
+
+    /**
+     * Yields exclusive player ownership to novel read-aloud (1:1 with Android `PlaybackArbiter.claimNarration()`):
+     * cancels pending resolves, settles listening-time debt, flushes local history, stops audio, and clears active
+     * episode/song ownership so pausing narration never bounces back to stale audio.
+     */
+    fun stopForNarration() {
+        val current = mutableState.value.content
+        if (current == null && playJob?.isActive != true) return
+        playbackRevision++
+        playJob?.cancel()
+        lyricJob?.cancel()
+        dropEpisodePrefetch()
+        dropMusicPrefetch()
+        plannedNextSongIndex = null
+        activeSongResolved = null
+        activeSongConfirmed = false
+        albumQueueAlbumId = null
+        sleepTimer.cancel()
+        engine.stop()
+        if (current is SharedPlaybackContent.Episode) {
+            graph.usage.recordPlaybackState(playing = false, buffering = false, speed = mutableState.value.speed.toDouble())
+            scope.launch {
+                runCatching {
+                    graph.usage.observe(
+                        playing = false,
+                        buffering = false,
+                        speed = mutableState.value.speed.toDouble(),
+                        stateAlreadyRecorded = true,
+                    )
+                    graph.usage.settle()
+                }
+            }
+        }
+        scope.launch {
+            runCatching { graph.listens.flush() }
+            albumQueue.clear()
+        }
+        engine.updateSessionMetadata(null)
+        mutableProgress.value = SharedPlaybackProgress()
+        mutableState.update {
+            SharedNowPlayingState(
+                volume = it.volume,
+                muted = it.muted,
+                playMode = it.playMode,
+            )
         }
     }
 

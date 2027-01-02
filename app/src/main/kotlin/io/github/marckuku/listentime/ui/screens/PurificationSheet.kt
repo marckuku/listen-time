@@ -43,6 +43,7 @@ import io.github.marckuku.listentime.core.book.store.ReplaceRuleStore
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmShadowLevel
 import io.github.marckuku.listentime.core.designsystem.xmShadow
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.*
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
@@ -204,8 +205,11 @@ internal fun PurificationSheet(
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             } else {
+                val scanListState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    state = scanListState,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).xmVerticalScrollbar(scanListState),
+                    contentPadding = PaddingValues(end = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(candidates, key = { it.rule.id }) { item ->

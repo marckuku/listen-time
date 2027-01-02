@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.ui.components.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -544,7 +545,7 @@ private fun BookSourceEditorDialog(
         title = { Text(stringResource(R.string.book_sources_detail_title)) },
         text = {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 XmTextField(

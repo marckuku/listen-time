@@ -50,6 +50,7 @@ import io.github.marckuku.listentime.core.account.AccountSummary
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.model.Credentials
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.GeetestProof
@@ -346,10 +347,11 @@ fun SharedXimalayaAccountPanel(
 
     val formVisible = showAddForm || (state is AccountsState.Ready && !hasAccounts)
 
+    val bottomInset = LocalSharedBottomInset.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .xmVerticalScroll(rememberScrollState(), bottomPadding = bottomInset, contentEndPadding = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(

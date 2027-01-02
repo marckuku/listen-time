@@ -1167,7 +1167,7 @@ private fun SharedPluginVariablesDialog(
         title = { Text(stringResource(Res.string.plugin_settings)) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 plugin.info.variables.forEach { variable ->
@@ -1230,7 +1230,7 @@ private fun SharedSubscriptionsDialog(
         },
         text = {
             Column(
-                modifier = Modifier.widthIn(min = 360.dp).heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.widthIn(min = 360.dp).heightIn(max = 380.dp).xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (adding) {
@@ -1397,7 +1397,7 @@ private fun SharedResolverRoutingDialog(
         title = { Text(stringResource(Res.string.plugin_policy_title)) },
         text = {
             Column(
-                modifier = Modifier.widthIn(min = 380.dp).heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.widthIn(min = 380.dp).heightIn(max = 460.dp).xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SharedSplicedSettingsGroup {

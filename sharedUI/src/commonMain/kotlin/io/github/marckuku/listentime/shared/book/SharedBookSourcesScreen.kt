@@ -437,7 +437,7 @@ fun SharedBookSourcesScreen(
             val bottomInset = LocalSharedBottomInset.current
             LazyColumn(
                 state = sourcesListState,
-                contentPadding = PaddingValues(bottom = bottomInset),
+                contentPadding = PaddingValues(end = 10.dp, bottom = bottomInset),
                 modifier = Modifier.fillMaxSize().xmVerticalScrollbar(sourcesListState, bottomPadding = bottomInset),
             ) {
                 items(filtered, key = { it.bookSourceUrl }) { source ->

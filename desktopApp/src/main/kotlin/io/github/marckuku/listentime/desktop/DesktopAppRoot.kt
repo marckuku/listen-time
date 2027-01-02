@@ -536,7 +536,7 @@ fun WindowScope.DesktopAppRoot(
                         )
                     }
 
-                    val narrationDockActive = narrationState.active && !nowPlaying.isPlaying
+                    val narrationDockActive = narrationState.active
                     val songResolvingText = if (
                         nowPlaying.content is SharedPlaybackContent.Song &&
                         (nowPlaying.phase == PlaybackPhase.Preparing || nowPlaying.resolveProgress != null)
@@ -605,6 +605,12 @@ fun WindowScope.DesktopAppRoot(
                         if (!narrationState.active) return
                         onShowPlayerOverlay(false)
                         showNarrationOverlay = true
+                    }
+                    LaunchedEffect(narrationState.active) {
+                        if (!narrationState.active && showNarrationOverlay) showNarrationOverlay = false
+                    }
+                    LaunchedEffect(nowPlaying.isActive) {
+                        if (!nowPlaying.isActive && showPlayerOverlay) onShowPlayerOverlay(false)
                     }
                     val animate = rememberPlatformAnimationsEnabled()
                     val motion = MaterialTheme.motionScheme

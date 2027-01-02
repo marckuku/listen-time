@@ -69,6 +69,7 @@ import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.rememberPlatformAnimationsEnabled
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.core.media.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.shared.AppGraph
 import io.github.marckuku.listentime.shared.SharedIcons
@@ -465,7 +466,7 @@ fun SharedHttpTtsLoginUiDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 statusText?.takeIf { it.isNotBlank() }?.let { msg ->
@@ -930,7 +931,7 @@ fun SharedVoiceSlotPickerDialog(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (filtered.isEmpty()) {
@@ -1416,7 +1417,7 @@ private fun CastManagerContent(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (characters.isEmpty()) {
@@ -1709,7 +1710,7 @@ fun SharedReassignSpeakerDialog(
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.5.dp),
                     ) {
                         filtered.forEachIndexed { idx, ch ->
@@ -1887,7 +1888,7 @@ fun SharedBookTtsManagerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
+                .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SharedSlidingSegments(
@@ -2226,7 +2227,7 @@ fun SharedBookTtsManagerDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(max = 440.dp)
-                                        .verticalScroll(rememberScrollState()),
+                                        .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     // Compact cast summary card matching Android MultiRoleSheetTabContent
@@ -2654,7 +2655,7 @@ private fun SharedQuickSpeakerEmotionDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (source.emotions.isNotEmpty()) {

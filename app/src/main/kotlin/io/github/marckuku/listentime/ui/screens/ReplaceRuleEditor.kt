@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -39,6 +40,7 @@ import io.github.marckuku.listentime.core.book.store.Purification
 import io.github.marckuku.listentime.core.book.store.ReplaceRule
 import io.github.marckuku.listentime.core.book.store.ReplaceRuleStore
 import io.github.marckuku.listentime.core.book.store.RuleImport
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.ui.components.AiRequiredDialog
 import io.github.marckuku.listentime.ui.components.AiRequirementReason
 import io.github.marckuku.listentime.ui.components.FloatingSheet
@@ -489,8 +491,11 @@ internal fun RuleImportSheet(
             val scheme = MaterialTheme.colorScheme
             Text(stringResource(R.string.purify_import_summary, added, current.items.size - added - sameCount,
                 sameCount + current.repeated, current.invalid), style = MaterialTheme.typography.bodyMedium)
+            val importListState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.weight(1f, fill = false).heightIn(max = 420.dp),
+                state = importListState,
+                modifier = Modifier.weight(1f, fill = false).heightIn(max = 420.dp).xmVerticalScrollbar(importListState),
+                contentPadding = PaddingValues(end = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(current.items, key = { it.id }) { rule ->

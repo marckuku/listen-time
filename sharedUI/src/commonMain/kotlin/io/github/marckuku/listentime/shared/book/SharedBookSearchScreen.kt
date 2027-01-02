@@ -196,7 +196,7 @@ fun SharedBookSearchScreen(
                 val resultsListState = rememberLazyListState()
                 LazyColumn(
                     state = resultsListState,
-                    contentPadding = PaddingValues(bottom = 84.dp),
+                    contentPadding = PaddingValues(end = 10.dp, bottom = 84.dp),
                     modifier = Modifier.fillMaxSize().xmVerticalScrollbar(resultsListState, bottomPadding = 84.dp),
                 ) {
                     items(results, key = { "${it.primary.origin}:${it.primary.bookUrl}" }) { item ->

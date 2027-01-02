@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.model.AnchorAlbum
 import io.github.marckuku.listentime.core.model.AnchorProfile
 import io.github.marckuku.listentime.core.model.Track
@@ -179,8 +181,11 @@ fun SharedAnchorDetailScreen(
                                 }
                             } else {
                                 val cols = if (spec.widthDp >= 1100.dp) 5 else if (spec.isDualPane) 4 else 3
+                                val anchorAlbumsState = rememberLazyListState()
                                 LazyColumn(
-                                    contentPadding = PaddingValues(bottom = 112.dp),
+                                    state = anchorAlbumsState,
+                                    modifier = Modifier.fillMaxSize().xmVerticalScrollbar(anchorAlbumsState, bottomPadding = 112.dp),
+                                    contentPadding = PaddingValues(end = 10.dp, bottom = 112.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     items(albums.chunked(cols)) { row ->
@@ -209,7 +214,12 @@ fun SharedAnchorDetailScreen(
                                     )
                                 }
                             } else {
-                                LazyColumn(contentPadding = PaddingValues(bottom = 112.dp)) {
+                                val anchorTracksState = rememberLazyListState()
+                                LazyColumn(
+                                    state = anchorTracksState,
+                                    modifier = Modifier.fillMaxSize().xmVerticalScrollbar(anchorTracksState, bottomPadding = 112.dp),
+                                    contentPadding = PaddingValues(end = 10.dp, bottom = 112.dp),
+                                ) {
                                     itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
                                         SharedEpisodeRow(
                                             track = track,

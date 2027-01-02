@@ -507,7 +507,7 @@ internal fun ReaderTocSidebarContent(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(1f).fillMaxWidth().xmVerticalScrollbar(listState),
-                        contentPadding = PaddingValues(bottom = if (displayed.size > 15) 56.dp else 12.dp),
+                        contentPadding = PaddingValues(end = 10.dp, bottom = if (displayed.size > 15) 56.dp else 12.dp),
                     ) {
                         items(displayed, key = { "${it.index}:${it.url}" }) { chapter ->
                             val isCurrent = chapter.index == currentIndex
@@ -662,7 +662,7 @@ internal fun ReaderSettingsInspectorContent(
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().xmVerticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (activeTab) {
@@ -1551,7 +1551,7 @@ internal fun ReaderReadAloudInspectorContent(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isDesktopInspector) Modifier.heightIn(max = 560.dp) else Modifier.heightIn(max = 380.dp))
-            .verticalScroll(rememberScrollState())
+            .xmVerticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1914,7 +1914,7 @@ internal fun ReaderQuickPurifyDialog(
         title = { Text(stringResource(if (initialPattern.isBlank()) Res.string.purify_new else Res.string.purify_edit)) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SharedXmTextField(

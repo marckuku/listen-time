@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScrollbar
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
 import io.github.marckuku.listentime.core.model.MusicItem
@@ -341,8 +343,11 @@ private fun AggregateScopeSheet(
             },
             onDismiss = dismiss,
         )
+        val scopeListState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+            state = scopeListState,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).xmVerticalScrollbar(scopeListState),
+            contentPadding = PaddingValues(end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.5.dp),
         ) {
             itemsIndexed(sources, key = { _, plugin -> plugin.platform }) { index, plugin ->

@@ -594,11 +594,13 @@ fun SharedSpeechGlossariesPanel(
                 )
             }
         } else {
+            val glossaryScroll = rememberScrollState()
+            val glossaryBottom = LocalSharedBottomInset.current
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = LocalSharedBottomInset.current),
+                    .xmVerticalScroll(glossaryScroll, bottomPadding = glossaryBottom, contentEndPadding = 10.dp)
+                    .padding(bottom = glossaryBottom),
             ) {
                 SharedSplicedSettingsGroup {
                     albums.forEach { glossary ->
@@ -1077,7 +1079,7 @@ fun SharedLiveTranscriptPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .xmVerticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -1230,7 +1232,7 @@ fun SharedLiveTranscriptPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 480.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (hasOfficial) {

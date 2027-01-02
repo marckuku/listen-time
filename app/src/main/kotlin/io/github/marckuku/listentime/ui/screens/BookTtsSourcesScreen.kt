@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.material3.Checkbox
+import io.github.marckuku.listentime.core.designsystem.xmVerticalScroll
 import io.github.marckuku.listentime.ui.components.*
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1048,7 +1049,7 @@ private fun BookTtsManagerBody(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         systemGroupContent()
@@ -2366,7 +2367,7 @@ private fun HttpTtsLoginUiDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         groupedBlocks.forEach { block ->
@@ -2703,7 +2704,7 @@ private fun HttpTtsEditorSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 380.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .xmVerticalScroll(rememberScrollState(), contentEndPadding = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 XmTextField(
